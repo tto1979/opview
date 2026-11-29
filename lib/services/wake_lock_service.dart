@@ -3,7 +3,7 @@
 
 import 'package:flutter/services.dart';
 
-const _channel = MethodChannel('com.tto1979.topview/wake_lock');
+const _channel = MethodChannel('com.ct921.topview/wake_lock');
 
 Future<void> setKeepScreenOn(bool enabled) async {
   try {

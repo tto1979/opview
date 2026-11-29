@@ -50,9 +50,9 @@ except OSError:
 
 ## TOP: drives & settings
 
-TOP's build is the **topview** app (`com.tto1979.topview`), it installs next to the original opview.
+TOP's build is the **topview** app (`com.ct921.topview`), it installs next to the original opview.
 
-With [TOP](https://github.com/tto1979/openpilot) (main-0.11.1 and later) the app also shows drives, downloads videos and changes settings:
+With [TOP](https://github.com/ct921/openpilot) (main-0.11.1 and later) the app also shows drives, downloads videos and changes settings:
 
 1. Turn on "Enable opview" in the TOP settings (works while parked too)
 2. Tap "Drives & settings" at the top right (always shown while not connected, a tap on the screen away while driving)

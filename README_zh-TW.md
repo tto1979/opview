@@ -50,9 +50,9 @@ except OSError:
 
 ## TOP 版：行程與設定
 
-TOP 版的 App 名稱是 **topview**（套件 `com.tto1979.topview`），可以和原版 opview 同時安裝。
+TOP 版的 App 名稱是 **topview**（套件 `com.ct921.topview`），可以和原版 opview 同時安裝。
 
-搭配 [TOP](https://github.com/tto1979/openpilot)（main-0.11.1 起）可以在手機上看行程、下載影片、直接改設定：
+搭配 [TOP](https://github.com/ct921/openpilot)（main-0.11.1 起）可以在手機上看行程、下載影片、直接改設定：
 
 1. TOP 設定頁打開「啟用 opview」，停車時也能用
 2. App 右上角「行程與設定」（未連線時一直顯示，行駛中點一下畫面就會出現）

@@ -13,7 +13,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.tto1979.topview"
+    namespace = "com.ct921.topview"
     // match dashy: explicit SDK versions for old headunit compat
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
@@ -24,7 +24,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.tto1979.topview"
+        applicationId = "com.ct921.topview"
         // Android 7.0: flutter itself needs 6.0+ now and the plugins (video_player, ...) 7.0+
         minSdk = 24
         targetSdk = 34

@@ -1,4 +1,4 @@
-package com.tto1979.topview
+package com.ct921.topview
 
 import android.app.DownloadManager
 import android.content.ContentValues
@@ -15,8 +15,8 @@ import java.io.File
 import java.io.IOException
 
 class MainActivity: FlutterActivity() {
-    private val CHANNEL = "com.tto1979.topview/wake_lock"
-    private val DOWNLOAD_CHANNEL = "com.tto1979.topview/download"
+    private val CHANNEL = "com.ct921.topview/wake_lock"
+    private val DOWNLOAD_CHANNEL = "com.ct921.topview/download"
     private val DOWNLOAD_FOLDER = "topview"
 
     /**

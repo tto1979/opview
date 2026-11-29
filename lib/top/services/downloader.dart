@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-const _channel = MethodChannel('com.tto1979.topview/download');
+const _channel = MethodChannel('com.ct921.topview/download');
 
 /// no data for this long: give up instead of hanging
 const _stallTimeout = Duration(seconds: 30);
