@@ -202,7 +202,7 @@ class ModelRendererPainter extends CustomPainter {
 
     final leads = [state.leadOne, state.leadTwo];
     for (final lead in leads) {
-      if (!leadPresent(lead)) continue;
+      if (lead == null || !leadPresent(lead)) continue;
 
       final dRel = (lead['dRel'] as num).toDouble();
       final vRel = (lead['vRel'] as num).toDouble();
