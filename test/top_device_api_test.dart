@@ -35,6 +35,14 @@ const _settings = {
         {'key': 'dp_lat_offset', 'type': 'double_spin_button_item', 'title': 'dashy item', 'default': 0.5, 'step': 0.05},
       ],
     },
+    {
+      'title': '離線地圖',
+      'settings': [
+        {'key': 'MapdVersion', 'type': 'text_item', 'title': 'Mapd 版本', 'current_value': 'v1.2.3', 'enabled': true},
+        {'key': 'OsmMaps', 'type': 'button_item', 'title': '下載地圖', 'current_value': '1.20 GB', 'button': '刪除',
+          'confirm': '這將刪除所有地圖檔', 'confirm_button': '確認，刪除所有地圖檔。', 'enabled': true},
+      ],
+    },
   ],
 };
 
@@ -113,7 +121,7 @@ void main() {
     test('settings parse', () async {
       final api = DeviceApi('10.0.0.2', client: MockClient((req) async => _ok(_settings)));
       final sections = await api.settings();
-      expect(sections.map((s) => s.title), ['TOP', '速限控制']);
+      expect(sections.map((s) => s.title), ['TOP', '速限控制', '離線地圖']);
       final nnff = sections[0].items[0];
       expect(nnff.type, 'toggle_item');
       expect(nnff.value, isTrue);
@@ -126,6 +134,13 @@ void main() {
       final dashy = sections[1].items[1];
       expect(dashy.value, 0.5); // dashy sends default, no current_value
       expect(dashy.enabled, isTrue);
+      final maps = sections[2].items[1];
+      expect(maps.type, 'button_item');
+      expect(maps.value, '1.20 GB');
+      expect(maps.button, '刪除');
+      expect(maps.confirm, '這將刪除所有地圖檔');
+      expect(maps.confirmButton, '確認，刪除所有地圖檔。');
+      expect(sections[2].items[0].button, '');
     });
 
     test('write sends the value, errors come back with the device\'s message', () async {

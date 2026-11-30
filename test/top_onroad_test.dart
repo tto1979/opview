@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_live.dart';
+import 'package:opview/top/onroad/top_model.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
 Map<String, dynamic> _plan({
@@ -284,6 +286,103 @@ void main() {
       expect(topSetSpeedColors(s), isNull);
       expect(topBorder(s), isNull);
       s.dispose();
+    });
+  });
+
+  group('leads', () {
+    const rect = Rect.fromLTWH(30, 30, 2100, 1020);
+    // stand-in for the camera projection: farther is higher up, left is left
+    Offset? project(double dRel, double yRel) => Offset(1080 - yRel * 20, 1000 - dRel * 8);
+
+    Map<String, dynamic> modelLead(double prob, double x, {double y = 0, double a = 0}) => {
+          'prob': prob, 'x': [x, x + 1], 'y': [y, y], 'a': [a, a],
+        };
+
+    UIState leads({List<Map<String, dynamic>> model = const [], Map<String, dynamic>? one, Map<String, dynamic>? two}) {
+      final s = UIState();
+      s.top.isTop = true;
+      s.applyCarState({'vEgo': 20.0});
+      s.applyRadarState({'leadOne': one, 'leadTwo': two});
+      s.top.applyModelV2({'leadsV3': model});
+      return s;
+    }
+
+    void paint(UIState s) {
+      final recorder = ui.PictureRecorder();
+      TopLeadPainter(state: s, rect: rect, scale: 1.0, project: project).paint(Canvas(recorder));
+      recorder.endRecording().dispose();
+    }
+
+    test('radarState lead: present since 0.11.2, status before', () {
+      expect(leadPresent({'present': true}), isTrue);
+      expect(leadPresent({'status': true}), isTrue);
+      expect(leadPresent({'present': false, 'status': false}), isFalse);
+      expect(leadPresent(null), isFalse);
+    });
+
+    test('model leads from modelV2', () {
+      final s = leads(model: [modelLead(0.9, 30, y: 1, a: -0.5), {'prob': 0.1, 'x': [], 'y': []}]);
+      expect(s.top.modelLeads.length, 2);
+      expect(s.top.modelLeads[0].x, 30);
+      expect(s.top.modelLeads[0].y, 1);
+      expect(s.top.modelLeads[0].a, -0.5);
+      expect(s.top.modelLeads[1].hasPosition, isFalse);
+      s.top.applyModelV2({});
+      expect(s.top.modelLeads, isEmpty);
+    });
+
+    test('lock-on box on the radar lead, else on the model lead', () {
+      final radar = leads(model: [modelLead(0.9, 30)], one: {'present': true, 'dRel': 20.0, 'yRel': 0.0, 'vRel': -1.0});
+      paint(radar);
+      final box = radar.top.leadDraw.lockon[0];
+      expect(box.lastDrawn, greaterThanOrEqualTo(0));
+      expect(box.y, closeTo(project(20, 0)!.dy, 1e-9)); // snaps to its first target
+      expect(box.d, 30); // distance from the model lead
+
+      // no radar lead: the model's lead, moved to the radar's origin
+      final vision = leads(model: [modelLead(0.9, 30, y: 1)]);
+      paint(vision);
+      expect(vision.top.leadDraw.lockon[0].y, closeTo(project(30 - radarToCamera, -1)!.dy, 1e-9));
+      expect(vision.top.leadDraw.lockon[0].x, closeTo(project(30 - radarToCamera, -1)!.dx, 1e-9));
+    });
+
+    test('no box below 0.2, boxes glide after the first frame', () {
+      final s = leads(model: [modelLead(0.1, 30)]);
+      paint(s);
+      expect(s.top.leadDraw.lockon[0].lastDrawn, -1);
+
+      final glide = leads(model: [modelLead(0.9, 30)]);
+      paint(glide);
+      glide.top.applyModelV2({'leadsV3': [modelLead(0.9, 60)]});
+      paint(glide);
+      final box = glide.top.leadDraw.lockon[0];
+      expect(box.d, closeTo(30 + 30 / 6, 1e-9));
+    });
+
+    test('lead speed: green pulling away, red closing in, with hysteresis', () {
+      final s = leads(model: [modelLead(0.9, 30, a: 0.5)], one: {'present': true, 'dRel': 30.0, 'yRel': 0.0, 'vRel': 0.0});
+      paint(s);
+      expect(s.top.leadDraw.aRel, 0.5);
+      expect(s.top.leadDraw.aRelColor, -0.1); // green
+      s.top.applyModelV2({'leadsV3': [modelLead(0.9, 30, a: -0.05)]});
+      paint(s);
+      expect(s.top.leadDraw.aRelColor, -0.1); // still green within the hysteresis
+      s.top.applyModelV2({'leadsV3': [modelLead(0.9, 30, a: -0.5)]});
+      paint(s);
+      expect(s.top.leadDraw.aRelColor, 0.0); // red
+    });
+
+    test('draws with two leads and boxes without throwing', () {
+      final s = leads(
+        model: [modelLead(0.9, 20, a: 1.0), modelLead(0.6, 50, y: 3, a: -1.0)],
+        one: {'present': true, 'dRel': 20.0, 'yRel': 0.0, 'vRel': -3.0},
+        two: {'present': true, 'dRel': 21.0, 'yRel': 0.5, 'vRel': 0.0}, // same car: no second chevron, box still follows
+      );
+      for (var i = 0; i < 5; i++) {
+        paint(s);
+      }
+      expect(s.top.leadDraw.lockon[1].lastDrawn, greaterThanOrEqualTo(0));
+      expect(s.top.leadDraw.lockon[1].y, closeTo(project(21, 0.5)!.dy, 1e-6));
     });
   });
 }

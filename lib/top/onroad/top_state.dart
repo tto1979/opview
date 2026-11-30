@@ -1,5 +1,5 @@
 // TOP onroad state: speed limit, smart cruise control, blinkers / blind spot, brake lights,
-// driving personality and ALKA, from the TOP messages the live view asks TOP devices for
+// driving personality and ALKA, from the TOP messages the live view asks TOP devices for; the model's leads
 // port of TOP's selfdrive/ui/onroad/top_state.py (+ the border indicators of augmented_road_view.py)
 
 import 'package:opview/top/l10n.dart';
@@ -57,6 +57,32 @@ class SideIndicator {
       show = true;
     }
   }
+}
+
+/// a model lead (modelV2.leadsV3) now: probability, distance and lateral position (device frame, m), acceleration
+class ModelLead {
+  final double prob;
+  final double x;
+  final double y;
+  final double a;
+  final bool hasPosition;
+
+  const ModelLead(this.prob, this.x, this.y, this.a, {this.hasPosition = true});
+}
+
+/// one lock-on box, smoothed between frames (top_model.dart)
+class Lockon {
+  double x = 0, y = 0, d = 0, a = 0;
+  double lxt = 0, lxf = 0; // where the line to the top edge starts on the box and ends at the edge
+  double lockOk = 0;
+  double lastDrawn = -1;
+}
+
+/// the lead drawing's state between frames
+class LeadDrawState {
+  final lockon = [Lockon(), Lockon()];
+  double aRel = 0; // the lead's acceleration, colors the lead speed
+  double aRelColor = 0; // hysteresis
 }
 
 double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
@@ -122,6 +148,10 @@ class TopState {
   final leftIndicator = SideIndicator();
   final rightIndicator = SideIndicator();
 
+  // modelV2 leads, for the lock-on boxes
+  final modelLeads = <ModelLead>[];
+  final leadDraw = LeadDrawState();
+
   // -- apply, one per message --
 
   void applyCarState(Map<String, dynamic> data) {
@@ -142,6 +172,19 @@ class TopState {
     if (_lastPersonality != personality) {
       _lastPersonality = personality;
       personalityChangedAt = topNow();
+    }
+  }
+
+  void applyModelV2(Map<String, dynamic> data) {
+    modelLeads.clear();
+    final leads = data['leadsV3'];
+    if (leads is! List) return;
+    double first(dynamic v) => v is List && v.isNotEmpty ? _d(v[0]) : 0.0;
+    for (final lead in leads) {
+      final m = _m(lead);
+      final x = m['x'], y = m['y'];
+      final hasPosition = x is List && x.isNotEmpty && y is List && y.isNotEmpty;
+      modelLeads.add(ModelLead(_d(m['prob']), first(x), first(y), first(m['a']), hasPosition: hasPosition));
     }
   }
 

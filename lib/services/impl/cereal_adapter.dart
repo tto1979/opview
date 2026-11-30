@@ -79,9 +79,11 @@ class CerealAdapter implements TelemetryAdapter {
         state.applyControlsState(data);
         return false;
       case 'modelV2':
+        state.top.applyModelV2(data);
         state.applyModelV2(data);
         return true; // modelV2 triggers render
       case 'liveCalibration':
+      case 'extrinsicsCalibration': // 0.11.2's name
         state.applyLiveCalibration(data);
         return false;
       case 'radarState':
@@ -94,6 +96,7 @@ class CerealAdapter implements TelemetryAdapter {
         state.applyDeviceState(data);
         return false;
       case 'roadCameraState':
+      case 'narrowRoadCameraState': // 0.11.2's name
         state.applyRoadCameraState(data);
         return false;
       // TOP devices only (lib/top/onroad/top_live.dart)

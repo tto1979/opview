@@ -93,6 +93,10 @@ class SettingItem {
   final String suffix;
   final bool enabled;
   final String? disabledReason;
+  // button_item (TOP): the button's text, and the confirmation to ask before writing true
+  final String button;
+  final String confirm;
+  final String confirmButton;
 
   const SettingItem({
     required this.key,
@@ -107,6 +111,9 @@ class SettingItem {
     this.suffix = '',
     this.enabled = true,
     this.disabledReason,
+    this.button = '',
+    this.confirm = '',
+    this.confirmButton = '',
   });
 
   factory SettingItem.fromJson(Map<String, dynamic> j) {
@@ -124,6 +131,9 @@ class SettingItem {
       suffix: '${j['suffix'] ?? ''}',
       enabled: j['enabled'] != false,
       disabledReason: reason is String && reason.isNotEmpty ? reason : null,
+      button: '${j['button'] ?? ''}',
+      confirm: '${j['confirm'] ?? ''}',
+      confirmButton: '${j['confirm_button'] ?? ''}',
     );
   }
 }

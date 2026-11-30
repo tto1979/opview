@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/common/transformations.dart';
+import 'package:opview/top/onroad/top_model.dart';
 
 // -- constants (model_renderer.py:14-16) --
 
@@ -94,7 +95,7 @@ class ModelRendererPainter extends CustomPainter {
     ));
 
     // project path (shorten for lead vehicle)
-    if (state.leadOne != null && state.leadOne!['status'] == true) {
+    if (leadPresent(state.leadOne)) {
       final leadD = (state.leadOne!['dRel'] as num).toDouble() * 2.0;
       maxDist = (leadD - min(leadD * 0.35, 10.0)).clamp(0.0, maxDist);
     }
@@ -184,9 +185,24 @@ class ModelRendererPainter extends CustomPainter {
 
   /// draw lead vehicle indicators
   void _drawLeadIndicators(Canvas canvas, List<double> pathX) {
+    // TOP devices: TOP's chevrons, lead distance / speed and lock-on boxes (lib/top/onroad/top_model.dart)
+    if (state.top.isTop) {
+      TopLeadPainter(
+        state: state,
+        rect: contentRect,
+        scale: contentRect.height / (1080 - 2 * uiBorderSize),
+        project: (dRel, yRel) {
+          final idx = _getPathLengthIdx(pathX, dRel);
+          final z = (idx < state.pathZ.length) ? state.pathZ[idx] : 0.0;
+          return _mapToScreen(dRel, -yRel, z + _pathOffsetZ);
+        },
+      ).paint(canvas);
+      return;
+    }
+
     final leads = [state.leadOne, state.leadTwo];
     for (final lead in leads) {
-      if (lead == null || lead['status'] != true) continue;
+      if (!leadPresent(lead)) continue;
 
       final dRel = (lead['dRel'] as num).toDouble();
       final vRel = (lead['vRel'] as num).toDouble();

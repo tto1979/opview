@@ -1,4 +1,4 @@
-// device settings in dashy's format: toggles, choices, numbers, car model
+// device settings in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
 // names, descriptions and why something can't be changed now come translated from the device
 
 import 'dart:math';
@@ -157,6 +157,25 @@ class _SettingsViewState extends State<SettingsView> {
             if (picked != null && picked != '${item.value}') _set(item, picked);
           };
         }
+      case 'button_item':
+        trailing = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: Text(item.value == null ? '' : '${item.value}', overflow: TextOverflow.ellipsis, textAlign: TextAlign.end),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: canChange
+                  ? () async {
+                      if (await _confirm(item) && mounted) _set(item, true);
+                    }
+                  : null,
+              child: Text(item.button.isEmpty ? T.ok : item.button),
+            ),
+          ],
+        );
       case 'text_input_item':
         trailing = _valueText(item.value);
         if (canChange) {
@@ -226,6 +245,26 @@ class _SettingsViewState extends State<SettingsView> {
     final text = step.toString();
     final dot = text.indexOf('.');
     return dot < 0 ? 0 : min(text.length - dot - 1, 4);
+  }
+
+  Future<bool> _confirm(SettingItem item) async {
+    if (item.confirm.isEmpty) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(item.title),
+        content: Text(item.confirm),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(T.cancel)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(item.confirmButton.isEmpty ? T.ok : item.confirmButton),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   Future<String?> _askText(SettingItem item) {
