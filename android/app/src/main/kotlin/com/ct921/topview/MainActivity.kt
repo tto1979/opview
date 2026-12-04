@@ -65,6 +65,8 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // TOP: live view on the phone sharing its hotspot with the device (HotspotNetwork.kt)
+        HotspotNetwork.install()
         // TOP: drive downloads (lib/top/services/downloader.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
