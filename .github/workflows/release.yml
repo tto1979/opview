@@ -28,7 +28,8 @@ jobs:
 
       - run: flutter analyze --no-fatal-infos
 
-      - run: flutter test
+      # TOP: like CI, the golden screenshots are the Screenshots workflow's (a few pixels change with Flutter versions)
+      - run: flutter test --exclude-tags golden
 
       # TOP: sign with topview's key, so a new APK installs over the old one. The key is in the repo encrypted
       # (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE.
@@ -52,34 +53,43 @@ jobs:
       - run: flutter build apk --release
 
       - name: Rename APK
+        id: apk
         run: |
           version="${GITHUB_REF_NAME#v}"
           cp build/app/outputs/flutter-apk/app-release.apk "topview-${version}.apk"
+          echo "name=topview-${version}.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Generate changelog
+      # TOP: an annotated tag's message is the release notes, else the commits since the previous tag
+      - name: Release notes
         id: changelog
         run: |
-          prev_tag=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || echo "")
-          if [ -n "$prev_tag" ]; then
-            log=$(git log --pretty=format:'- %s' "${prev_tag}..${GITHUB_REF_NAME}^")
+          # checkout can leave the tag as a lightweight one: fetch the tag object itself
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then
+            notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
           else
-            log="- Initial release"
+            prev_tag=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || echo "")
+            if [ -n "$prev_tag" ]; then
+              log=$(git log --pretty=format:'- %s' "${prev_tag}..${GITHUB_REF_NAME}")
+            else
+              log="- Initial release"
+            fi
+            notes=$(printf "## What's Changed\n\n%s" "$log")
           fi
+          delimiter="NOTES_$(openssl rand -hex 8)"
           {
-            echo 'body<<EOF'
-            echo "$log"
-            echo 'EOF'
+            echo "body<<$delimiter"
+            echo "$notes"
+            echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           body: |
-            ## What's Changed
-
             ${{ steps.changelog.outputs.body }}
 
             ## Download
 
-            - **topview-${{ github.ref_name }}.apk** — Universal Android APK (sideload)
+            - **${{ steps.apk.outputs.name }}** — Universal Android APK (sideload)
           files: topview-*.apk
