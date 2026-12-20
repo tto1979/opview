@@ -251,6 +251,9 @@ void main() {
         requests.add(req);
         return handler(req);
       }, language: 'en');
+      // tall enough for the whole list: ListView builds only what's on screen
+      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: NavView(api: api, onUnpaired: () {}))));
       await tester.pumpAndSettle();
       return requests;
