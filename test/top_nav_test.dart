@@ -69,6 +69,8 @@ void main() {
       expect(s.token, 'pk.eyJ1…stuv');
       expect(s.offlineMap, isTrue);
       expect(s.offlineMapSize, 52428800);
+      expect(s.mapdMap, isFalse);
+      expect(NavStatus.fromJson({'offline_map': {'present': false, 'size': 0, 'mapd': true}}).mapdMap, isTrue);
       expect(s.recent.length, 1); // the one without coordinates is dropped
       expect(s.isFavorite(NavPlace.fromJson(_home)!), isTrue);
       expect(s.isFavorite(s.recent.first), isFalse);
@@ -294,6 +296,15 @@ void main() {
       await pumpPage(tester, (req) async => _ok({..._status, 'token': ''}));
       expect(find.text(T.navError('needs_token')!), findsOneWidget);
       expect(find.text(T.navNoToken), findsOneWidget);
+    });
+
+    testWidgets('the map from mapd\'s offline maps', (tester) async {
+      await pumpPage(tester, (req) async => _ok({
+            ..._status,
+            'offline_map': {'present': false, 'size': 0, 'mapd': true},
+          }));
+      expect(find.text(T.navOfflineMapd), findsOneWidget);
+      expect(find.text(T.navOfflineMissing), findsNothing);
     });
   });
 }
