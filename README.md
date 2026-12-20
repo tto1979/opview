@@ -61,6 +61,7 @@ With [TOP](https://github.com/ct921/openpilot) (main-0.11.1 and later) the app a
 - **Drives**: the preview video (whole drive), downloads of each segment's videos and logs to the phone's Download/topview. Not while driving.
 - **Live view**: TOP devices get TOP's HUD: speed limit sign (offset, upcoming limit, speed limit assist arrows), V-TSC / M-TSC, personality icon, turn signals and blind spot, brake lights, road name, ALKA border, lead distance and speed, lock-on boxes, with the device's units and display settings.
 - **Settings**: the TOP panel, car model, common openpilot toggles, personalities, speed limit, OSM offline maps (country/state, download, delete; main-0.11.2). Translated to the phone's language; settings that can't be changed right now say why.
+- **Navigation** (TOP versions with it): navigation on/off, the destination from a Google / Apple Maps link or coordinates (searching by name needs a Mapbox token on the device), favorites and recent places, the Mapbox token (without comma prime), the offline map's status; works while driving. With a route, the live view shows the next turn, its distance and road, and the time and distance left at the top right (the route map isn't sent to the phone).
 - The device's IP can be typed in when it isn't found (also used by the live view).
 - dragonpilot's dashy (port 5088) works too, without pairing and whole-drive playback.
 - Needs Android 7.0+.

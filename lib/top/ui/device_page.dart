@@ -1,10 +1,11 @@
-// drives & settings for the device (TOP's opview API, or dragonpilot's dashy)
+// drives & settings for the device (TOP's opview API, or dragonpilot's dashy); navigation on TOP
 // landscape: navigation rail on the left, drives / settings on the right
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/routes_view.dart';
 import 'package:opview/top/ui/settings_view.dart';
 
@@ -195,10 +196,12 @@ class _DevicePageState extends State<DevicePage> {
   Widget _ready() {
     final api = _api!;
     final offroad = api.info?.isOffroad ?? true;
+    final tabs = api.hasNavApi ? 3 : 2;
+    final tab = _tab < tabs ? _tab : 0; // a device without navigation after one with it
     return Row(
       children: [
         NavigationRail(
-          selectedIndex: _tab,
+          selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
           labelType: NavigationRailLabelType.all,
           leading: IconButton(
@@ -240,15 +243,22 @@ class _DevicePageState extends State<DevicePage> {
               selectedIcon: const Icon(Icons.tune),
               label: Text(T.settings),
             ),
+            if (api.hasNavApi)
+              NavigationRailDestination(
+                icon: const Icon(Icons.navigation_outlined),
+                selectedIcon: const Icon(Icons.navigation),
+                label: Text(T.nav),
+              ),
           ],
         ),
         const VerticalDivider(width: 1),
         Expanded(
           child: IndexedStack(
-            index: _tab,
+            index: tab,
             children: [
               RoutesView(api: api, onUnpaired: _repair),
               SettingsView(api: api, onUnpaired: _repair),
+              if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
             ],
           ),
         ),

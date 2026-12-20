@@ -17,6 +17,8 @@ const _timeout = Duration(seconds: 8);
 const _probeTimeout = Duration(seconds: 4);
 // first /api/settings builds the car list on the device
 const _settingsTimeout = Duration(seconds: 40);
+// a short link is followed (up to 5 redirects), or Mapbox asked, by the device
+const _navSearchTimeout = Duration(seconds: 25);
 
 final _segmentRe = RegExp(r'^(.+)--(\d+)$');
 
@@ -248,6 +250,90 @@ List<RouteInfo> routesFromFiles(dynamic data) {
   return routes;
 }
 
+// -- navigation (TOP: /api/nav, top/system/opview_api/nav.py in ct921/openpilot) --
+
+class NavPlace {
+  final String name;
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  const NavPlace({this.name = '', this.address = '', required this.latitude, required this.longitude});
+
+  /// null without coordinates
+  static NavPlace? fromJson(dynamic j) {
+    if (j is! Map) return null;
+    final lat = j['latitude'];
+    final lon = j['longitude'];
+    if (lat is! num || lon is! num) return null;
+    return NavPlace(
+      name: '${j['name'] ?? ''}',
+      address: '${j['address'] ?? ''}',
+      latitude: lat.toDouble(),
+      longitude: lon.toDouble(),
+    );
+  }
+
+  static List<NavPlace> listFromJson(dynamic j) =>
+      (j is List ? j : const []).map(NavPlace.fromJson).whereType<NavPlace>().toList();
+
+  Map<String, dynamic> toJson() => {'name': name, 'address': address, 'latitude': latitude, 'longitude': longitude};
+
+  String get coordinates => '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
+
+  /// its name, the coordinates without one
+  String get title => name.isNotEmpty ? name : coordinates;
+
+  /// the device keeps 7 decimals
+  bool samePlace(NavPlace other) =>
+      (latitude - other.latitude).abs() < 1e-6 && (longitude - other.longitude).abs() < 1e-6;
+}
+
+class NavStatus {
+  final bool enabled; // NavigationEnabled
+  final NavPlace? destination;
+  final String token; // the Mapbox token masked (pk.eyJ1…abcd), '' without one
+  final bool offlineMap; // /data/navigation/offline.pmtiles
+  final int offlineMapSize;
+  final List<NavPlace> recent;
+  final List<NavPlace> favorites;
+
+  const NavStatus({
+    this.enabled = false,
+    this.destination,
+    this.token = '',
+    this.offlineMap = false,
+    this.offlineMapSize = 0,
+    this.recent = const [],
+    this.favorites = const [],
+  });
+
+  factory NavStatus.fromJson(dynamic j) {
+    final m = j is Map ? j : const {};
+    final offline = m['offline_map'];
+    return NavStatus(
+      enabled: m['enabled'] == true,
+      destination: NavPlace.fromJson(m['destination']),
+      token: '${m['token'] ?? ''}',
+      offlineMap: offline is Map && offline['present'] == true,
+      offlineMapSize: offline is Map ? (offline['size'] as num?)?.toInt() ?? 0 : 0,
+      recent: NavPlace.listFromJson(m['recent']),
+      favorites: NavPlace.listFromJson(m['favorites']),
+    );
+  }
+
+  bool get hasToken => token.isNotEmpty;
+
+  bool isFavorite(NavPlace place) => favorites.any(place.samePlace);
+}
+
+/// the phone's language for Mapbox's search (the device asks again without it when Mapbox doesn't search in it)
+String navSearchLanguage(String acceptLanguage) => switch (acceptLanguage) {
+      'zh-TW' => 'zh-Hant',
+      'zh-CN' => 'zh-Hans',
+      _ => acceptLanguage,
+    };
+
 // -- client --
 
 class DeviceApi {
@@ -356,6 +442,38 @@ class DeviceApi {
   /// checks the pairing code with a cheap authenticated request
   Future<void> checkPairing() async {
     await _json('GET', '/api/files', query: {'path': '/'});
+  }
+
+  // navigation: TOP only, 404 from TOP versions before it
+  bool get hasNavApi => flavor == ApiFlavor.top;
+
+  Future<NavStatus> navStatus() async => NavStatus.fromJson(await _json('GET', '/api/nav'));
+
+  /// a Google / Apple Maps link, "lat, lon", or a name (Mapbox, needs the token on the device)
+  Future<List<NavPlace>> navSearch(String query) async {
+    final data = await _json('POST', '/api/nav/search',
+        body: {'query': query, 'language': navSearchLanguage(language)}, timeout: _navSearchTimeout);
+    return NavPlace.listFromJson(data is Map ? data['results'] : null);
+  }
+
+  /// the place as the device saved it (NavDestination, and the recent places)
+  Future<NavPlace> setNavDestination(NavPlace place) async =>
+      NavPlace.fromJson(await _json('POST', '/api/nav/destination', body: place.toJson())) ?? place;
+
+  Future<void> clearNavDestination() async {
+    await _json('POST', '/api/nav/destination/clear', body: const <String, dynamic>{});
+  }
+
+  Future<void> setNavFavorite(NavPlace place, bool favorite) async {
+    await _json('POST', '/api/nav/favorite', body: {'action': favorite ? 'add' : 'remove', ...place.toJson()});
+  }
+
+  /// '' removes it. The device checks it with Mapbox: verified null when it couldn't (no internet), kept anyway
+  Future<({String token, bool? verified})> setNavToken(String token) async {
+    final data = await _json('POST', '/api/nav/token', body: {'token': token.trim()});
+    final m = data is Map ? data : const {};
+    final verified = m['verified'];
+    return (token: '${m['token'] ?? ''}', verified: verified is bool ? verified : null);
   }
 
   Uri routeManifest(String route) => _withToken('/api/manifest.m3u8', {'route': route});
