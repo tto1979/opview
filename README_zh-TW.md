@@ -63,6 +63,7 @@ TOP 版的 App 名稱是 **topview**（套件 `com.ct921.topview`），可以和
 - **設定**：TOP 設定頁全部、車型、openpilot 常用開關、駕駛風格、速限設定、離線地圖（國家／州、下載、刪除；main-0.11.2）。名稱與說明依手機語言翻譯；行駛中不能改的項目會註明原因。
 - **導航**（TOP 有導航的版本）：開關導航、貼 Google／Apple 地圖連結或輸入座標設定目的地（用地名搜尋要在裝置設定 Mapbox 金鑰）、最愛和最近的地點、Mapbox 金鑰（沒有 comma prime 時）、離線地圖狀態；行駛中也能用。即時畫面在有路線時，右上方顯示下一個轉彎、距離、路名、剩餘時間和距離（路線地圖不會傳到手機）。
 - **從 Google 地圖分享目的地**（Android）：在 Google 地圖找到地點，按「分享」選 topview，確認後就設成裝置的導航目的地（由裝置解析連結，不需要 Mapbox 金鑰）。
+- **直立畫面**：行程與設定（含行程影片）把手機轉成直立就切換成直立版面（分頁移到下方、影片在分段上方），Android 關閉自動旋轉時也會跟著轉；回到即時畫面仍是橫向。iPad 維持橫向。
 - 找不到裝置時可以直接輸入 IP，即時畫面也會用這個 IP。
 - dragonpilot 的 dashy（port 5088）也能用，但沒有配對與整趟播放。
 - 需要 Android 7.0 以上。
@@ -79,7 +80,7 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 │   ├── release.sh                         # 版本升級、標籤、推送（CI 自動發布）
 │   └── generate_icons.py                  # 從 logo.png 產生圖示
 ├── lib/
-│   ├── main.dart                          # 進入點、橫向鎖定、沉浸模式
+│   ├── main.dart                          # 進入點、橫向鎖定（行程與設定可直立）、沉浸模式
 │   ├── app.dart                           # MaterialApp 外殼、生命週期（暫停/恢復）
 │   ├── common/
 │   │   └── transformations.dart           # DEVICE_CAMERAS、rotFromEuler、matmul3x3

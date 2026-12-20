@@ -162,7 +162,7 @@ class _SettingsViewState extends State<SettingsView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
+              constraints: BoxConstraints(maxWidth: _valueWidth(150)),
               child: Text(item.value == null ? '' : '${item.value}', overflow: TextOverflow.ellipsis, textAlign: TextAlign.end),
             ),
             const SizedBox(width: 8),
@@ -200,8 +200,12 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  /// a value's room beside the title: up to [max], and at most a third of the width (upright: a phone's narrow
+  /// screen, orientation.dart), so the title keeps most of the row
+  double _valueWidth(double max) => min(max, MediaQuery.sizeOf(context).width / 3);
+
   Widget _valueText(dynamic value) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 220),
+        constraints: BoxConstraints(maxWidth: _valueWidth(220)),
         child: Text(
           value == null ? '' : '$value'.replaceAll('_', ' '),
           overflow: TextOverflow.ellipsis,

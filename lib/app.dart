@@ -12,6 +12,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/ui/device_page.dart';
+import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/share_destination.dart';
 
 const _menuButtonTime = Duration(seconds: 4);
@@ -91,20 +92,24 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     });
   }
 
-  /// drives & settings: the live view is paused meanwhile (bandwidth for videos and downloads)
+  /// drives & settings: the live view is paused meanwhile (bandwidth for videos and downloads). They also turn upright
+  /// with the phone (portrait layouts), the live view is landscape again after them
   Future<void> _openDevicePage(BuildContext context) async {
     _menuTimer?.cancel();
     setState(() => _menuVisible = false);
     _inDevicePage = true;
     _connectionManager.pause();
     final locale = PlatformDispatcher.instance.locale;
-    await Navigator.of(context).push(MaterialPageRoute(
+    final navigator = Navigator.of(context);
+    await allowPortrait();
+    await navigator.push(MaterialPageRoute(
       builder: (_) => DevicePage(
         host: _connectionManager.knownHost,
         language: acceptLanguage(locale.languageCode, scriptCode: locale.scriptCode, countryCode: locale.countryCode),
         onHostChanged: _connectionManager.setManualHost,
       ),
     ));
+    await landscapeOnly();
     _inDevicePage = false;
     if (mounted) _connectionManager.reconnect();
   }

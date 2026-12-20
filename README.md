@@ -63,6 +63,7 @@ With [TOP](https://github.com/ct921/openpilot) (main-0.11.1 and later) the app a
 - **Settings**: the TOP panel, car model, common openpilot toggles, personalities, speed limit, OSM offline maps (country/state, download, delete; main-0.11.2). Translated to the phone's language; settings that can't be changed right now say why.
 - **Navigation** (TOP versions with it): navigation on/off, the destination from a Google / Apple Maps link or coordinates (searching by name needs a Mapbox token on the device), favorites and recent places, the Mapbox token (without comma prime), the offline map's status; works while driving. With a route, the live view shows the next turn, its distance and road, and the time and distance left at the top right (the route map isn't sent to the phone).
 - **Destination from Google Maps' Share** (Android): find the place in Google Maps, Share, pick topview, confirm: it becomes the device's navigation destination (the device reads the link, no Mapbox token needed).
+- **Upright**: drives & settings (and a drive's video) switch to a portrait layout when the phone is turned upright (the tabs at the bottom, the video above the segments), on Android also with auto-rotate off; the live view stays landscape. The iPad stays landscape.
 - The device's IP can be typed in when it isn't found (also used by the live view).
 - dragonpilot's dashy (port 5088) works too, without pairing and whole-drive playback.
 - Needs Android 7.0+.
@@ -79,7 +80,7 @@ API: `top/system/opview_api/README.md` in TOP.
 │   ├── release.sh                         # Bump version, tag, push (CI publishes)
 │   └── generate_icons.py                  # Icon generator from logo.png
 ├── lib/
-│   ├── main.dart                          # Entry point, landscape lock, immersive
+│   ├── main.dart                          # Entry point, landscape lock (drives & settings turn upright), immersive
 │   ├── app.dart                           # MaterialApp shell, lifecycle (pause/resume)
 │   ├── common/
 │   │   └── transformations.dart           # DEVICE_CAMERAS, rotFromEuler, matmul3x3

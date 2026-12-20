@@ -3,6 +3,7 @@ package com.ct921.topview
 import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -19,6 +20,7 @@ class MainActivity: FlutterActivity() {
     private val DOWNLOAD_CHANNEL = "com.ct921.topview/download"
     private val DOWNLOAD_FOLDER = "topview"
     private val SHARE_CHANNEL = "com.ct921.topview/share"
+    private val ORIENTATION_CHANNEL = "com.ct921.topview/orientation"
 
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
@@ -135,6 +137,17 @@ class MainActivity: FlutterActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+        // TOP: drives & settings turn upright with the phone by the sensor, also with auto-rotate off (SystemChrome's
+        // choices follow auto-rotate: the page stood upright in a landscape phone holder). Back to the live view, the app
+        // sets landscape again with SystemChrome (lib/top/ui/orientation.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ORIENTATION_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "sensor") {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                result.success(null)
+            } else {
+                result.notImplemented()
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
