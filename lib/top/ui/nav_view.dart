@@ -241,9 +241,10 @@ class _NavViewState extends State<NavView> {
               ),
               _header(T.navOfflineMap),
               ListTile(
-                leading: Icon(status.offlineMap ? Icons.map : Icons.map_outlined),
-                title: Text(
-                    status.offlineMap ? T.navOfflinePresent(formatBytes(status.offlineMapSize)) : T.navOfflineMissing),
+                leading: Icon(status.offlineMap || status.mapdMap ? Icons.map : Icons.map_outlined),
+                title: Text(status.offlineMap
+                    ? T.navOfflinePresent(formatBytes(status.offlineMapSize))
+                    : (status.mapdMap ? T.navOfflineMapd : T.navOfflineMissing)),
               ),
             ],
           ),

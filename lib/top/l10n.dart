@@ -130,9 +130,12 @@ class T {
   static String get navTokenRemoved => _t('金鑰已移除', 'Token removed');
   static String get navOfflineMap => _t('離線地圖', 'Offline map');
   static String navOfflinePresent(String size) => _t('裝置上已有（$size），會優先使用', 'On the device ($size), used first');
+  static String get navOfflineMapd => _t('使用 mapd 的離線地圖（TOP 設定「離線地圖」選的國家），完全不用連網',
+      'Using mapd\'s offline maps (the country picked under Offline maps in the TOP settings), without any network');
   static String get navOfflineMissing => _t(
-      '裝置上沒有。可選：把 Protomaps 地圖檔放到 /data/navigation/offline.pmtiles，完全不用連網。',
-      'Not on the device. Optional: a Protomaps map file at /data/navigation/offline.pmtiles works without any network.');
+      '沒有：可以在 TOP 設定「離線地圖」選國家下載（mapd），或把 Protomaps 地圖檔放到 /data/navigation/offline.pmtiles。',
+      'None: pick a country under Offline maps in the TOP settings (mapd), or copy a Protomaps file to '
+          '/data/navigation/offline.pmtiles.');
   static String get navNeedsUpdate =>
       _t('裝置上的 TOP 版本沒有導航，請把 TOP 更新到最新版。', 'The TOP version on the device has no navigation: update TOP.');
 

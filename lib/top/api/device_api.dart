@@ -295,6 +295,7 @@ class NavStatus {
   final String token; // the Mapbox token masked (pk.eyJ1…abcd), '' without one
   final bool offlineMap; // /data/navigation/offline.pmtiles
   final int offlineMapSize;
+  final bool mapdMap; // the maps picked under Offline maps (mapd): the map without the file
   final List<NavPlace> recent;
   final List<NavPlace> favorites;
 
@@ -304,6 +305,7 @@ class NavStatus {
     this.token = '',
     this.offlineMap = false,
     this.offlineMapSize = 0,
+    this.mapdMap = false,
     this.recent = const [],
     this.favorites = const [],
   });
@@ -317,6 +319,7 @@ class NavStatus {
       token: '${m['token'] ?? ''}',
       offlineMap: offline is Map && offline['present'] == true,
       offlineMapSize: offline is Map ? (offline['size'] as num?)?.toInt() ?? 0 : 0,
+      mapdMap: offline is Map && offline['mapd'] == true,
       recent: NavPlace.listFromJson(m['recent']),
       favorites: NavPlace.listFromJson(m['favorites']),
     );
