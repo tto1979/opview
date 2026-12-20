@@ -7,6 +7,7 @@ import 'package:opview/services/wake_lock_service.dart' as wake_lock;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/downloader.dart';
+import 'package:opview/top/ui/orientation.dart';
 
 const _segmentSeconds = 60;
 const _fileOrder = ['qcamera.ts', 'fcamera.hevc', 'ecamera.hevc', 'dcamera.hevc', 'qlog.zst', 'qlog', 'rlog.zst', 'rlog'];
@@ -30,6 +31,8 @@ class _RoutePageState extends State<RoutePage> {
 
   // downloads, one at a time (the screen stays on while this page is open)
   final _downloader = FileDownloader();
+  final _playerKey = GlobalKey();
+  final _sideKey = GlobalKey();
   String? _downloadName; // the file being downloaded, null when none
   double? _downloadProgress; // 0..1, null while the size isn't known
   int _downloadIndex = 0;
@@ -308,22 +311,37 @@ class _RoutePageState extends State<RoutePage> {
       ),
       body: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(child: _player()),
-            const VerticalDivider(width: 1),
-            SizedBox(
-              width: 320,
-              child: Column(
-                children: [
-                  if (_downloadName != null) _downloadPanel(),
-                  Expanded(child: _segmentList()),
-                ],
-              ),
-            ),
-          ],
-        ),
+        child: _body(isPortrait(context)),
       ),
+    );
+  }
+
+  /// the video beside the segments, or (upright, orientation.dart) above them; the same elements either way (global
+  /// keys), so turning the phone keeps the list where it was
+  Widget _body(bool portrait) {
+    final player = KeyedSubtree(key: _playerKey, child: _player());
+    final side = Column(
+      key: _sideKey,
+      children: [
+        if (_downloadName != null) _downloadPanel(),
+        Expanded(child: _segmentList()),
+      ],
+    );
+    if (portrait) {
+      return Column(
+        children: [
+          Expanded(flex: 2, child: player),
+          const Divider(height: 1),
+          Expanded(flex: 3, child: side),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: player),
+        const VerticalDivider(width: 1),
+        SizedBox(width: 320, child: side),
+      ],
     );
   }
 

@@ -1,11 +1,12 @@
 // drives & settings for the device (TOP's opview API, or dragonpilot's dashy); navigation on TOP
-// landscape: navigation rail on the left, drives / settings on the right
+// landscape: navigation rail on the left, drives / settings on the right; upright (orientation.dart): the tabs at the bottom
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/nav_view.dart';
+import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/routes_view.dart';
 import 'package:opview/top/ui/settings_view.dart';
 
@@ -16,7 +17,10 @@ class DevicePage extends StatefulWidget {
   final String language;
   final ValueChanged<String>? onHostChanged;
 
-  const DevicePage({super.key, this.host, required this.language, this.onHostChanged});
+  /// an API already connected (and paired): straight to the tabs (tests)
+  final DeviceApi? connectedApi;
+
+  const DevicePage({super.key, this.host, required this.language, this.onHostChanged, this.connectedApi});
 
   @override
   State<DevicePage> createState() => _DevicePageState();
@@ -28,10 +32,18 @@ class _DevicePageState extends State<DevicePage> {
   _Phase _phase = _Phase.needHost;
   String _error = '';
   int _tab = 0;
+  final _pagesKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    final connected = widget.connectedApi;
+    if (connected != null) {
+      _api = connected;
+      _phase = _Phase.ready;
+      _ipController.text = connected.host;
+      return;
+    }
     final host = widget.host;
     _ipController.text = host ?? '';
     if (host != null && host.isNotEmpty) _connect(host);
@@ -198,73 +210,96 @@ class _DevicePageState extends State<DevicePage> {
     final offroad = api.info?.isOffroad ?? true;
     final tabs = api.hasNavApi ? 3 : 2;
     final tab = _tab < tabs ? _tab : 0; // a device without navigation after one with it
+    final destinations = [
+      (Icons.video_library_outlined, Icons.video_library, T.drives),
+      (Icons.tune_outlined, Icons.tune, T.settings),
+      if (api.hasNavApi) (Icons.navigation_outlined, Icons.navigation, T.nav),
+    ];
+    // the same element in both layouts (a global key): turning the phone keeps the loaded drives, settings and searches
+    final pages = IndexedStack(
+      key: _pagesKey,
+      index: tab,
+      children: [
+        RoutesView(api: api, onUnpaired: _repair),
+        SettingsView(api: api, onUnpaired: _repair),
+        if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
+      ],
+    );
+    final status = Icon(offroad ? Icons.local_parking : Icons.directions_car, size: 18);
+    final statusText = Text(offroad ? T.parked : T.driving, style: Theme.of(context).textTheme.labelSmall);
+    final back = IconButton(icon: const Icon(Icons.arrow_back), tooltip: T.back, onPressed: () => Navigator.pop(context));
+
+    if (isPortrait(context)) {
+      // upright: back, the tab's name, the car's state and the menu on top; the tabs at the bottom
+      return Column(
+        children: [
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                back,
+                Expanded(
+                  child: Text(destinations[tab].$3, style: Theme.of(context).textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+                ),
+                status,
+                const SizedBox(width: 4),
+                statusText,
+                _menu(api),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(child: pages),
+          NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            destinations: [
+              for (final (icon, selected, label) in destinations)
+                NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: label),
+            ],
+          ),
+        ],
+      );
+    }
+
+    // landscape: navigation rail on the left, drives / settings on the right
     return Row(
       children: [
         NavigationRail(
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
           labelType: NavigationRailLabelType.all,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            tooltip: T.back,
-            onPressed: () => Navigator.pop(context),
-          ),
+          leading: back,
           trailing: Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Column(
-              children: [
-                Icon(offroad ? Icons.local_parking : Icons.directions_car, size: 18),
-                Text(offroad ? T.parked : T.driving, style: Theme.of(context).textTheme.labelSmall),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (action) {
-                    if (action == 'pair') {
-                      _repair();
-                    } else {
-                      setState(() => _phase = _Phase.needHost);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    if (api.needsPairing) PopupMenuItem(value: 'pair', child: Text(T.pairAgain)),
-                    PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
-                  ],
-                ),
-              ],
-            ),
+            child: Column(children: [status, statusText, _menu(api)]),
           ),
           destinations: [
-            NavigationRailDestination(
-              icon: const Icon(Icons.video_library_outlined),
-              selectedIcon: const Icon(Icons.video_library),
-              label: Text(T.drives),
-            ),
-            NavigationRailDestination(
-              icon: const Icon(Icons.tune_outlined),
-              selectedIcon: const Icon(Icons.tune),
-              label: Text(T.settings),
-            ),
-            if (api.hasNavApi)
-              NavigationRailDestination(
-                icon: const Icon(Icons.navigation_outlined),
-                selectedIcon: const Icon(Icons.navigation),
-                label: Text(T.nav),
-              ),
+            for (final (icon, selected, label) in destinations)
+              NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: Text(label)),
           ],
         ),
         const VerticalDivider(width: 1),
-        Expanded(
-          child: IndexedStack(
-            index: tab,
-            children: [
-              RoutesView(api: api, onUnpaired: _repair),
-              SettingsView(api: api, onUnpaired: _repair),
-              if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
-            ],
-          ),
-        ),
+        Expanded(child: pages),
       ],
     );
   }
+
+  /// pair again, another IP
+  Widget _menu(DeviceApi api) => PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert),
+        onSelected: (action) {
+          if (action == 'pair') {
+            _repair();
+          } else {
+            setState(() => _phase = _Phase.needHost);
+          }
+        },
+        itemBuilder: (context) => [
+          if (api.needsPairing) PopupMenuItem(value: 'pair', child: Text(T.pairAgain)),
+          PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
+        ],
+      );
 }
 
 Future<String?> showPairingDialog(BuildContext context, {String? error}) {
