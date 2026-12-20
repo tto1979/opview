@@ -10,7 +10,9 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/ui/device_page.dart';
+import 'package:opview/top/ui/share_destination.dart';
 
 const _menuButtonTime = Duration(seconds: 4);
 
@@ -27,6 +29,9 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   bool _menuVisible = false;
   bool _inDevicePage = false;
   Timer? _menuTimer;
+  // TOP: places shared from Google Maps, for the navigation destination
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  late final ShareReceiver _shareReceiver;
 
   @override
   void initState() {
@@ -35,12 +40,30 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _uiState = UIState();
     _connectionManager = ConnectionManager(_uiState);
     _connectionManager.start();
+    _shareReceiver = ShareReceiver(_onShare)..start();
+  }
+
+  /// a place shared with topview: once the app is up and knows the device (opened by the share: a moment after start)
+  Future<void> _onShare(String text) async {
+    for (var i = 0; i < 40 && (_navigatorKey.currentContext == null || _connectionManager.knownHost == null); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    final context = _navigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted) return;
+    final locale = PlatformDispatcher.instance.locale;
+    await shareDestination(
+      context,
+      host: _connectionManager.knownHost,
+      language: acceptLanguage(locale.languageCode, scriptCode: locale.scriptCode, countryCode: locale.countryCode),
+      text: text,
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _menuTimer?.cancel();
+    _shareReceiver.stop();
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();
     _uiState.dispose();
@@ -90,6 +113,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'topview',
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: Colors.black,

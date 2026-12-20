@@ -157,6 +157,14 @@ class T {
         _ => null,
       };
 
+  // a place shared from Google Maps (share_destination.dart)
+  static String get navShareLooking => _t('正在讀取分享的地點…', 'Reading the shared place…');
+  static String get navShareTitle => _t('導航到這裡？', 'Navigate here?');
+  static String get navShareGo => _t('導航', 'Navigate');
+  static String get navShareChoose => _t('選擇目的地', 'Pick the destination');
+  static String get navShareNoDevice =>
+      _t('連不到裝置：先在 topview 連上裝置，再分享一次', 'Can\'t reach the device: connect topview to it, then share again');
+
   // the live view's navigation card (navInstruction)
   static String navRemaining(int minutes, String distance) => _t('$minutes 分鐘 · $distance', '$minutes min · $distance');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
