@@ -18,6 +18,24 @@ class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.ct921.topview/wake_lock"
     private val DOWNLOAD_CHANNEL = "com.ct921.topview/download"
     private val DOWNLOAD_FOLDER = "topview"
+    private val SHARE_CHANNEL = "com.ct921.topview/share"
+
+    companion object {
+        /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
+        const val ACTION_SHARED_TEXT = "com.ct921.topview.SHARED_TEXT"
+        const val EXTRA_SHARED_TEXT = "text"
+    }
+
+    private var shareChannel: MethodChannel? = null
+    private var pendingShare: String? = null  // the share topview was opened with, until the app asks for it
+
+    /** a share in this intent, once: not again when the activity comes back with it */
+    private fun takeShare(intent: Intent?): String? {
+        if (intent == null || intent.action != ACTION_SHARED_TEXT) return null
+        val text = intent.getStringExtra(EXTRA_SHARED_TEXT)
+        intent.action = null
+        return text?.takeIf { it.isNotBlank() }
+    }
 
     /**
      * TOP: puts a file the app downloaded (into its cache) into Download/topview, returns where it went.
@@ -59,14 +77,34 @@ class MainActivity: FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // before the engine starts the app, which asks for it (initialShare); a restored activity's was handled
+        if (savedInstanceState == null) pendingShare = takeShare(intent)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val text = takeShare(intent) ?: return
+        val channel = shareChannel
+        if (channel != null) channel.invokeMethod("shared", text) else pendingShare = text
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // TOP: live view on the phone sharing its hotspot with the device (HotspotNetwork.kt)
         HotspotNetwork.install()
+        // TOP: places shared from Google Maps (ShareActivity, lib/top/services/share_receiver.dart)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "initialShare") {
+                    result.success(pendingShare)
+                    pendingShare = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         // TOP: drive downloads (lib/top/services/downloader.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
