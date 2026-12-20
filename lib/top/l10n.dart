@@ -95,6 +95,67 @@ class T {
         _ => 'HTTP $reason',
       };
   static String downloadFailed(String e) => _t('下載失敗：$e', 'Download failed: $e');
+
+  // navigation (TOP: /api/nav), same words as the device's /nav page
+  static String get nav => _t('導航', 'Navigation');
+  static String get navEnabled => _t('在裝置上導航', 'Navigation on the device');
+  static String get navEnabledHint => _t(
+      '在行駛畫面顯示轉彎指示和路線地圖。只做顯示，openpilot 不會依導航轉向或煞車。',
+      'Turn-by-turn directions and a route map on the driving screen. Display only: openpilot doesn\'t steer or '
+          'brake by it.');
+  static String get navDestination => _t('目的地', 'Destination');
+  static String get navNoDestination => _t('還沒有目的地', 'No destination');
+  static String get navClear => _t('取消目的地', 'Clear the destination');
+  static String get navSearchHint => _t('地址、地點、Google Maps 連結或座標', 'Address, place, Google Maps link or coordinates');
+  static String get navPaste => _t('貼上', 'Paste');
+  static String get navNoResults => _t('找不到', 'Nothing found');
+  static String navDestinationSet(String name) => _t('已設定目的地：$name', 'Destination set: $name');
+  static String get navFavorites => _t('最愛', 'Favorites');
+  static String get navRecent => _t('最近', 'Recent');
+  static String get navAddFavorite => _t('加入最愛', 'Add to favorites');
+  static String get navRemoveFavorite => _t('從最愛移除', 'Remove from favorites');
+  static String get navToken => _t('Mapbox 金鑰（沒有 comma prime 時）', 'Mapbox token (without comma prime)');
+  static String get navTokenHint => _t(
+      'comma 的地圖和路線需要 comma prime。沒有的話，填入免費 Mapbox 帳號的預設公開金鑰（pk. 開頭，mapbox.com → Tokens），'
+          '就能算路線、顯示地圖、用名稱搜尋。',
+      'comma\'s maps and routes need comma prime. Without it, a free Mapbox account\'s default public token (pk.…, '
+          'mapbox.com → Tokens) routes, maps and searches by name.');
+  static String get navNoToken => _t('沒有金鑰', 'No token');
+  static String get navSetToken => _t('設定', 'Set');
+  static String get navRemoveToken => _t('移除金鑰', 'Remove token');
+  static String get navSave => _t('儲存', 'Save');
+  static String get navTokenSaved => _t('金鑰已儲存', 'Token saved');
+  static String get navTokenUnverified =>
+      _t('金鑰已儲存，但裝置沒有網路，還沒向 Mapbox 確認', 'Token saved; the device has no internet to check it with Mapbox yet');
+  static String get navTokenRemoved => _t('金鑰已移除', 'Token removed');
+  static String get navOfflineMap => _t('離線地圖', 'Offline map');
+  static String navOfflinePresent(String size) => _t('裝置上已有（$size），會優先使用', 'On the device ($size), used first');
+  static String get navOfflineMissing => _t(
+      '裝置上沒有。可選：把 Protomaps 地圖檔放到 /data/navigation/offline.pmtiles，完全不用連網。',
+      'Not on the device. Optional: a Protomaps map file at /data/navigation/offline.pmtiles works without any network.');
+  static String get navNeedsUpdate =>
+      _t('裝置上的 TOP 版本沒有導航，請把 TOP 更新到最新版。', 'The TOP version on the device has no navigation: update TOP.');
+
+  /// why the device refused (its error code), null for others
+  static String? navError(String? code) => switch (code) {
+        'bad_coordinates' => _t('不是地圖上的位置。', 'Not a place on the map.'),
+        'query_required' => _t('請輸入要找的地點。', 'Type something to search for.'),
+        'link_away' => _t('只接受 Google Maps 和 Apple Maps 的連結。', 'Only Google Maps and Apple Maps links.'),
+        'link_failed' => _t('打不開連結（裝置沒有網路？）。', 'Couldn\'t open the link (no internet on the device?).'),
+        'link_no_map' => _t('這個連結沒有指向地圖。', 'The link doesn\'t lead to a map.'),
+        'link_no_place' => _t('連結裡沒有地點。', 'No place in the link.'),
+        'needs_token' => _t('用名稱搜尋需要在下方填入 Mapbox 金鑰。貼 Google Maps 連結或座標則不需要。',
+            'Searching by name needs a Mapbox token below. A Google Maps link or coordinates work without one.'),
+        'token_refused' => _t('Mapbox 拒絕了這個金鑰。', 'Mapbox refused the token.'),
+        'search_failed' => _t('搜尋失敗（裝置沒有網路？）。', 'The search didn\'t work (no internet on the device?).'),
+        'token_format' => _t('這不是 Mapbox 公開金鑰（pk. 開頭）。', 'That isn\'t a Mapbox public token (pk.…).'),
+        'token_invalid' => _t('Mapbox 說這個金鑰無效。', 'Mapbox says the token isn\'t valid.'),
+        'favorites_full' => _t('最愛已滿。', 'Favorites are full.'),
+        _ => null,
+      };
+
+  // the live view's navigation card (navInstruction)
+  static String navRemaining(int minutes, String distance) => _t('$minutes 分鐘 · $distance', '$minutes min · $distance');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
 
   static String fileLabel(String name) {

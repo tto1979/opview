@@ -59,13 +59,13 @@ class CerealAdapter implements TelemetryAdapter {
 
       if (type == null || data == null) return false;
 
-      return _dispatch(state, type, data);
+      return _dispatch(state, type, data, valid: json['valid'] != false);
     } catch (_) {
       return false;
     }
   }
 
-  bool _dispatch(UIState state, String type, Map<String, dynamic> data) {
+  bool _dispatch(UIState state, String type, Map<String, dynamic> data, {bool valid = true}) {
     switch (type) {
       case 'carState':
         state.applyCarState(data);
@@ -111,6 +111,9 @@ class CerealAdapter implements TelemetryAdapter {
         return false;
       case 'carControl':
         state.top.applyCarControl(data);
+        return false;
+      case 'navInstruction': // navd: invalid without a route
+        state.top.applyNavInstruction(data, valid: valid);
         return false;
       default:
         return false;

@@ -9,6 +9,7 @@ const _msToMph = 2.23694;
 const _meterToFoot = 3.28084;
 const _meterToMile = 0.000621371;
 const _speedLimitAheadValidFrameThreshold = 5;
+const _navStaleSeconds = 3.0; // navInstruction comes at 1 Hz
 
 /// speed limit modes (SpeedLimitMode param)
 const speedLimitModeOff = 0;
@@ -144,6 +145,16 @@ class TopState {
   double _aheadDistancePrev = 0;
   int _aheadValidFrame = 0;
 
+  // navInstruction (navd: TOP devices with navigation on)
+  bool navValid = false; // false without a route
+  String navPrimary = '';
+  String navSecondary = '';
+  String navModifier = ''; // left, slight right, straight, ...
+  double navManeuverDistance = 0; // m
+  double navDistanceRemaining = 0; // m
+  double navTimeRemaining = 0; // s
+  double navReceivedAt = -100;
+
   // border indicators
   final leftIndicator = SideIndicator();
   final rightIndicator = SideIndicator();
@@ -236,7 +247,38 @@ class TopState {
     _aheadDistancePrev = speedLimitAheadDistance;
   }
 
+  void applyNavInstruction(Map<String, dynamic> data, {bool valid = true, double? now}) {
+    navValid = valid;
+    navReceivedAt = now ?? topNow();
+    navPrimary = '${data['maneuverPrimaryText'] ?? ''}';
+    navSecondary = '${data['maneuverSecondaryText'] ?? ''}';
+    navModifier = '${data['maneuverModifier'] ?? ''}';
+    navManeuverDistance = _d(data['maneuverDistance']);
+    navDistanceRemaining = _d(data['distanceRemaining']);
+    navTimeRemaining = _d(data['timeRemaining']);
+  }
+
   // -- for drawing (speeds in km/h or mph) --
+
+  /// on a route: a valid navInstruction, still coming (it stops with navigation turned off)
+  bool navRouting([double? now]) => navValid && (now ?? topNow()) - navReceivedAt < _navStaleSeconds;
+
+  /// the road of the next maneuver
+  String get navRoad => navPrimary.isNotEmpty ? navPrimary : navSecondary;
+
+  /// m / ft under 1000 m / 300 m, km / mi beyond (the device's format_distance)
+  String navDistanceText(double meters) {
+    final m = meters < 0 ? 0.0 : meters;
+    if (isMetric) return m < 1000 ? '${(m / 10).round() * 10}${T.meter}' : '${(m / 1000).toStringAsFixed(1)}${T.km}';
+    final ft = m * _meterToFoot;
+    return m < 300 ? '${(ft / 50).round() * 50}${T.foot}' : '${(m * _meterToMile).toStringAsFixed(1)}${T.mile}';
+  }
+
+  /// time and distance left, at least a minute
+  String get navRemainingText {
+    final minutes = (navTimeRemaining / 60).round();
+    return T.navRemaining(minutes < 1 ? 1 : minutes, navDistanceText(navDistanceRemaining));
+  }
 
   double get _conv => isMetric ? _msToKph : _msToMph;
 

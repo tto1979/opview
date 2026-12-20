@@ -23,6 +23,11 @@ const _turnSignalFrameTime = 0.4; // s per animation frame
 const _personalityTextDuration = 3.0;
 const _personalityFadeDuration = 1.0;
 const _indicatorWidth = 0.2; // share of the screen width
+// navigation card, under the experimental mode button (the device's C3/C3X panel, top_navigation.py, in a card)
+const _navCardWidth = 470.0;
+const _navCardHeight = 214.0;
+const _navCardTop = 242.0;
+const _navArrowUnit = 3.0;
 
 class TopColors {
   static const green = Color(0xFF00FF00);
@@ -41,6 +46,7 @@ class TopColors {
   static const override_ = Color(0xFF919B95);
   static const grey = Color(0xFFA6A6A6);
   static const darkGrey = Color(0xFF727272);
+  static const navArrow = Color(0xFF9BE6B9); // the device's navigation accent
 }
 
 /// header gradient start color: red tint while braking, null for the stock one
@@ -118,6 +124,7 @@ class TopHudLayer extends StatelessWidget {
       _expButton(out, w);
       if (top.personalityWheel && uiState.alertSize == 0) _personality(out, w, h);
       if (top.timSignals && (top.leftBlinker || top.rightBlinker)) _turnSignals(out, w, h);
+      if (top.navRouting()) _navCard(out, w);
       return Stack(children: out);
     });
   }
@@ -373,6 +380,29 @@ class TopHudLayer extends StatelessWidget {
     }
   }
 
+  // -- navigation: the next turn, its distance and road, time and distance left --
+
+  void _navCard(List<Widget> out, double w) {
+    final top = uiState.top;
+    final x = w - 30 - _navCardWidth;
+    const y = _navCardTop;
+    out.add(_box(_r(x, y, _navCardWidth, _navCardHeight), color: const Color(0xC8000000), radius: 24));
+    out.add(Positioned.fromRect(
+      rect: _r(x + 16, y + 16, 120, 120),
+      child: CustomPaint(painter: NavArrowPainter(top.navModifier, _navArrowUnit * scale, TopColors.navArrow)),
+    ));
+    out.add(_textLeft(_r(x + 150, y + 22, _navCardWidth - 170, 80), top.navDistanceText(top.navManeuverDistance), 72,
+        TopColors.white, FontWeight.w700));
+    out.add(_textLeft(_r(x + 150, y + 104, _navCardWidth - 170, 46), top.navRoad, 40, TopColors.white, FontWeight.w500));
+    out.add(_textLeft(_r(x + 24, y + 160, _navCardWidth - 48, 44), top.navRemainingText, 38, TopColors.grey, FontWeight.w600));
+  }
+
+  /// one line from the box's left edge, cut with … when too long
+  Widget _textLeft(Rect box, String text, double size, Color color, FontWeight weight) => Positioned.fromRect(
+        rect: box,
+        child: Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _style(size, color, weight)),
+      );
+
   // -- turn signals --
 
   void _turnSignals(List<Widget> out, double w, double h) {
@@ -389,4 +419,48 @@ class TopHudLayer extends StatelessWidget {
       out.add(_image(_r(rightX, y, _turnSignalSize, _turnSignalSize), name(top.rightBlindspot), flip: true));
     }
   }
+}
+
+/// the maneuver arrow's polyline around its center, in units (TOP's top_navigation.py arrow_points):
+/// straight, or bent left / right
+List<Offset> navArrowPoints(String modifier) {
+  if (modifier == 'straight' || modifier.isEmpty) {
+    return const [Offset(0, 14), Offset(0, -12), Offset(-6, -5), Offset(0, -12), Offset(6, -5)];
+  }
+  final f = modifier.contains('left') ? -1.0 : 1.0;
+  return [
+    Offset(-f * 9, 14), Offset(-f * 9, -4), Offset(-f * 2, -9), Offset(f * 9, -9), //
+    Offset(f * 3, -15), Offset(f * 9, -9), Offset(f * 3, -3),
+  ];
+}
+
+class NavArrowPainter extends CustomPainter {
+  final String modifier;
+  final double unit; // px per unit
+  final Color color;
+
+  const NavArrowPainter(this.modifier, this.unit, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final points = [for (final p in navArrowPoints(modifier)) c + p * unit];
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final p in points.skip(1)) {
+      path.lineTo(p.dx, p.dy);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5 * unit
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(NavArrowPainter oldDelegate) =>
+      oldDelegate.modifier != modifier || oldDelegate.unit != unit || oldDelegate.color != color;
 }
