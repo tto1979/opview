@@ -26,8 +26,11 @@ const _portrait = Size(393, 873);
 const _landscape = Size(873, 393);
 
 void main() {
-  testWidgets('drives & settings turn upright, the live view is landscape again', (tester) async {
-    final messenger = tester.binding.defaultBinaryMessenger;
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // a plain test, as top_share_test's receiver: in a testWidgets body the channels' replies never came (fake time)
+  test('drives & settings turn upright, the live view is landscape again', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final chrome = <MethodCall>[];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       chrome.add(call);
@@ -69,11 +72,13 @@ void main() {
     }))
       ..token = '123456'
       ..info = DeviceInfo.fromInit(_topInit);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.view.reset);
     final app = MaterialApp(home: DevicePage(language: 'en', connectedApi: api));
 
+    // the view's size, which MediaQuery (isPortrait) reads; setSurfaceSize alone left it at the default 800 x 600
     Future<void> show(Size size) async {
-      await tester.binding.setSurfaceSize(size);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = size;
       await tester.pumpWidget(app);
       await tester.pumpAndSettle();
     }
