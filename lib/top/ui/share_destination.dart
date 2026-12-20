@@ -41,8 +41,9 @@ Future<bool> ensurePaired(BuildContext context, DeviceApi api) async {
 Future<void> shareDestination(BuildContext context,
     {required String? host, required String language, required String text, http.Client? client}) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
+  // the newest only: one queued behind another waited out that one's 4 s ("reading the place…" before the result)
   void say(String message) {
-    messenger?.hideCurrentSnackBar();
+    messenger?.clearSnackBars();
     messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -65,7 +66,7 @@ Future<void> shareDestination(BuildContext context,
       say(T.navNoResults);
       return;
     }
-    messenger?.hideCurrentSnackBar();
+    messenger?.clearSnackBars();
     if (!context.mounted) return;
     final place = results.length == 1 ? await _confirm(context, results.first) : await _choose(context, results);
     if (place == null) return;

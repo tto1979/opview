@@ -162,10 +162,14 @@ void main() {
     testWidgets('no pairing code kept: asked, then kept', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await pumpApp(tester);
-      final client = device((req) => _ok({'source': 'link', 'results': [_clinic]}));
+      requests = [];
       final paired = MockClient((req) async {
-        if (req.url.path == '/api/files' && req.headers[tokenHeader] != '654321') return _err(401, {'error': 'unpaired'});
-        return client.send(req).then(http.Response.fromStream);
+        requests.add(req);
+        if (req.url.path == '/api/init') return _ok(_topInit);
+        if (req.url.path == '/api/files') {
+          return req.headers[tokenHeader] == '654321' ? _ok({'files': []}) : _err(401, {'error': 'unpaired'});
+        }
+        return _ok({'source': 'link', 'results': [_clinic]});
       });
       await share(tester, paired);
       expect(find.byType(TextField), findsOneWidget); // the pairing dialog
