@@ -15,14 +15,13 @@ void main() {
       ),
     ));
     await tester.tap(find.text('show'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1)); // slides in
+    await tester.pumpAndSettle(); // slides in; the 3 s start once it's in
     expect(find.text('Downloaded: x'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 2500));
     expect(find.text('Downloaded: x'), findsOneWidget); // still there before 3 s
-    await tester.pump(const Duration(seconds: 1)); // 3 s after it came in: slides out
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 600)); // 3 s: slides out
+    await tester.pumpAndSettle();
     expect(find.text('Downloaded: x'), findsNothing);
   });
 }
