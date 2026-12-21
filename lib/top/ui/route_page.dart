@@ -11,6 +11,15 @@ import 'package:opview/top/services/downloader.dart';
 const _segmentSeconds = 60;
 const _fileOrder = ['qcamera.ts', 'fcamera.hevc', 'ecamera.hevc', 'dcamera.hevc', 'qlog.zst', 'qlog', 'rlog.zst', 'rlog'];
 
+/// "downloaded to ...", with a button to the Downloads folder: gone after 3 s if not tapped (Flutter keeps a snack
+/// bar with an action until it is tapped, unless persist is false)
+SnackBar downloadsSnackBar(String text) => SnackBar(
+      content: Text(text),
+      duration: const Duration(seconds: 3),
+      persist: false,
+      action: SnackBarAction(label: T.viewDownloads, onPressed: openDownloads),
+    );
+
 class RoutePage extends StatefulWidget {
   final DeviceApi api;
   final RouteInfo route;
@@ -146,11 +155,7 @@ class _RoutePageState extends State<RoutePage> {
 
   void _snackWithDownloads(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      duration: const Duration(seconds: 6),
-      action: SnackBarAction(label: T.viewDownloads, onPressed: openDownloads),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(downloadsSnackBar(text));
   }
 
   /// downloads the files one after the other into Download/topview, then says where they are or why one failed
