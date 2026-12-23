@@ -297,7 +297,6 @@ void main() {
     for (final change in <void Function()>[
       () => s.isConnected = false,
       () => s.top.isTop = false,
-      () => s.alertSize = 2, // it would cover a mid one
       () => s.alertSize = 3,
     ]) {
       s
@@ -312,10 +311,16 @@ void main() {
     }
     s
       ..isConnected = true
-      ..alertSize = 1; // the personality icon isn't drawn under it
+      ..alertSize = 2;
     s.top.isTop = true;
     s.notifyNow();
     await tester.pump();
+    expect(find.byType(RoadLevelSwitch), findsNothing); // it would cover a mid one
+    s
+      ..alertSize = 1 // the personality icon isn't drawn under it
+      ..notifyNow();
+    await tester.pump();
+    expect(find.byType(RoadLevelSwitch), findsOneWidget);
     await tester.tapAt(personality);
     await tester.pumpAndSettle();
     expect(device.told, isEmpty);
