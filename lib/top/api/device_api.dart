@@ -416,6 +416,11 @@ class DeviceApi {
     return data is Map ? data['value'] : value;
   }
 
+  /// the road the driver says the car is on, elevated or surface, where one's over the other
+  Future<void> setRoadLevel(String level) async {
+    await _json('POST', '/api/road_level', body: {'level': level});
+  }
+
   Future<List<RouteInfo>> routes() async {
     if (hasRouteApi) {
       final data = await _json('GET', '/api/routes');

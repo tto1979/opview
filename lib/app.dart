@@ -10,6 +10,7 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
@@ -44,6 +45,11 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _shareReceiver = ShareReceiver(_onShare)..start();
   }
 
+  String get _language {
+    final locale = PlatformDispatcher.instance.locale;
+    return acceptLanguage(locale.languageCode, scriptCode: locale.scriptCode, countryCode: locale.countryCode);
+  }
+
   /// a place shared with topview: once the app is up and knows the device (opened by the share: a moment after start)
   Future<void> _onShare(String text) async {
     for (var i = 0; i < 40 && (_navigatorKey.currentContext == null || _connectionManager.knownHost == null); i++) {
@@ -51,13 +57,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     }
     final context = _navigatorKey.currentContext;
     if (!mounted || context == null || !context.mounted) return;
-    final locale = PlatformDispatcher.instance.locale;
-    await shareDestination(
-      context,
-      host: _connectionManager.knownHost,
-      language: acceptLanguage(locale.languageCode, scriptCode: locale.scriptCode, countryCode: locale.countryCode),
-      text: text,
-    );
+    await shareDestination(context, host: _connectionManager.knownHost, language: _language, text: text);
   }
 
   @override
@@ -99,13 +99,12 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     setState(() => _menuVisible = false);
     _inDevicePage = true;
     _connectionManager.pause();
-    final locale = PlatformDispatcher.instance.locale;
     final navigator = Navigator.of(context);
     await allowPortrait();
     await navigator.push(MaterialPageRoute(
       builder: (_) => DevicePage(
         host: _connectionManager.knownHost,
-        language: acceptLanguage(locale.languageCode, scriptCode: locale.scriptCode, countryCode: locale.countryCode),
+        language: _language,
         onHostChanged: _connectionManager.setManualHost,
       ),
     ));
@@ -139,6 +138,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
               // a tap anywhere brings up the drives & settings button for a few seconds
               Positioned.fill(
                 child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _showMenuButton),
+              ),
+              // TOP: but on the HUD's own buttons
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: _uiState,
+                  builder: (context, _) =>
+                      TopControls(uiState: _uiState, host: () => _connectionManager.knownHost, language: _language),
+                ),
               ),
               ListenableBuilder(
                 listenable: _uiState,

@@ -100,6 +100,14 @@ TopBorder? topBorder(UIState s) {
   );
 }
 
+// where the HUD's buttons are in it (hud: its size at 1080 px tall), for top_controls.dart's taps too
+const _expButtonSize = 192.0;
+
+Rect topExpButtonRect(Size hud) => Rect.fromLTWH(hud.width - 30 - _expButtonSize, 30, _expButtonSize, _expButtonSize);
+
+/// the personality icon: same spot as on the device, bottom right
+Rect topPersonalityRect(Size hud) => Rect.fromCenter(center: Offset(hud.width - 77 - 60, hud.height - 30 - 80), width: 188, height: 122);
+
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
 class TopHudLayer extends StatelessWidget {
@@ -347,11 +355,11 @@ class TopHudLayer extends StatelessWidget {
   // -- experimental mode button: TOP's logo, no dark circle (exp_button.py + TopHudRenderer) --
 
   void _expButton(List<Widget> out, double w) {
-    const buttonSize = 192.0;
     const iconSize = 144.0;
-    final cx = w - 30 - buttonSize / 2;
-    const cy = 30 + buttonSize / 2;
-    final experimental = uiState.experimentalMode;
+    final center = topExpButtonRect(Size(w, 0)).center;
+    final cx = center.dx;
+    final cy = center.dy;
+    final experimental = uiState.top.tappedExperimental.show(uiState.experimentalMode);
     final size = experimental ? iconSize : iconSize * 1.4;
     out.add(_image(
       _r(cx - size / 2, cy - size / 2, size, size),
@@ -365,18 +373,19 @@ class TopHudLayer extends StatelessWidget {
   void _personality(List<Widget> out, double w, double h) {
     final top = uiState.top;
     final elapsed = topNow() - top.personalityChangedAt;
-    // same spot as on the device: bottom right
-    final x = w - 77 - 60;
-    final y = h - 30 - 80;
+    final personality = top.tappedPersonality.show(top.personality);
+    final icon = topPersonalityRect(Size(w, h));
+    final x = icon.center.dx;
+    final y = icon.center.dy;
     final textOpacity = _clamp01(1.0 - (elapsed - _personalityTextDuration) / _personalityFadeDuration);
     final imageOpacity = _clamp01((elapsed - _personalityTextDuration) / _personalityFadeDuration);
     if (elapsed < _personalityTextDuration && textOpacity > 0) {
-      out.add(_textIn(_r(x - 300, y - 40, 600, 80), T.personality(top.personality), 40,
+      out.add(_textIn(_r(x - 300, y - 40, 600, 80), T.personality(personality), 40,
           Color.fromRGBO(255, 255, 255, textOpacity), FontWeight.w700));
     }
     if (imageOpacity > 0) {
       const names = ['aggressive.png', 'standard.png', 'relaxed.png'];
-      out.add(_image(_r(x - 94, y - 61, 188, 122), names[top.personality], opacity: imageOpacity));
+      out.add(_image(_r(icon.left, icon.top, icon.width, icon.height), names[personality], opacity: imageOpacity));
     }
   }
 

@@ -1,0 +1,246 @@
+// taps on the live view, on a TOP device: what the driver can tap on the device's own driving screen, and the other way
+// round what's changed there (or with the wheel's buttons) shows here: both are the device's settings
+//
+// - the experimental mode button (top right): experimental mode on / off
+// - the driving personality icon (bottom right): the next one, the distance kept to the car ahead
+// - 高架 / 平面 (over the personality icon), where a viaduct is over the road or an expressway beside its side road
+//   (liveMapDataTOP.roadLevel): the GPS can't tell which one the car is on, a tap can. As on the device's map
+//
+// through the device's opview API, so with its pairing code: asked at the first tap if this phone hasn't it yet
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/top_hud.dart';
+import 'package:opview/top/onroad/top_state.dart';
+import 'package:opview/top/ui/share_destination.dart' show ensurePaired;
+
+const _boxWidth = 188.0; // as wide as the personality icon under it
+const _boxHeight = 96.0;
+const _inset = 6.0;
+
+class TopControls extends StatefulWidget {
+  final UIState uiState;
+
+  /// the device the live view is connected to
+  final String? Function() host;
+  final String language;
+  final DeviceApi Function(String host)? makeApi; // tests
+
+  const TopControls({super.key, required this.uiState, required this.host, required this.language, this.makeApi});
+
+  @override
+  State<TopControls> createState() => _TopControlsState();
+}
+
+class _TopControlsState extends State<TopControls> {
+  DeviceApi? _api; // connected and paired
+  Future<void> _last = Future<void>.value(); // one after another, as tapped
+
+  TopState get _top => widget.uiState.top;
+
+  @override
+  void dispose() {
+    _api?.close();
+    super.dispose();
+  }
+
+  /// the device's API with a pairing code that works, null when the driver gives up
+  Future<DeviceApi?> _connected(String host) async {
+    if (_api != null && _api!.host == host) return _api;
+    _api?.close();
+    _api = null;
+    final api = widget.makeApi?.call(host) ?? DeviceApi(host, language: widget.language);
+    try {
+      await api.connect();
+      if (mounted && await ensurePaired(context, api)) return _api = api;
+    } catch (_) {
+      api.close();
+      rethrow;
+    }
+    api.close();
+    return null;
+  }
+
+  /// [tapped] shows [value] at once, until the device says so too
+  void _send<V>(Tapped<V> tapped, V value, Future<void> Function(DeviceApi api) send) {
+    HapticFeedback.selectionClick();
+    _show(tapped, value);
+    _last = _last.then((_) => _deliver(tapped, value, send));
+  }
+
+  void _show<V>(Tapped<V> tapped, V value) {
+    tapped.set(value);
+    if (mounted) widget.uiState.notifyNow();
+  }
+
+  /// the device's own again, and why
+  void _undo<V>(Tapped<V> tapped, [String? message]) {
+    tapped.clear();
+    if (!mounted) return;
+    widget.uiState.notifyNow();
+    if (message == null) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _deliver<V>(Tapped<V> tapped, V value, Future<void> Function(DeviceApi api) send) async {
+    final host = mounted ? widget.host() : null;
+    if (host == null) {
+      _undo(tapped);
+      return;
+    }
+    try {
+      if (!await _sendPaired(host, send)) {
+        _undo(tapped);
+        return;
+      }
+      _show(tapped, value); // the code may have taken a while
+    } on ApiException catch (e) {
+      if (e.status == 0) _forget(); // looked for again at the next tap
+      _undo(tapped, e.status == 0 ? T.networkError : e.message);
+    } catch (_) {
+      _undo(tapped, T.networkError);
+    }
+  }
+
+  /// false when the driver doesn't enter the pairing code
+  Future<bool> _sendPaired(String host, Future<void> Function(DeviceApi api) send) async {
+    final api = await _connected(host);
+    if (api == null) return false;
+    try {
+      await send(api);
+      return true;
+    } on ApiException catch (e) {
+      if (!e.unpaired) rethrow;
+    }
+    _forget(); // the device's code changed: asked again
+    final again = await _connected(host);
+    if (again == null) return false;
+    await send(again);
+    return true;
+  }
+
+  void _forget() {
+    _api?.close();
+    _api = null;
+  }
+
+  void _tapExperimental() {
+    final on = !_top.tappedExperimental.show(widget.uiState.experimentalMode);
+    _send(_top.tappedExperimental, on, (api) => api.setParam('ExperimentalMode', on));
+  }
+
+  void _tapPersonality() {
+    // the wheel's distance button's order: relaxed, standard, aggressive
+    final next = (_top.tappedPersonality.show(_top.personality) + 2) % 3;
+    _top.personalityChangedAt = topNow(); // its name for a moment, as when it changes on the device
+    _send(_top.tappedPersonality, next, (api) => api.setParam('LongitudinalPersonality', next));
+  }
+
+  void _tapLevel(String level) => _send(_top.tappedLevel, level, (api) => api.setRoadLevel(level));
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final state = widget.uiState;
+      if (!state.isConnected || !_top.isTop || state.alertSize == 3) return const SizedBox.shrink();
+      // as AugmentedRoadView and TopHudLayer: 1080 px tall, the HUD inside the border
+      final scale = constraints.maxHeight / 1080;
+      final hud = Size(constraints.maxWidth / scale - 2 * uiBorderSize, 1080.0 - 2 * uiBorderSize);
+      Widget at(Rect r, Widget child) => Positioned.fromRect(
+          rect: Rect.fromLTWH((r.left + uiBorderSize) * scale, (r.top + uiBorderSize) * scale, r.width * scale, r.height * scale),
+          child: child);
+      Widget button(String label, VoidCallback onTap) => Semantics(
+            button: true,
+            label: label,
+            onTap: onTap,
+            child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, excludeFromSemantics: true),
+          );
+      final level = _top.shownRoadLevel();
+      return Stack(children: [
+        at(topExpButtonRect(hud), button(T.experimentalMode, _tapExperimental)),
+        if (_top.personalityWheel && state.alertSize == 0) at(topPersonalityRect(hud), button(T.drivingPersonality, _tapPersonality)),
+        if (level != roadLevelNone)
+          at(
+            topRoadLevelRect(hud),
+            RoadLevelSwitch(level: level, chosen: _top.shownRoadLevelChosen(), scale: scale, onTap: _tapLevel),
+          ),
+      ]);
+    });
+  }
+}
+
+/// over the personality icon, under the navigation card
+Rect topRoadLevelRect(Size hud) {
+  final icon = topPersonalityRect(hud);
+  return Rect.fromLTWH(icon.left, icon.top - 24 - 2 * _boxHeight, _boxWidth, 2 * _boxHeight);
+}
+
+/// the two roads as they are, one over the other: the one the map has the car on lit, white (the map's own) or green (the
+/// driver's choice), neither when it doesn't know which
+class RoadLevelSwitch extends StatelessWidget {
+  final String level;
+  final bool chosen;
+  final double scale;
+  final ValueChanged<String> onTap;
+
+  const RoadLevelSwitch({super.key, required this.level, required this.chosen, required this.scale, required this.onTap});
+
+  static const taken = Color(0xFFFFFFFF);
+  static const chosenColor = TopColors.navArrow;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(color: const Color(0xC0000000), borderRadius: BorderRadius.circular(24 * scale)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (name, text) in [(roadLevelElevated, T.roadElevated), (roadLevelSurface, T.roadSurface)])
+            Expanded(child: _box(name, text, name == level)),
+        ],
+      ),
+    );
+  }
+
+  Widget _box(String name, String text, bool lit) => Semantics(
+        button: true,
+        selected: lit,
+        label: text,
+        onTap: () => onTap(name),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onTap(name),
+          excludeFromSemantics: true,
+          child: Container(
+            margin: EdgeInsets.all(_inset * scale),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: lit ? (chosen ? chosenColor : taken) : null,
+              borderRadius: BorderRadius.circular(18 * scale),
+            ),
+            child: ExcludeSemantics(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 46 * scale,
+                    height: 1.0,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.none,
+                    color: lit ? const Color(0xFF070D12) : const Color(0xC8FFFFFF),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}

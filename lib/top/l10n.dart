@@ -68,6 +68,12 @@ class T {
   static String get max => _t('最大', 'MAX');
   static String personality(int i) => const [['積極', 'Aggressive'], ['標準', 'Standard'], ['從容', 'Relaxed']][i][zh ? 0 : 1];
 
+  // taps on the live view (top_controls.dart)
+  static String get roadElevated => _t('高架', 'Elevated');
+  static String get roadSurface => _t('平面', 'Surface');
+  static String get experimentalMode => _t('實驗模式', 'Experimental mode');
+  static String get drivingPersonality => _t('駕駛風格（跟車距離）', 'Driving personality (following distance)');
+
   static String get downloadRlog => _t('下載 rlog', 'Download rlog');
   static String get allRlogs => _t('全部 rlog', 'All rlogs');
   static String get allRlogsTitle => _t('下載整趟行程的 rlog', 'Download the drive\'s rlogs');
