@@ -262,21 +262,22 @@ void main() {
       s.dispose();
     });
 
-    // the device's top_hud.py: right of the speed, in turn at height / 4 - 70, - 150, + 10
+    // the device's top_hud.py: right of the speed, in turn at height / 4 - 150, - 70, + 10
     testWidgets('V-TSC, M-TSC, N-TSC right of the current speed', (tester) async {
       final s = driving(metric: true);
       const right = 30 + 2100 / 2 + 3 * 176 / 2 + 24 + 160 / 2; // the test font's glyphs are squares: three of 176
       const quarter = 30 + 1020 / 4;
       s.top.applyLongitudinalPlanTOP(_plan(vision: true, map: true, nav: true));
       await pump(tester, s);
-      for (final (name, y) in [('V-TSC', -70), ('M-TSC', -150), ('N-TSC', 10)]) {
+      for (final (name, y) in [('V-TSC', -150), ('M-TSC', -70), ('N-TSC', 10)]) {
         final center = tester.getCenter(find.text(name));
         expect(center.dx, closeTo(right, 1), reason: name);
         expect(center.dy, closeTo(quarter + y, 1), reason: name);
       }
-      s.top.applyLongitudinalPlanTOP(_plan(nav: true)); // alone: the first place
+      s.top.applyLongitudinalPlanTOP(_plan(map: true, nav: true)); // the same order whichever are shown
       await pump(tester, s);
       expect(find.text('V-TSC'), findsNothing);
+      expect(tester.getCenter(find.text('M-TSC')).dy, closeTo(quarter - 150, 1));
       expect(tester.getCenter(find.text('N-TSC')).dy, closeTo(quarter - 70, 1));
       s.dispose();
     });
