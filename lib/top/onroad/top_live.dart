@@ -34,13 +34,20 @@ class TopLive {
   final http.Client _client;
   Timer? _timer;
 
+  /// from the last check: whether /stream needs the device's pairing code (its OpviewStreamPairing, not in TOP versions
+  /// before it), and the dongle id the code is kept under
+  bool streamPairing = false;
+  String dongleId = '';
+
   TopLive(this.uiState, {http.Client? client}) : _client = client ?? http.Client();
 
   /// before connecting: TOP or not, which messages to ask for
   Future<void> check(String host) async {
-    final hud = await fetchHud(host);
-    applyTopHud(uiState, hud);
-    extraBridgeServices = hud != null ? topBridgeServices : const [];
+    final top = await _fetchTop(host);
+    applyTopHud(uiState, top == null ? null : _hud(top));
+    extraBridgeServices = top != null ? topBridgeServices : const [];
+    streamPairing = top?['stream_pairing'] == true;
+    dongleId = '${top?['dongle_id'] ?? ''}';
   }
 
   /// while connected: display settings changed on the device show up within a few seconds
@@ -60,14 +67,23 @@ class TopLive {
 
   /// top.hud of a TOP device ({} from TOP versions before it), null otherwise
   Future<Map<String, dynamic>?> fetchHud(String host) async {
+    final top = await _fetchTop(host);
+    return top == null ? null : _hud(top);
+  }
+
+  static Map<String, dynamic> _hud(Map<String, dynamic> top) {
+    final hud = top['hud'];
+    return hud is Map ? hud.cast<String, dynamic>() : <String, dynamic>{};
+  }
+
+  /// top of a TOP device's /api/init, null otherwise
+  Future<Map<String, dynamic>?> _fetchTop(String host) async {
     try {
       final r = await _client.get(Uri(scheme: 'http', host: host, port: 5001, path: '/api/init')).timeout(_initTimeout);
       if (r.statusCode != 200) return null;
       final data = jsonDecode(utf8.decode(r.bodyBytes));
       final top = data is Map ? data['top'] : null;
-      if (top is! Map) return null;
-      final hud = top['hud'];
-      return hud is Map ? hud.cast<String, dynamic>() : <String, dynamic>{};
+      return top is Map ? top.cast<String, dynamic>() : null;
     } catch (_) {
       return null;
     }

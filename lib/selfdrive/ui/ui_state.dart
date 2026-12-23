@@ -19,6 +19,17 @@ const msToMph = 2.23694;
 
 enum UIStatus { disengaged, engaged, override_ }
 
+// -- what there is to show while connected --
+
+enum Feed {
+  live,
+  waiting, // connected, and no driving data (openpilot starting, or stopped)
+  parked, // the car is off: the device stays reachable, the last speed and picture would stay on the screen for good
+}
+
+/// s without driving data (modelV2, 20 Hz) until what's on the screen isn't taken for now any more
+const feedTimeout = 3.0;
+
 // -- state --
 
 class UIState extends ChangeNotifier {
@@ -91,6 +102,37 @@ class UIState extends ChangeNotifier {
   // connection state — drives "Connecting..." overlay + screen wake lock
   bool isConnected = false;
 
+  Feed feed = Feed.live;
+  double? _connectedAt;
+  double? _modelAt;
+  bool? _deviceStarted; // deviceState's, not `started` (selfdriveState sets that too)
+
+  /// connected: a moment for the first data to come
+  void startFeed([double? now]) {
+    feed = Feed.live;
+    _connectedAt = now ?? topNow();
+    _modelAt = null;
+    _deviceStarted = null;
+  }
+
+  /// true when it changed
+  bool updateFeed([double? now]) {
+    final t = now ?? topNow();
+    final since = _modelAt ?? _connectedAt;
+    final off = _deviceStarted == false;
+    final Feed next;
+    if (off && _modelAt == null) {
+      next = Feed.parked; // since it connected
+    } else if (since == null || t - since < feedTimeout) {
+      next = Feed.live;
+    } else {
+      next = off ? Feed.parked : Feed.waiting;
+    }
+    if (next == feed) return false;
+    feed = next;
+    return true;
+  }
+
   // rolling status log shown on the connecting overlay (newest last)
   final List<String> connectionLog = [];
   static const _maxLogLines = 8;
@@ -150,6 +192,8 @@ class UIState extends ChangeNotifier {
   }
 
   void applyModelV2(Map<String, dynamic> data) {
+    _modelAt = topNow();
+    feed = Feed.live;
     _fillDoubles(pathX, data['position']?['x']);
     _fillDoubles(pathY, data['position']?['y']);
     _fillDoubles(pathZ, data['position']?['z']);
@@ -201,6 +245,7 @@ class UIState extends ChangeNotifier {
   void applyDeviceState(Map<String, dynamic> data) {
     deviceType = data['deviceType'] as String? ?? '';
     started = data['started'] as bool? ?? started;
+    _deviceStarted = data['started'] as bool?;
     // no notify — picked up on next modelV2
   }
 

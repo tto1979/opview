@@ -20,6 +20,9 @@ jobs:
 
       - run: flutter pub get
 
+      # what pub get had to change in the lock file, to be committed (nothing when it's up to date)
+      - run: git --no-pager diff pubspec.lock
+
       - run: flutter analyze --no-fatal-infos
 
       - run: flutter test --exclude-tags golden

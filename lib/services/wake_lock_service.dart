@@ -10,5 +10,7 @@ Future<void> setKeepScreenOn(bool enabled) async {
     await _channel.invokeMethod('setKeepScreenOn', enabled);
   } on PlatformException catch (_) {
     // best-effort — don't crash if the channel isn't available
+  } on MissingPluginException catch (_) {
+    // the same (tests)
   }
 }

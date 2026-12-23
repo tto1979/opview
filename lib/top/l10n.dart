@@ -46,6 +46,12 @@ class T {
           'C4: the number on the "opview pairing code" card.');
   static String get pairingWrong => _t('配對碼不對', 'Wrong pairing code');
   static String get pairAgain => _t('重新配對', 'Pair again');
+  static String pairingLocked(int seconds) {
+    final minutes = (seconds / 60).ceil();
+    return _t('配對碼猜錯太多次，請 $minutes 分鐘後再試', 'Too many wrong pairing codes: try again in $minutes min');
+  }
+
+  static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
   static String get cancel => _t('取消', 'Cancel');
   static String get ok => _t('確定', 'OK');
   static String get search => _t('搜尋', 'Search');
@@ -55,6 +61,10 @@ class T {
   static String get download => _t('下載', 'Download');
   static String get onroadNoDownload => _t('行駛中無法下載', 'Not available while driving');
   static String get notPlayable => _t('沒有可播放的影片', 'No playable video');
+
+  // the live view connected, without anything to show
+  static String get carOff => _t('車輛已熄火', 'The car is off');
+  static String get noDrivingData => _t('沒有收到行車資料', 'No driving data from the device');
 
   // onroad HUD (same words as the device's TOP HUD)
   static String get near => _t('接近', 'Near');
@@ -98,6 +108,7 @@ class T {
         401 => _t('配對碼失效，請重新配對', 'the pairing code is no longer valid, pair again'),
         404 => _t('裝置上找不到這個檔案', 'the file isn\'t on the device'),
         409 => _t('行駛中無法下載', 'not available while driving'),
+        429 => _t('配對碼猜錯太多次，請稍後再試', 'too many wrong pairing codes, try again later'),
         _ => 'HTTP $reason',
       };
   static String downloadFailed(String e) => _t('下載失敗：$e', 'Download failed: $e');

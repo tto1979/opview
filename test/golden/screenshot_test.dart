@@ -29,6 +29,7 @@ const _screens = {
 final _scenarios = {
   'engaged': () => MockDevice(),
   'disengaged': () => MockDevice(engaged: false),
+  'parked': () => MockDevice(engaged: false, parked: true),
   // calibrationIncomplete: mid + normal, uncalibrated (no model overlay)
   'alert_calibrating': () => MockDevice(
     engaged: false,

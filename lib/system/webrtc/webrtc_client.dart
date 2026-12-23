@@ -10,11 +10,23 @@ import 'dart:convert';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:opview/system/webrtc/webrtcd_api.dart';
 
+typedef MakePeerConnection = Future<RTCPeerConnection> Function(Map<String, dynamic> configuration);
+typedef ExchangeSdp = Future<Map<String, dynamic>> Function(String host, String offerSdp, {String camera, String? token});
+
 class WebRTCClient {
   RTCPeerConnection? _pc;
   RTCDataChannel? _dataChannel;
-  final RTCVideoRenderer videoRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer videoRenderer;
   int _connectGen = 0; // generation counter — stale connects bail out
+
+  final MakePeerConnection _makePeerConnection;
+  final ExchangeSdp _exchange;
+
+  /// the parameters: tests
+  WebRTCClient({RTCVideoRenderer? renderer, MakePeerConnection? makePeerConnection, ExchangeSdp? exchange})
+      : videoRenderer = renderer ?? RTCVideoRenderer(),
+        _makePeerConnection = makePeerConnection ?? createPeerConnection,
+        _exchange = exchange ?? postStream;
 
   // data channel messages as a stream
   final _dataController = StreamController<String>.broadcast();
@@ -34,56 +46,72 @@ class WebRTCClient {
 
   /// connect to webrtcd on the given host
   /// only one connection at a time — newer connect() cancels any in-flight one
-  Future<void> connect(String host, {String camera = 'road'}) async {
+  Future<void> connect(String host, {String camera = 'road', String? token}) async {
     final gen = ++_connectGen;
+    bool superseded() => gen != _connectGen; // by a newer connect() or a close(), during any of the awaits
     await init();
     await _cleanup();
-    if (gen != _connectGen) return; // superseded by newer connect
+    if (superseded()) return;
 
     // create peer connection — no ICE servers needed for LAN
-    _pc = await createPeerConnection({'iceServers': []});
+    final pc = await _makePeerConnection({'iceServers': []});
+    if (superseded()) {
+      // close() and the newer connect() didn't know of this one: it stayed open, or took the newer one's place
+      await pc.close();
+      return;
+    }
+    _pc = pc; // from here on they close it (_cleanup)
 
-    // data channel for cereal messages
-    _dataChannel = await _pc!.createDataChannel('data', RTCDataChannelInit());
-    _setupDataChannel(_dataChannel!);
+    try {
+      // also handle server-created data channel (fallback)
+      pc.onDataChannel = (channel) {
+        if (superseded()) return;
+        _dataChannel = channel;
+        _setupDataChannel(channel, gen);
+      };
 
-    // also handle server-created data channel (fallback)
-    _pc!.onDataChannel = (channel) {
+      // video: recvonly
+      pc.onTrack = (event) {
+        if (superseded()) return;
+        if (event.track.kind == 'video' && event.streams.isNotEmpty) {
+          videoRenderer.srcObject = event.streams[0];
+        }
+      };
+
+      // connection state changes — ignore if superseded
+      pc.onConnectionState = (state) {
+        if (!superseded()) _stateController.add(state);
+      };
+
+      // data channel for cereal messages
+      final channel = await pc.createDataChannel('data', RTCDataChannelInit());
+      if (superseded()) return;
       _dataChannel = channel;
-      _setupDataChannel(channel);
-    };
+      _setupDataChannel(channel, gen);
 
-    // video: recvonly
-    _pc!.onTrack = (event) {
-      if (event.track.kind == 'video' && event.streams.isNotEmpty) {
-        videoRenderer.srcObject = event.streams[0];
-      }
-    };
+      // add recvonly video transceiver
+      await pc.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+      );
+      if (superseded()) return;
 
-    // connection state changes — ignore if superseded
-    _pc!.onConnectionState = (state) {
-      if (gen == _connectGen) _stateController.add(state);
-    };
+      // create offer, prefer H264
+      final offer = await pc.createOffer();
+      if (superseded()) return;
+      offer.sdp = preferH264(offer.sdp!);
+      await pc.setLocalDescription(offer);
+      if (superseded()) return;
 
-    // add recvonly video transceiver
-    await _pc!.addTransceiver(
-      kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
-      init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
-    );
-
-    // create offer, prefer H264
-    final offer = await _pc!.createOffer();
-    if (gen != _connectGen) return;
-    offer.sdp = preferH264(offer.sdp!);
-    await _pc!.setLocalDescription(offer);
-    if (gen != _connectGen) return;
-
-    // exchange SDP with webrtcd
-    final answer = await postStream(host, offer.sdp!, camera: camera);
-    if (gen != _connectGen) return;
-    await _pc!.setRemoteDescription(
-      RTCSessionDescription(answer['sdp'] as String, answer['type'] as String),
-    );
+      // exchange SDP with webrtcd
+      final answer = await _exchange(host, offer.sdp!, camera: camera, token: token);
+      if (superseded()) return;
+      await pc.setRemoteDescription(
+        RTCSessionDescription(answer['sdp'] as String, answer['type'] as String),
+      );
+    } catch (_) {
+      if (!superseded()) rethrow; // else: its connection was closed under it
+    }
   }
 
   /// close current connection without disposing renderer
@@ -93,8 +121,9 @@ class WebRTCClient {
   }
 
   /// listen on data channel for cereal messages
-  void _setupDataChannel(RTCDataChannel dc) {
+  void _setupDataChannel(RTCDataChannel dc, int gen) {
     dc.onMessage = (msg) {
+      if (gen != _connectGen) return;
       try {
         final text = msg.isBinary ? utf8.decode(msg.binary) : msg.text;
         if (text.isNotEmpty) {

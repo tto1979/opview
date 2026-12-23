@@ -59,6 +59,7 @@ class _RoutePageState extends State<RoutePage> {
     _downloader.cancel();
     _controller?.removeListener(_onTick);
     _controller?.dispose();
+    wake_lock.setKeepScreenOn(false);
     super.dispose();
   }
 
@@ -163,6 +164,7 @@ class _RoutePageState extends State<RoutePage> {
 
   /// downloads the files one after the other into Download/topview, then says where they are or why one failed
   Future<void> _startDownloads(List<(Segment, String)> files) async {
+    if (!mounted) return; // left while the files were looked up
     if (_downloadName != null) {
       _snack(T.downloadBusy);
       return;
@@ -230,6 +232,7 @@ class _RoutePageState extends State<RoutePage> {
     if (!await _offroadOrSay()) return;
     final picked = <(Segment, String, int)>[];
     for (final s in widget.route.segments) {
+      if (!mounted) return;
       try {
         final files = await widget.api.segmentFiles(s);
         final name = rlogOf(files);

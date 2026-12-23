@@ -26,6 +26,12 @@ class DownloadException implements Exception {
 
 typedef SaveDownload = Future<String> Function(String tempPath, String name);
 
+/// a file name without a way out of its folder (the names come from the device)
+String safeFileName(String name) {
+  final safe = name.replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1f]'), '_').replaceFirst(RegExp(r'^\.+'), '');
+  return safe.isEmpty ? 'download' : safe;
+}
+
 Future<String> _cacheDir() async {
   try {
     return await _channel.invokeMethod<String>('cacheDir') ?? Directory.systemTemp.path;
@@ -63,6 +69,7 @@ class FileDownloader {
   /// downloads [url] as [name], returns where it was saved; [onProgress] gets bytes so far and the total (-1 unknown)
   Future<String> fetch(Uri url, String name, {void Function(int received, int total)? onProgress}) async {
     _cancelled = false;
+    name = safeFileName(name);
     final client = _newClient();
     _active = client;
     final temp = File('${await _tempDir()}/$name.part');

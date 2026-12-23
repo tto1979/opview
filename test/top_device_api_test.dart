@@ -169,6 +169,19 @@ void main() {
       await expectLater(api.checkPairing(), throwsA(isA<ApiException>().having((e) => e.onroad, 'onroad', isTrue)));
     });
 
+    test('too many wrong pairing codes: how long to wait, not unpaired', () async {
+      T.zh = false;
+      final api = DeviceApi('10.0.0.2', client: MockClient((req) async => http.Response(
+          jsonEncode({'error': 'too many wrong pairing codes', 'code': 'too_many_attempts', 'retry_after': 421}), 429)));
+      await expectLater(
+        api.checkPairing(),
+        throwsA(isA<ApiException>()
+            .having((e) => e.tooManyAttempts, 'tooManyAttempts', isTrue)
+            .having((e) => e.unpaired, 'unpaired', isFalse) // the code kept isn't forgotten
+            .having((e) => e.message, 'message', contains('8 min'))),
+      );
+    });
+
     test('TOP routes', () async {
       final api = DeviceApi('10.0.0.2', client: MockClient((req) async => _ok({
             'routes': [
@@ -257,6 +270,13 @@ void main() {
         throwsA(isA<DownloadException>().having((e) => e.message, 'message', contains('incomplete'))),
       );
     });
+  });
+
+  test('a file name from the device stays in its folder', () {
+    expect(safeFileName('0000002a--b4c8e1f2d3--1_rlog.zst'), '0000002a--b4c8e1f2d3--1_rlog.zst');
+    expect(safeFileName('../../files/x_rlog'), '_.._files_x_rlog');
+    expect(safeFileName('a/b\\c:d'), 'a_b_c_d');
+    expect(safeFileName('..'), 'download');
   });
 
   test('download reasons', () {

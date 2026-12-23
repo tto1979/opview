@@ -129,7 +129,8 @@ class _DevicePageState extends State<DevicePage> {
   /// the device's code changed (or was reset): forget ours and pair again
   Future<void> _repair() async {
     final api = _api;
-    if (api == null) return;
+    if (api == null || _phase != _Phase.ready) return; // another tab already said so: one dialog
+    setState(() => _phase = _Phase.connecting);
     await PairingStore.clear(api.deviceKey);
     if (mounted) _connect(api.host);
   }

@@ -19,6 +19,9 @@ import 'package:opview/services/impl/mdns_discovery.dart';
 import 'package:opview/services/impl/webrtc_transport.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/services/wake_lock_service.dart' as wake_lock;
+import 'package:opview/system/webrtc/webrtcd_api.dart' show StreamRefused;
+import 'package:opview/top/api/device_api.dart' show PairingStore, pairingKey;
+import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +31,10 @@ const _retryDelay = Duration(seconds: 2);
 
 // delay before re-discovery after all retries exhausted
 const _rediscoverDelay = Duration(seconds: 15);
+
+// the screen stays on with something to see, and for this long without: the car off, or no device (it may be starting)
+const _screenOnParked = 30; // s
+const _screenOnSearching = 180; // s
 
 // SharedPreferences key for cached host
 const _cachedHostKey = 'last_known_host';
@@ -48,6 +55,10 @@ class ConnectionManager {
   /// the device's address for the drives & settings pages, also while the live view isn't connected
   String? get knownHost => _host ?? _knownHost;
 
+  /// the live view needs the device's pairing code (its OpviewStreamPairing), and there's none here or it isn't the
+  /// device's any more: ask for it, then paired(). Once until the next reconnect(), however often it's tried again
+  void Function(String host)? onPairingNeeded;
+
   /// address typed in on the drives & settings pages: also used by the live view from now on
   void setManualHost(String host) {
     _knownHost = host;
@@ -59,10 +70,13 @@ class ConnectionManager {
     Discovery? discovery,
     Transport? transport,
     TelemetryAdapter? adapter,
+    TopLive? topLive,
+    Stream<List<ConnectivityResult>>? connectivity,
   })  : _discovery = discovery ?? MdnsDiscovery(),
         _transport = transport ?? WebRTCTransport(),
         _adapter = adapter ?? CerealAdapter(),
-        _topLive = TopLive(_uiState);
+        _topLive = topLive ?? TopLive(_uiState),
+        _connectivity = connectivity ?? Connectivity().onConnectivityChanged;
 
   String? _host;
   String? _knownHost; // last host seen (cached, found or typed in), for the drives & settings pages
@@ -70,7 +84,7 @@ class ConnectionManager {
   StreamSubscription? _dataSub;
   StreamSubscription? _stateSub;
   Timer? _retryTimer;
-  final _connectivity = Connectivity();
+  final Stream<List<ConnectivityResult>> _connectivity;
   StreamSubscription? _connectivitySub;
   bool _hadWifi = false;
   bool _connecting = false;
@@ -80,6 +94,10 @@ class ConnectionManager {
   int _connectEpoch = 0;       // invalidate stale in-flight connects
   int _retryCount = 0;
   static const _maxRetries = 3;
+  bool _pairingAsked = false;
+  Timer? _watchTimer; // every second while the live view is open
+  int _idle = 0; // s without anything to see
+  bool _screenOn = true;
   String _streamType = 'road';
 
   /// update status line shown on the connecting overlay
@@ -96,10 +114,14 @@ class ConnectionManager {
   /// start discovery + auto-connect + network monitoring
   /// tries cached host first for fast reconnect, mDNS in parallel as fallback
   void start() async {
+    _startWatch();
     _listenConnectivity();
 
+    final epoch = _connectEpoch;
     final cachedHost = await _loadCachedHost();
-    if (cachedHost != null && await _isOnSameSubnet(cachedHost)) {
+    final reachable = cachedHost != null && await _isOnSameSubnet(cachedHost);
+    if (_paused || epoch != _connectEpoch) return; // paused or started again meanwhile
+    if (reachable) {
       _setStatus('trying cached host $cachedHost');
       _host = cachedHost;
       _knownHost = cachedHost;
@@ -111,13 +133,14 @@ class ConnectionManager {
       }
       _setStatus('searching for comma device…');
       _startDiscovery();
+      _lookAgain();
     }
   }
 
   /// monitor WiFi state — restart discovery when WiFi connects
   void _listenConnectivity() {
     _connectivitySub?.cancel();
-    _connectivitySub = _connectivity.onConnectivityChanged.listen((result) {
+    _connectivitySub = _connectivity.listen((result) {
       final hasWifi = result.contains(ConnectivityResult.wifi);
       if (hasWifi && !_hadWifi) {
         _setStatus('WiFi connected, searching…');
@@ -156,9 +179,11 @@ class ConnectionManager {
   }
 
   Future<void> _connect() async {
-    if (_connecting || _host == null || _paused) return;
+    final host = _host; // mDNS may find another one meanwhile
+    if (_connecting || host == null || _paused) return;
     _connecting = true;
     _reconnecting = false;
+    _retryTimer?.cancel();
     final epoch = ++_connectEpoch;
 
     // cancel stale listeners before attempting new connection
@@ -167,27 +192,79 @@ class ConnectionManager {
 
     try {
       // TOP device: its HUD settings, and the TOP messages in the stream request
-      await _topLive.check(_host!);
+      await _topLive.check(host);
       if (epoch != _connectEpoch) return;
       if (_uiState.top.isTop) _setStatus('TOP device, TOP HUD');
-      _setStatus('connecting to $_host (camera: $_streamType)');
-      await _transport.connect(_host!, camera: _streamType);
+      String? token;
+      if (_topLive.streamPairing) {
+        token = await PairingStore.load(pairingKey(_topLive.dongleId, host));
+        if (epoch != _connectEpoch) return;
+        if (token == null) {
+          _needPairing(host);
+          return;
+        }
+      }
+      _setStatus('connecting to $host (camera: $_streamType)');
+      await _transport.connect(host, camera: _streamType, token: token);
       if (epoch != _connectEpoch) return; // superseded by newer connect
       _retryCount = 0;
       _listenData();
       _listenState();
       _setConnected(true);
-      _topLive.start(_host!);
+      _topLive.start(host);
       _stopDiscovery(); // connected — stop any parallel mDNS
-      _saveCachedHost(_host!);
+      _host = _knownHost = host;
+      _saveCachedHost(host);
       _setStatus('connected');
     } catch (e) {
       if (epoch != _connectEpoch) return; // superseded, don't reconnect
+      // needing the code came with /api/init: without it (turned on just now) it's tried again as any other failure
+      if (e is StreamRefused && _topLive.streamPairing) {
+        if (e.unpaired) {
+          _needPairing(host);
+        } else {
+          // the code kept may well be right: not forgotten, and nothing asked for
+          _setStatus(T.pairingLocked(e.retryAfter));
+          _connectAfter(Duration(seconds: e.retryAfter.clamp(1, 3600)));
+        }
+        return;
+      }
       _setStatus('connection failed: $e');
       _scheduleReconnect();
     } finally {
       if (epoch == _connectEpoch) _connecting = false;
     }
+  }
+
+  /// see onPairingNeeded. Tried again now and then: it may be turned off on the device
+  void _needPairing(String host) {
+    _setStatus(T.livePairing);
+    _connectAfter(_rediscoverDelay);
+    if (_pairingAsked) return;
+    _pairingAsked = true;
+    onPairingNeeded?.call(host);
+  }
+
+  /// waiting for the code since onPairingNeeded
+  bool get pairingNeeded => _pairingAsked && !_uiState.isConnected;
+
+  /// the device's pairing code was entered (PairingStore has it)
+  void paired() {
+    if (_paused || _host == null) return;
+    _teardown();
+    _setConnected(false);
+    _retryCount = 0;
+    _pairingAsked = false;
+    _connect();
+  }
+
+  /// not a failure of the connection: the same device again later
+  void _connectAfter(Duration delay) {
+    _retryTimer?.cancel();
+    _transport.close();
+    _setConnected(false);
+    _retryCount = 0;
+    _retryTimer = Timer(delay, _connect);
   }
 
   /// listen to data channel → adapter → UIState
@@ -237,12 +314,40 @@ class ConnectionManager {
     });
   }
 
-  /// update connection state + toggle screen wake lock
+  /// update connection state
   void _setConnected(bool connected) {
+    if (connected) _uiState.startFeed();
     if (_uiState.isConnected == connected) return;
     _uiState.isConnected = connected;
     _uiState.notifyNow();
-    wake_lock.setKeepScreenOn(connected);
+  }
+
+  void _startWatch() {
+    _idle = 0;
+    _keepScreenOn(true);
+    _watchTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _watch());
+  }
+
+  void _stopWatch() {
+    _watchTimer?.cancel();
+    _watchTimer = null;
+    _keepScreenOn(false);
+  }
+
+  /// the device's data stopped while connected (nothing comes that would redraw the screen), and the screen wake lock:
+  /// with the car off it stayed on until the phone's battery was empty
+  void _watch() {
+    if (_uiState.isConnected && _uiState.updateFeed()) _uiState.notifyNow();
+    final live = _uiState.isConnected && _uiState.feed == Feed.live;
+    final parked = _uiState.isConnected && _uiState.feed == Feed.parked;
+    _idle = live ? 0 : _idle + 1;
+    final on = _idle < (parked ? _screenOnParked : _screenOnSearching);
+    if (on != _screenOn) _keepScreenOn(on);
+  }
+
+  void _keepScreenOn(bool on) {
+    _screenOn = on;
+    wake_lock.setKeepScreenOn(on);
   }
 
   /// cancel all timers and subscriptions (but keep _host and _deviceSub)
@@ -281,11 +386,7 @@ class ConnectionManager {
       _setStatus('$_maxRetries retries failed, re-discovering in ${_rediscoverDelay.inSeconds}s');
       _host = null;
       _retryCount = 0;
-      _retryTimer = Timer(_rediscoverDelay, () {
-        if (_paused) return;
-        _reconnecting = false;
-        _startDiscovery();
-      });
+      _lookAgain();
       return;
     }
 
@@ -296,12 +397,35 @@ class ConnectionManager {
     });
   }
 
+  /// no device to connect to: look for it again in a while, by mDNS and at the last address. That's all there is where
+  /// mDNS doesn't work (a phone's hotspot): a device that took longer to start than the retries was never found
+  void _lookAgain() {
+    _retryTimer?.cancel();
+    _retryTimer = Timer(_rediscoverDelay, () async {
+      _reconnecting = false;
+      if (_paused || _host != null) return; // found by mDNS meanwhile
+      _startDiscovery();
+      final epoch = _connectEpoch;
+      final host = _knownHost ?? await _loadCachedHost();
+      final reachable = host != null && await _isOnSameSubnet(host);
+      if (_paused || _host != null || epoch != _connectEpoch) return;
+      if (!reachable) {
+        _lookAgain();
+        return;
+      }
+      _host = _knownHost = host;
+      _connect();
+    });
+  }
+
   /// stop all activity — call when app goes to background
   void pause() {
     if (_paused) return;
     _paused = true;
     _setStatus('paused');
     _teardown();
+    _setConnected(false); // what's on the screen is old when it's back
+    _stopWatch();
   }
 
   /// tear down current connection and re-discover
@@ -310,7 +434,9 @@ class ConnectionManager {
     _paused = false;
     _setStatus('reconnecting…');
     _teardown();
+    _setConnected(false);
     _retryCount = 0;
+    _pairingAsked = false;
     _host = null;
     start();
   }
@@ -356,6 +482,8 @@ class ConnectionManager {
   }
 
   Future<void> dispose() async {
+    _paused = true; // nothing new from what's still under way
+    _watchTimer?.cancel();
     _retryTimer?.cancel();
     _connectivitySub?.cancel();
     _teardown();

@@ -22,7 +22,7 @@ class WebRTCTransport implements Transport {
   dynamic get videoRenderer => _client.videoRenderer;
 
   @override
-  Future<void> connect(String host, {String camera = 'road'}) async {
+  Future<void> connect(String host, {String camera = 'road', String? token}) async {
     // Listen to WebRTC connection state and translate to TransportState
     _clientStateSub?.cancel();
     _clientStateSub = _client.stateStream.listen((state) {
@@ -40,7 +40,7 @@ class WebRTCTransport implements Transport {
       }
     });
 
-    await _client.connect(host, camera: camera);
+    await _client.connect(host, camera: camera, token: token);
   }
 
   @override

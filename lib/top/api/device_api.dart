@@ -7,11 +7,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const topPort = 5001;
 const dashyPort = 5088;
 const tokenHeader = 'X-Opview-Token';
+
+/// the device's codes for a refused pairing code (top/system/opview_api/README.md): it's missing or isn't the device's
+/// (401: ask for it), or too many wrong ones were tried (429: the right one isn't taken either for retry_after seconds,
+/// the one kept isn't forgotten)
+const unpairedCode = 'unpaired';
+const tooManyAttemptsCode = 'too_many_attempts';
+const defaultRetryAfter = 600; // s
 
 const _timeout = Duration(seconds: 8);
 const _probeTimeout = Duration(seconds: 4);
@@ -43,6 +51,7 @@ class ApiException implements Exception {
   ApiException(this.status, this.message, {this.code, this.probe, this.detail = ''});
 
   bool get unpaired => status == 401;
+  bool get tooManyAttempts => code == tooManyAttemptsCode;
   bool get onroad => code == 'onroad';
   bool get noApi => code == 'no_api';
 
@@ -355,7 +364,7 @@ class DeviceApi {
   bool get hasRouteApi => flavor == ApiFlavor.top;
 
   /// pairing codes are kept per device
-  String get deviceKey => (info?.dongleId.isNotEmpty ?? false) ? info!.dongleId : host;
+  String get deviceKey => pairingKey(info?.dongleId ?? '', host);
 
   Uri uri(String path, [Map<String, String>? query]) => Uri(
         scheme: 'http',
@@ -511,11 +520,18 @@ class DeviceApi {
     }
     final data = _decode(r);
     if (r.statusCode != 200) {
-      final error = data is Map ? data['error'] : null;
+      final body = data is Map ? data : const {};
+      final error = body['error'];
+      final code = body['code'];
+      final retryAfter = body['retry_after'];
       throw ApiException(
         r.statusCode,
-        error is String && error.isNotEmpty ? error : 'HTTP ${r.statusCode}',
-        code: data is Map ? data['code'] as String? : null,
+        code == tooManyAttemptsCode
+            ? T.pairingLocked(retryAfter is num ? retryAfter.ceil() : defaultRetryAfter)
+            : error is String && error.isNotEmpty
+                ? error
+                : 'HTTP ${r.statusCode}',
+        code: code is String ? code : null,
       );
     }
     return data;
@@ -533,7 +549,10 @@ class DeviceApi {
   void close() => _client.close();
 }
 
-/// pairing codes per device (dongle id, or host before it's known)
+/// what a device's pairing code is kept under: its dongle id, the host before it's known
+String pairingKey(String dongleId, String host) => dongleId.isNotEmpty ? dongleId : host;
+
+/// pairing codes per device (pairingKey)
 class PairingStore {
   static String _key(String device) => 'opview_pairing_$device';
 

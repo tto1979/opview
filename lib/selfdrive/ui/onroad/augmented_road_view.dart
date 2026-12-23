@@ -16,6 +16,7 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/alert_renderer.dart';
+import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 
 // -- border colors (augmented_road_view.py:23-27) --
@@ -150,6 +151,16 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                         ),
                       )),
                     ],
+                  ),
+                )
+              else if (widget.uiState.feed != Feed.live)
+                // the last speed, alert and picture aren't now's: hardly to be seen
+                Container(
+                  color: const Color(0xF2000000),
+                  alignment: Alignment.center,
+                  child: Text(
+                    widget.uiState.feed == Feed.parked ? T.carOff : T.noDrivingData,
+                    style: TextStyle(color: const Color(0xB3FFFFFF), fontSize: 64 * scale, fontWeight: FontWeight.w500),
                   ),
                 ),
             ],

@@ -147,7 +147,7 @@ class _TopControlsState extends State<TopControls> {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
       final state = widget.uiState;
-      if (!state.isConnected || !_top.isTop || state.alertSize == 3) return const SizedBox.shrink();
+      if (!state.isConnected || state.feed != Feed.live || !_top.isTop || state.alertSize == 3) return const SizedBox.shrink();
       // as AugmentedRoadView and TopHudLayer: 1080 px tall, the HUD inside the border
       final scale = constraints.maxHeight / 1080;
       final hud = Size(constraints.maxWidth / scale - 2 * uiBorderSize, 1080.0 - 2 * uiBorderSize);

@@ -35,13 +35,15 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   // TOP: places shared from Google Maps, for the navigation destination
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final ShareReceiver _shareReceiver;
+  bool _sharing = false;
+  Future<void>? _pairing; // the live view's pairing dialog, while it's open
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _uiState = UIState();
-    _connectionManager = ConnectionManager(_uiState);
+    _connectionManager = ConnectionManager(_uiState)..onPairingNeeded = _onPairingNeeded;
     _connectionManager.start();
     _shareReceiver = ShareReceiver(_onShare)..start();
   }
@@ -56,9 +58,40 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     for (var i = 0; i < 40 && (_navigatorKey.currentContext == null || _connectionManager.knownHost == null); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    await _pairing; // one dialog for the code at a time
     final context = _navigatorKey.currentContext;
     if (!mounted || context == null || !context.mounted) return;
-    await shareDestination(context, host: _connectionManager.knownHost, language: _language, text: text);
+    _sharing = true;
+    try {
+      await shareDestination(context, host: _connectionManager.knownHost, language: _language, text: text);
+    } finally {
+      _sharing = false;
+    }
+    // the live view waited for the code too, asked for by the share
+    if (mounted && _connectionManager.pairingNeeded) _connectionManager.paired();
+  }
+
+  /// the live view needs the device's pairing code (connection_manager.dart). Not with drives & settings or a share open:
+  /// they ask for it themselves
+  void _onPairingNeeded(String host) {
+    if (_inDevicePage || _sharing || _pairing != null) return;
+    _pairing = _pairLiveView(host).whenComplete(() => _pairing = null);
+  }
+
+  Future<void> _pairLiveView(String host) async {
+    final api = DeviceApi(host, language: _language);
+    try {
+      await api.connect();
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null || !context.mounted) return;
+      if (await ensurePaired(context, api)) _connectionManager.paired();
+    } on ApiException catch (e) {
+      final context = _navigatorKey.currentContext;
+      if (!mounted || context == null || !context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(e.status == 0 ? T.networkError : e.message)));
+    } finally {
+      api.close();
+    }
   }
 
   @override
@@ -149,7 +182,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
               ListenableBuilder(
                 listenable: _uiState,
                 builder: (context, _) {
-                  final visible = _menuVisible || !_uiState.isConnected;
+                  final visible = _menuVisible || !_uiState.isConnected || _uiState.feed != Feed.live;
                   return Positioned(
                     top: 16,
                     right: 16,

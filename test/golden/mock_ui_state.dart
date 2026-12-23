@@ -27,6 +27,7 @@ class MockDevice {
   final String alertText2;
   final String alertSize;
   final String alertStatus;
+  final bool parked; // the car off a moment ago
 
   MockDevice({
     this.speed = 98,
@@ -36,6 +37,7 @@ class MockDevice {
     this.alertText2 = '',
     this.alertSize = 'none',
     this.alertStatus = 'normal',
+    this.parked = false,
   }) {
     // /api/init's top.hud
     applyTopHud(state, {'is_metric': true, 'speed_limit_mode': 1, 'tim_signals': true, 'personality_wheel': true});
@@ -99,6 +101,7 @@ class MockDevice {
     const lead = {'status': true, 'present': true, 'dRel': _leadX - _radarToCamera, 'yRel': -_leadY, 'vRel': 0.6};
     _send('radarState', {'leadOne': lead, 'leadTwo': lead});
     _send('modelV2', _modelV2());
+    if (parked) state.feed = Feed.parked;
   }
 
   void _liveMapData(double distance) => _send('liveMapDataTOP', {
