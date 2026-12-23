@@ -10,6 +10,12 @@ const _meterToFoot = 3.28084;
 const _meterToMile = 0.000621371;
 const _speedLimitAheadValidFrameThreshold = 5;
 const _navStaleSeconds = 3.0; // navInstruction comes at 1 Hz
+const _mapStaleSeconds = 3.0; // liveMapDataTOP at 5 Hz
+
+/// liveMapDataTOP.roadLevel: which of two roads one over the other the map has the car on. The fourth, either: not known
+const roadLevelNone = 'none';
+const roadLevelSurface = 'surface';
+const roadLevelElevated = 'elevated';
 
 /// speed limit modes (SpeedLimitMode param)
 const speedLimitModeOff = 0;
@@ -86,6 +92,33 @@ class LeadDrawState {
   double aRelColor = 0; // hysteresis
 }
 
+/// what was tapped on the live view (top_controls.dart), shown until the device says so too, or for [hold] when it doesn't
+class Tapped<V> {
+  static const hold = 2.0; // s, as the device's own experimental mode button
+
+  V? _value;
+  double _until = 0;
+
+  void set(V value, [double? now]) {
+    _value = value;
+    _until = (now ?? topNow()) + hold;
+  }
+
+  void clear() => _value = null;
+
+  V show(V actual, [double? now]) {
+    final value = _value;
+    if (value == null) return actual;
+    if (value == actual || (now ?? topNow()) >= _until) {
+      _value = null;
+      return actual;
+    }
+    return value;
+  }
+
+  bool get pending => _value != null;
+}
+
 double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
 bool _b(dynamic v) => v == true;
 Map<String, dynamic> _m(dynamic v) => v is Map ? v.cast<String, dynamic>() : const {};
@@ -145,6 +178,9 @@ class TopState {
   bool speedLimitAheadValid = false;
   double speedLimitAhead = 0; // m/s
   double speedLimitAheadDistance = 0; // m
+  String roadLevel = roadLevelNone;
+  bool roadLevelChosen = false; // by the driver, on the device or here
+  double mapReceivedAt = -100;
   double _aheadDistancePrev = 0;
   int _aheadValidFrame = 0;
 
@@ -157,6 +193,11 @@ class TopState {
   double navDistanceRemaining = 0; // m
   double navTimeRemaining = 0; // s
   double navReceivedAt = -100;
+
+  // tapped on the live view
+  final tappedExperimental = Tapped<bool>();
+  final tappedPersonality = Tapped<int>();
+  final tappedLevel = Tapped<String>();
 
   // border indicators
   final leftIndicator = SideIndicator();
@@ -240,7 +281,10 @@ class TopState {
     sccNavSince = sccNavActive ? (sccNavSince ?? topNow()) : null;
   }
 
-  void applyLiveMapDataTOP(Map<String, dynamic> data) {
+  void applyLiveMapDataTOP(Map<String, dynamic> data, {double? now}) {
+    mapReceivedAt = now ?? topNow();
+    roadLevel = '${data['roadLevel'] ?? roadLevelNone}'; // none from TOP versions before it
+    roadLevelChosen = _b(data['roadLevelChosen']);
     roadName = '${data['roadName'] ?? ''}';
     speedLimitAheadValid = _b(data['speedLimitAheadValid']);
     speedLimitAhead = _d(data['speedLimitAhead']);
@@ -269,6 +313,18 @@ class TopState {
 
   /// on a route: a valid navInstruction, still coming (it stops with navigation turned off)
   bool navRouting([double? now]) => navValid && (now ?? topNow()) - navReceivedAt < _navStaleSeconds;
+
+  /// the road level to show: what was just tapped, else the device's; none without two roads, or once it stops coming
+  String shownRoadLevel([double? now]) {
+    final t = now ?? topNow();
+    if (roadLevel == roadLevelNone || t - mapReceivedAt >= _mapStaleSeconds) {
+      tappedLevel.clear();
+      return roadLevelNone;
+    }
+    return tappedLevel.show(roadLevel, t);
+  }
+
+  bool shownRoadLevelChosen() => tappedLevel.pending || roadLevelChosen;
 
   /// the road of the next maneuver
   String get navRoad => navPrimary.isNotEmpty ? navPrimary : navSecondary;
