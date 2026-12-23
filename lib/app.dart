@@ -20,7 +20,10 @@ import 'package:opview/top/ui/share_destination.dart';
 const _menuButtonTime = Duration(seconds: 4);
 
 class OpviewApp extends StatefulWidget {
-  const OpviewApp({super.key});
+  /// the live view's connection (tests)
+  final ConnectionManager Function(UIState state)? connection;
+
+  const OpviewApp({super.key, this.connection});
 
   @override
   State<OpviewApp> createState() => _OpviewAppState();
@@ -43,7 +46,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _uiState = UIState();
-    _connectionManager = ConnectionManager(_uiState)..onPairingNeeded = _onPairingNeeded;
+    _connectionManager = (widget.connection?.call(_uiState) ?? ConnectionManager(_uiState))..onPairingNeeded = _onPairingNeeded;
     _connectionManager.start();
     _shareReceiver = ShareReceiver(_onShare)..start();
   }
@@ -87,10 +90,11 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       await api.connect();
       final context = _navigatorKey.currentContext;
       if (!mounted || context == null || !context.mounted) return;
-      if (await ensurePaired(context, api)) _connectionManager.paired();
+      // drives & settings opened while the device was asked: they ask for it now, one dialog
+      if (await ensurePaired(context, api, stillWanted: () => !_inDevicePage)) _connectionManager.paired();
     } on ApiException catch (e) {
       final context = _navigatorKey.currentContext;
-      if (!mounted || context == null || !context.mounted) return;
+      if (!mounted || _inDevicePage || context == null || !context.mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(e.status == 0 ? T.networkError : e.message)));
     } finally {
       api.close();
@@ -132,6 +136,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// drives & settings: the live view is paused meanwhile (bandwidth for videos and downloads). They also turn upright
   /// with the phone (portrait layouts), the live view is landscape again after them
   Future<void> _openDevicePage(BuildContext context) async {
+    if (_inDevicePage) return; // tapped twice: the button is there until the page is
     _menuTimer?.cancel();
     setState(() => _menuVisible = false);
     _inDevicePage = true;

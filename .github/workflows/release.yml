@@ -19,12 +19,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - run: flutter pub get
+      - uses: ./.github/actions/flutter
 
       - run: flutter analyze --no-fatal-infos
 
@@ -33,24 +28,29 @@ jobs:
 
       # TOP: sign with topview's key, so a new APK installs over the old one. The key is in the repo encrypted
       # (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE.
-      # Without the secret (forks, dependabot) a throwaway key, through the same signing setup (like the debug key,
-      # its APKs don't install over each other). Check APK below shows which: CN=topview or CN=throwaway.
+      # Without it no release: CI's throwaway key would do, but nobody could install that APK over the one they have.
       - name: Signing key
         env:
           PASSPHRASE: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
         run: |
-          if [ -n "$PASSPHRASE" ]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/app/topview.jks.enc -out android/app/topview.jks -pass env:PASSPHRASE
-            echo "topview key"
-          else
-            PASSPHRASE="throwaway$RANDOM$RANDOM$RANDOM"
-            keytool -genkeypair -keystore android/app/topview.jks -storetype PKCS12 -alias topview -keyalg RSA -keysize 2048 \
-              -validity 3650 -dname "CN=throwaway" -storepass "$PASSPHRASE" -keypass "$PASSPHRASE" > /dev/null
-            echo "no TOPVIEW_KEY_PASSPHRASE secret: throwaway key"
+          if [ -z "$PASSPHRASE" ]; then
+            echo "::error::no TOPVIEW_KEY_PASSPHRASE secret (Settings > Secrets > Actions): not released, the APK wouldn't be signed with topview's key"
+            exit 1
           fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/app/topview.jks.enc -out android/app/topview.jks -pass env:PASSPHRASE
           printf 'storeFile=topview.jks\nstorePassword=%s\nkeyAlias=topview\nkeyPassword=%s\n' "$PASSPHRASE" "$PASSPHRASE" > android/key.properties
 
       - run: flutter build apk --release
+
+      - name: Check the signature
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          certs=$("$bt"/apksigner verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk)
+          echo "$certs"
+          if ! grep -q "certificate DN: CN=topview," <<< "$certs"; then
+            echo "::error::not signed with topview's key: not released"
+            exit 1
+          fi
 
       - name: Rename APK
         id: apk

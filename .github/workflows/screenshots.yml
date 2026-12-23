@@ -21,12 +21,7 @@ jobs:
         with:
           fetch-depth: 2  # on PRs: the merge commit and its first parent, the base
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - run: flutter pub get
+      - uses: ./.github/actions/flutter
 
       # on PRs: compare against the base, rendered here with the same Flutter (goldens in the repo were soon a few pixels
       # off, whatever the PR changed)

@@ -1,0 +1,23 @@
+name: Flutter
+description: the Flutter all workflows build and test with, and the packages of pubspec.lock
+
+# One version until it's changed here: with the newest stable one, the same commit could fail (or be built with other
+# packages) from one day to the next. When changing it, commit the pubspec.lock it wants: the step below prints it.
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: 3.50.4
+        cache: true
+
+    - name: Packages, as in pubspec.lock
+      shell: bash
+      run: |
+        if ! flutter pub get --enforce-lockfile; then
+          flutter pub get
+          git --no-pager diff pubspec.lock
+          echo "::error file=pubspec.lock::pubspec.lock isn't what pubspec.yaml and this Flutter need: commit the changes above"
+          exit 1
+        fi

@@ -9,8 +9,9 @@ import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/device_page.dart' show showPairingDialog;
 import 'package:opview/top/ui/nav_view.dart' show navErrorText;
 
-/// the device's pairing code: the one kept for it, else asked until it works; false when the user gives up
-Future<bool> ensurePaired(BuildContext context, DeviceApi api) async {
+/// the device's pairing code: the one kept for it, else asked until it works; false when the user gives up, or it isn't
+/// [stillWanted] by the time it would be asked for
+Future<bool> ensurePaired(BuildContext context, DeviceApi api, {bool Function()? stillWanted}) async {
   Future<bool> works() async {
     try {
       await api.checkPairing();
@@ -25,7 +26,7 @@ Future<bool> ensurePaired(BuildContext context, DeviceApi api) async {
   if (api.token != null && await works()) return true;
   String? error;
   while (true) {
-    if (!context.mounted) return false;
+    if (!context.mounted || stillWanted?.call() == false) return false;
     final code = await showPairingDialog(context, error: error);
     if (code == null || code.isEmpty) return false;
     api.token = code;

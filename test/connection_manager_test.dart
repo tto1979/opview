@@ -1,6 +1,5 @@
 // the live view's connection: found again after the retries, the pairing code when the device asks for it, and the car off
 
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,67 +8,19 @@ import 'package:http/testing.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/discovery.dart';
-import 'package:opview/services/transport.dart';
 import 'package:opview/system/webrtc/webrtcd_api.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'fake_connection.dart';
 
 const _host = 'comma.local'; // a name: not looked for among the phone's networks
 const _wakeLock = MethodChannel('com.ct921.topview/wake_lock');
 
-class _Discovery implements Discovery {
-  final found = StreamController<DiscoveredDevice>.broadcast();
-
-  @override
-  Stream<DiscoveredDevice> get devices => found.stream;
-
-  @override
-  Future<void> start() async {}
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  void dispose() => found.close();
-}
-
-class _Transport implements Transport {
-  final data = StreamController<String>.broadcast();
-  final states = StreamController<TransportState>.broadcast();
-  final connects = <(String, String?)>[]; // host, pairing code
-  Object? failure; // what connect() throws
-
-  @override
-  Stream<String> get dataStream => data.stream;
-
-  @override
-  Stream<TransportState> get stateStream => states.stream;
-
-  @override
-  dynamic get videoRenderer => null;
-
-  @override
-  Future<void> connect(String host, {String camera = 'road', String? token}) async {
-    connects.add((host, token));
-    final f = failure;
-    if (f != null) throw f;
-  }
-
-  @override
-  Future<void> close() async {}
-
-  @override
-  Future<void> dispose() async {
-    await data.close();
-    await states.close();
-  }
-}
-
 void main() {
   late UIState state;
-  late _Transport transport;
-  late _Discovery discovery;
+  late FakeTransport transport;
+  late FakeDiscovery discovery;
   late ConnectionManager manager;
   late List<String> asked; // for the pairing code
   late List<bool> screen; // kept on
@@ -83,8 +34,8 @@ void main() {
       return null;
     });
     state = UIState();
-    transport = _Transport();
-    discovery = _Discovery();
+    transport = FakeTransport();
+    discovery = FakeDiscovery();
     asked = [];
     manager = ConnectionManager(
       state,

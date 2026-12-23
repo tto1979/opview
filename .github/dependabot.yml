@@ -7,7 +7,9 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/flutter
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

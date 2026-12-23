@@ -118,7 +118,7 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 
 ## 建置
 
-需要 Flutter 3.x。
+需要 Flutter 3.47 以上（CI 用的版本：`.github/actions/flutter/action.yml`）。
 
 ```bash
 # 快速建置

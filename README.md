@@ -118,7 +118,7 @@ API: `top/system/opview_api/README.md` in TOP.
 
 ## Build
 
-Requires Flutter 3.x.
+Requires Flutter 3.47 or newer (CI's version: `.github/actions/flutter/action.yml`).
 
 ```bash
 # Quick build
