@@ -18,6 +18,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2  # on PRs: the merge commit and its first parent, the base
 
       - uses: subosito/flutter-action@v2
         with:
@@ -26,7 +28,17 @@ jobs:
 
       - run: flutter pub get
 
-      # on PRs: compare against committed goldens
+      # on PRs: compare against the base, rendered here with the same Flutter. The committed goldens are a few pixels
+      # off (up to 0.04%) whatever the PR changes
+      - name: Render the base
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          cd "$RUNNER_TEMP/base"
+          flutter pub get
+          flutter test test/golden/screenshot_test.dart --update-goldens --tags golden
+          cp test/golden/goldens/*.png "$GITHUB_WORKSPACE/test/golden/goldens/"
+
       - name: Compare screenshots
         if: github.event_name == 'pull_request'
         id: compare
@@ -36,14 +48,13 @@ jobs:
           exit_code=${PIPESTATUS[0]}
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
 
-          # count failures
-          changed=$(grep -c "does not match" golden_output.txt || echo 0)
+          # count failures (grep -c prints the 0 itself)
+          changed=$(grep -cE "Pixel test failed|non-existent file" golden_output.txt)
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           exit 0
 
-      # generate fresh screenshots (for artifacts + PR comment)
+      # generate fresh screenshots (for artifacts, PR comment and Pages)
       - name: Generate screenshots
-        if: github.event_name == 'pull_request'
         run: flutter test test/golden/screenshot_test.dart --update-goldens --tags golden
 
       # collect failure diffs if any
@@ -51,10 +62,9 @@ jobs:
         if: github.event_name == 'pull_request' && steps.compare.outputs.changed != '0'
         run: |
           mkdir -p /tmp/screenshot-diffs
-          find test/golden/goldens/failures -name "*.png" -exec cp {} /tmp/screenshot-diffs/ \; 2>/dev/null || true
+          find test/golden/failures -name "*.png" -exec cp {} /tmp/screenshot-diffs/ \; 2>/dev/null || true
 
       - name: Upload screenshots
-        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: screenshots
@@ -127,24 +137,21 @@ jobs:
               });
             }
 
-      # on main push: deploy gallery to GitHub Pages
-      - name: Generate screenshots for Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: flutter test test/golden/screenshot_test.dart --update-goldens --tags golden
-
+      # on main push: deploy gallery to GitHub Pages, if the repo has it on (Settings > Pages > Source: GitHub Actions);
+      # without it the deployment is a 404
       - name: Build Pages site
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
         run: |
           mkdir -p _site
           cp docs/gallery/index.html _site/
           cp -r test/golden/goldens _site/goldens
 
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
       - name: Deploy to GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
         uses: actions/deploy-pages@v4
