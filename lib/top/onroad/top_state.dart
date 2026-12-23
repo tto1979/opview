@@ -135,6 +135,9 @@ class TopState {
   bool sccMapEnabled = false;
   bool sccMapActive = false;
   double? sccMapSince;
+  bool sccNavEnabled = false; // N-TSC, from the TOP versions with navigation
+  bool sccNavActive = false;
+  double? sccNavSince;
 
   // liveMapDataTOP
   String roadName = '';
@@ -214,12 +217,16 @@ class TopState {
     final scc = _m(data['smartCruiseControl']);
     final vision = _m(scc['vision']);
     final map = _m(scc['map']);
+    final nav = _m(scc['nav']);
     sccVisionEnabled = _b(vision['enabled']);
     sccVisionActive = _b(vision['active']);
     sccVisionSince = sccVisionActive ? (sccVisionSince ?? topNow()) : null;
     sccMapEnabled = _b(map['enabled']);
     sccMapActive = _b(map['active']);
     sccMapSince = sccMapActive ? (sccMapSince ?? topNow()) : null;
+    sccNavEnabled = _b(nav['enabled']);
+    sccNavActive = _b(nav['active']);
+    sccNavSince = sccNavActive ? (sccNavSince ?? topNow()) : null;
   }
 
   void applyLiveMapDataTOP(Map<String, dynamic> data) {

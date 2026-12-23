@@ -15,7 +15,7 @@ const _headerHeight = 300.0;
 const _setSpeedWidthMetric = 200.0;
 const _setSpeedWidthImperial = 172.0;
 const _setSpeedHeight = 204.0;
-const _fontCurrentSpeed = 176.0;
+const fontCurrentSpeed = 176.0;
 const _fontSpeedUnit = 66.0;
 const _fontMaxSpeed = 40.0;
 const _fontSetSpeed = 90.0;
@@ -150,7 +150,7 @@ class HudRenderer extends StatelessWidget {
           );
       return Positioned.fill(
         child: Stack(children: [
-          at(150, _fontCurrentSpeed, speedText, HudColors.white, FontWeight.bold),
+          at(150, fontCurrentSpeed, speedText, HudColors.white, FontWeight.bold),
           at(260, _fontSpeedUnit, unitText, HudColors.whiteTranslucent, FontWeight.w500),
         ]),
       );
@@ -167,7 +167,7 @@ class HudRenderer extends StatelessWidget {
           Text(speedText,
             style: TextStyle(
               color: HudColors.white,
-              fontSize: _fontCurrentSpeed * scale,
+              fontSize: fontCurrentSpeed * scale,
               fontWeight: FontWeight.bold,
               height: 1.0,
             ),

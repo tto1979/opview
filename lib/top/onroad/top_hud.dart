@@ -5,13 +5,14 @@
 // - road name, brake light tint on the header
 // - speed limit sign (round in metric, US style in imperial) with offset bubble, the upcoming limit
 //   and the speed limit assist +/- arrows; set speed colors for speed limit assist
-// - Smart Cruise Control V-TSC / M-TSC badges
+// - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 // - driving personality icon, turn signal / blind spot animation
 // - the TOP logo in the experimental mode button's place (the experimental icon in experimental mode)
 // - ALKA border color, blinker / blind spot on the sides of the border
 
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_state.dart';
@@ -20,6 +21,9 @@ const _signY = 45.0;
 const _signHeight = 204.0;
 const _turnSignalSize = 142.0;
 const _turnSignalFrameTime = 0.4; // s per animation frame
+const _sccBadgeSize = Size(160, 52);
+const _sccBadgeOffsets = [-70.0, -150.0, 10.0]; // y of the badges shown, in turn: beside the speed's digits, then by its unit
+const _sccBadgeGap = 24.0; // from the widest current speed
 const _personalityTextDuration = 3.0;
 const _personalityFadeDuration = 1.0;
 const _indicatorWidth = 0.2; // share of the screen width
@@ -94,6 +98,14 @@ TopBorder? topBorder(UIState s) {
   );
 }
 
+/// a V-TSC / M-TSC / N-TSC badge right of the current speed (the HUD's center), past three digits of it, in the HUD at
+/// 1080 px tall. Left of it (center - 260, the device's spot before) they ran into the speed limit sign on a 4:3 screen
+Rect topSccBadgeRect(Size hud, double speedWidth, int index) => Rect.fromCenter(
+      center: Offset(hud.width / 2 + speedWidth / 2 + _sccBadgeGap + _sccBadgeSize.width / 2, hud.height / 4 + _sccBadgeOffsets[index]),
+      width: _sccBadgeSize.width,
+      height: _sccBadgeSize.height,
+    );
+
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
 class TopHudLayer extends StatelessWidget {
@@ -112,7 +124,7 @@ class TopHudLayer extends StatelessWidget {
       final out = <Widget>[];
       _roadName(out);
       if (uiState.isCruiseAvailable) {
-        _sccBadges(out, w, h);
+        _sccBadges(context, out, w, h);
         _speedLimit(out);
       }
       _expButton(out, w);
@@ -200,28 +212,34 @@ class TopHudLayer extends StatelessWidget {
 
   // -- smart cruise control --
 
-  void _sccBadges(List<Widget> out, double w, double h) {
+  void _sccBadges(BuildContext context, List<Widget> out, double w, double h) {
     final top = uiState.top;
-    const orders = [-70.0, -150.0];
-    var i = 0;
-    var yVision = 0.0;
-    var yMap = 0.0;
-    if (top.sccVisionEnabled) yVision = orders[i++];
-    if (top.sccMapEnabled) yMap = orders[i];
-    if ((top.sccVisionEnabled && !top.sccVisionActive) || (top.sccVisionActive && topPulse(top.sccVisionSince))) {
-      _sccBadge(out, w, h, yVision, 'V-TSC');
-    }
-    if ((top.sccMapEnabled && !top.sccMapActive) || (top.sccMapActive && topPulse(top.sccMapSince))) {
-      _sccBadge(out, w, h, yMap, 'M-TSC');
+    final badges = [
+      ('V-TSC', top.sccVisionEnabled, top.sccVisionActive, top.sccVisionSince),
+      ('M-TSC', top.sccMapEnabled, top.sccMapActive, top.sccMapSince),
+      ('N-TSC', top.sccNavEnabled, top.sccNavActive, top.sccNavSince), // the navigation route's turns
+    ];
+    final speedWidth = _widestSpeed(context);
+    var shown = 0;
+    for (final (text, enabled, active, since) in badges) {
+      if (!enabled) continue;
+      // blinking while it slows the car down
+      if (!active || topPulse(since)) _sccBadge(out, topSccBadgeRect(Size(w, h), speedWidth, shown), text);
+      shown++;
     }
   }
 
-  void _sccBadge(List<Widget> out, double w, double h, double yOffset, String text) {
-    const boxW = 160.0;
-    const boxH = 52.0;
-    final cx = w / 2 - 260;
-    final cy = h / 4 + yOffset;
-    final box = _r(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+  /// width of the widest current speed, three digits, as HudRenderer draws it
+  double _widestSpeed(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(_style(fontCurrentSpeed, TopColors.white, FontWeight.bold));
+    final painter = TextPainter(text: TextSpan(text: '000', style: style), textDirection: TextDirection.ltr)..layout();
+    final width = painter.width / scale;
+    painter.dispose();
+    return width;
+  }
+
+  void _sccBadge(List<Widget> out, Rect badge, String text) {
+    final box = _r(badge.left, badge.top, badge.width, badge.height);
     out.add(_box(box, color: uiState.top.longOverride ? TopColors.overrideGrey : TopColors.green, radius: 10));
     out.add(_textIn(box, text, 42, const Color(0xC8000000), FontWeight.w700));
   }

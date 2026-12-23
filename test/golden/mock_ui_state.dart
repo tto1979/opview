@@ -84,6 +84,7 @@ class MockDevice {
       'smartCruiseControl': {
         'vision': {'enabled': true, 'active': false},
         'map': {'enabled': true, 'active': false},
+        'nav': {'enabled': true, 'active': false},
       },
     });
     _liveMapData(800);

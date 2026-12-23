@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -21,6 +23,9 @@ Map<String, dynamic> _plan({
   bool assistActive = false,
   bool vision = false,
   bool visionActive = false,
+  bool map = false,
+  bool? nav, // null: a TOP version without it
+  bool navActive = false,
 }) =>
     {
       'speedLimit': {
@@ -37,7 +42,8 @@ Map<String, dynamic> _plan({
       },
       'smartCruiseControl': {
         'vision': {'enabled': vision, 'active': visionActive},
-        'map': {'enabled': false, 'active': false},
+        'map': {'enabled': map, 'active': false},
+        if (nav != null) 'nav': {'enabled': nav, 'active': navActive},
       },
     };
 
@@ -134,6 +140,11 @@ void main() {
       s.applyLongitudinalPlanTOP(_plan());
       expect(s.sccVisionSince, isNull);
       expect(s.preActiveSince, isNull);
+      s.applyLongitudinalPlanTOP(_plan(nav: true, navActive: true));
+      expect(s.sccNavEnabled, isTrue);
+      expect(topPulse(s.sccNavSince), isFalse);
+      s.applyLongitudinalPlanTOP(_plan()); // without 'nav': off
+      expect([s.sccNavEnabled, s.sccNavActive, s.sccNavSince], [false, false, null]);
     });
 
     test('side indicator', () {
@@ -248,6 +259,64 @@ void main() {
         home: Center(child: SizedBox(width: 2100, height: 1020, child: TopHudLayer(uiState: s, scale: 1.0))),
       ));
       expect(_asset('experimental.png'), findsOneWidget);
+      s.dispose();
+    });
+
+    // the device's top_hud.py: right of the speed, in turn at height / 4 - 70, - 150, + 10
+    testWidgets('V-TSC, M-TSC, N-TSC right of the current speed', (tester) async {
+      final s = driving(metric: true);
+      const right = 30 + 2100 / 2 + 3 * 176 / 2 + 24 + 160 / 2; // the test font's glyphs are squares: three of 176
+      const quarter = 30 + 1020 / 4;
+      s.top.applyLongitudinalPlanTOP(_plan(vision: true, map: true, nav: true));
+      await pump(tester, s);
+      for (final (name, y) in [('V-TSC', -70), ('M-TSC', -150), ('N-TSC', 10)]) {
+        final center = tester.getCenter(find.text(name));
+        expect(center.dx, closeTo(right, 1), reason: name);
+        expect(center.dy, closeTo(quarter + y, 1), reason: name);
+      }
+      s.top.applyLongitudinalPlanTOP(_plan(nav: true)); // alone: the first place
+      await pump(tester, s);
+      expect(find.text('V-TSC'), findsNothing);
+      expect(tester.getCenter(find.text('N-TSC')).dy, closeTo(quarter - 70, 1));
+      s.dispose();
+    });
+
+    testWidgets('the badges cover nothing, on any screen', (tester) async {
+      // under its own name: the other tests count on the test font's squares
+      await (FontLoader('RobotoFile')..addFont(Future.value(ByteData.sublistView(File('assets/fonts/Roboto.ttf').readAsBytesSync())))).load();
+      final s = driving(metric: true);
+      s.applyCarState({'vEgo': 120 / 3.6, 'vCruiseCluster': 60.0}); // three digits
+      s.top.applyLongitudinalPlanTOP(_plan(limit: 100 / 3.6, offset: 5 / 3.6, vision: true, map: true, nav: true));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final size in const [Size(844, 390), Size(1280, 480), Size(1920, 1080), Size(1024, 768)]) {
+        await tester.binding.setSurfaceSize(size);
+        final scale = size.height / 1080;
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(fontFamily: 'RobotoFile'),
+          home: Material(
+            child: Padding(
+              padding: EdgeInsets.all(30 * scale),
+              child: Stack(fit: StackFit.expand, children: [
+                HudRenderer(uiState: s, scale: scale),
+                TopHudLayer(uiState: s, scale: scale),
+              ]),
+            ),
+          ),
+        ));
+        Rect badge(String name) => Rect.fromCenter(center: tester.getCenter(find.text(name)), width: 160 * scale, height: 52 * scale);
+        final sign = Rect.fromLTWH((30 + 280) * scale, (30 + 45) * scale, 200 * scale, 204 * scale);
+        final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.575 * 176 * scale, height: 176 * scale);
+        final logo = tester.getRect(_asset('button_home.png'));
+        final badges = [for (final name in ['V-TSC', 'M-TSC', 'N-TSC']) badge(name)];
+        for (final (i, b) in badges.indexed) {
+          expect(b.left, greaterThan(speed.right), reason: '$size');
+          expect(b.overlaps(sign), isFalse, reason: 'sign, $size');
+          expect(b.overlaps(logo), isFalse, reason: 'logo, $size');
+          for (final other in badges.skip(i + 1)) {
+            expect(b.overlaps(other), isFalse, reason: 'badges, $size');
+          }
+        }
+      }
       s.dispose();
     });
 
