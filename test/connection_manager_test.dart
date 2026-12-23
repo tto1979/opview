@@ -145,15 +145,41 @@ void main() {
         {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}, if (needed != null) 'stream_pairing': needed};
     const paired = {'last_known_host': _host, 'opview_pairing_abc123': '123456'};
 
-    testWidgets('not needed (off, or a TOP version before it): not sent', (tester) async {
+    testWidgets('not needed (off, or a TOP version before it): sent if there is one, not asked for', (tester) async {
       for (final needed in [false, null]) {
-        start(tester, top: () => top(needed: needed), prefs: paired);
-        await tester.pump();
-        await tester.pump();
-        expect(transport.connects, [(_host, null)], reason: '$needed');
-        expect(asked, isEmpty);
-        await over(tester);
+        for (final (prefs, code) in [(paired, '123456'), (const {'last_known_host': _host}, null)]) {
+          start(tester, top: () => top(needed: needed), prefs: prefs);
+          await tester.pump();
+          await tester.pump();
+          expect(transport.connects, [(_host, code)], reason: '$needed');
+          expect(asked, isEmpty);
+          await over(tester);
+        }
       }
+    });
+
+    testWidgets('another device than TOP: never sent', (tester) async {
+      start(tester, prefs: {...paired, 'opview_pairing_$_host': '123456'});
+      await tester.pump();
+      await tester.pump();
+      expect(transport.connects, [(_host, null)]);
+      await over(tester);
+    });
+
+    testWidgets('turned on while watching without one: asked for at once', (tester) async {
+      var needed = false;
+      start(tester, top: () => top(needed: needed));
+      await tester.pump();
+      await tester.pump();
+      expect(state.isConnected, isTrue);
+      needed = true;
+      transport.data.add('{"type": "disconnect", "data": "pairing code required"}');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(state.isConnected, isFalse);
+      expect(asked, [_host]);
+      expect(transport.connects.length, 1);
+      await over(tester);
     });
 
     testWidgets('needed: the one kept goes with the request', (tester) async {

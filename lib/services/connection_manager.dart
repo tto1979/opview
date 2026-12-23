@@ -36,6 +36,9 @@ const _rediscoverDelay = Duration(seconds: 15);
 const _screenOnParked = 30; // s
 const _screenOnSearching = 180; // s
 
+// TOP's last message to a live view it ends for the pairing code (webrtcd.py's drop_unpaired)
+const _pairingEnd = '{"type": "disconnect", "data": "pairing code required"';
+
 // SharedPreferences key for cached host
 const _cachedHostKey = 'last_known_host';
 
@@ -196,10 +199,11 @@ class ConnectionManager {
       if (epoch != _connectEpoch) return;
       if (_uiState.top.isTop) _setStatus('TOP device, TOP HUD');
       String? token;
-      if (_topLive.streamPairing) {
+      if (_uiState.top.isTop) {
+        // also when it isn't asked for: turned on meanwhile, the device ends the live views that came without it
         token = await PairingStore.load(pairingKey(_topLive.dongleId, host));
         if (epoch != _connectEpoch) return;
-        if (token == null) {
+        if (token == null && _topLive.streamPairing) {
           _needPairing(host);
           return;
         }
@@ -208,6 +212,7 @@ class ConnectionManager {
       await _transport.connect(host, camera: _streamType, token: token);
       if (epoch != _connectEpoch) return; // superseded by newer connect
       _retryCount = 0;
+      _pairingAsked = false;
       _listenData();
       _listenState();
       _setConnected(true);
@@ -271,6 +276,12 @@ class ConnectionManager {
   void _listenData() {
     _dataSub?.cancel();
     _dataSub = _transport.dataStream.listen((chunk) {
+      if (chunk.startsWith(_pairingEnd)) {
+        // the device ends this one: the code is needed from now on, or is another one. Not waiting for the connection
+        // to be seen lost: again, with the code or asking for it
+        _connectAfter(Duration.zero);
+        return;
+      }
       _adapter.apply(_uiState, chunk);
       _switchStreamIfNeeded();
     });
