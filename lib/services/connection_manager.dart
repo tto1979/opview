@@ -243,14 +243,14 @@ class ConnectionManager {
 
   /// see onPairingNeeded. Tried again now and then: it may be turned off on the device
   void _needPairing(String host) {
+    final asked = _pairingAsked;
+    _pairingAsked = true; // before the status: the view is drawn with it
     _setStatus(T.livePairing);
     _connectAfter(_rediscoverDelay);
-    if (_pairingAsked) return;
-    _pairingAsked = true;
-    onPairingNeeded?.call(host);
+    if (!asked) onPairingNeeded?.call(host);
   }
 
-  /// waiting for the code since onPairingNeeded
+  /// waiting for the code since onPairingNeeded: the view has a button for it, not another dialog while driving
   bool get pairingNeeded => _pairingAsked && !_uiState.isConnected;
 
   /// the device's pairing code was entered (PairingStore has it)
@@ -279,7 +279,7 @@ class ConnectionManager {
       if (chunk.startsWith(_pairingEnd)) {
         // the device ends this one: the code is needed from now on, or is another one. Not waiting for the connection
         // to be seen lost: again, with the code or asking for it
-        _connectAfter(Duration.zero);
+        _connectAfter(const Duration(seconds: 1));
         return;
       }
       _adapter.apply(_uiState, chunk);

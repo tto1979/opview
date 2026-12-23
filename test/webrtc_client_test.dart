@@ -14,8 +14,14 @@ class _Renderer extends Fake implements RTCVideoRenderer {
   @override
   MediaStream? srcObject;
 
+  Future<void> Function() onInitialize = () async {};
+  int initialized = 0;
+
   @override
-  Future<void> initialize() async {}
+  Future<void> initialize() {
+    initialized++;
+    return onInitialize();
+  }
 
   @override
   Future<void> dispose() async {}
@@ -73,13 +79,15 @@ void main() {
     late List<String> hosts;
     late Completer<void> answer;
     late WebRTCClient client;
+    late _Renderer renderer;
 
     setUp(() {
+      renderer = _Renderer();
       made = [];
       hosts = [];
       answer = Completer<void>()..complete();
       client = WebRTCClient(
-        renderer: _Renderer(),
+        renderer: renderer,
         makePeerConnection: (_) {
           made.add(Completer<RTCPeerConnection>());
           return made.last.future;
@@ -122,6 +130,28 @@ void main() {
       await pumpEventQueue();
       expect(states.length, 1);
       expect(messages.length, 1);
+      await client.dispose();
+    });
+
+    test('the renderer set up once for the connects waiting for it, again after it failed', () async {
+      renderer.onInitialize = () async => throw 'no texture';
+      await expectLater(client.connect('first'), throwsA('no texture'));
+      final ready = Completer<void>();
+      renderer.onInitialize = () => ready.future;
+      final first = client.connect('first');
+      final second = client.connect('second');
+      await pumpEventQueue();
+      expect(renderer.initialized, 2);
+      expect(made, isEmpty);
+      ready.complete();
+      await first;
+      await pumpEventQueue();
+      expect(made.length, 1); // the newer one's
+      final peer = _Peer();
+      made[0].complete(peer);
+      await second;
+      expect(hosts, ['second']);
+      expect(peer.closed, isFalse);
       await client.dispose();
     });
 

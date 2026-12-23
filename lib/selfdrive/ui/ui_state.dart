@@ -4,6 +4,7 @@
 // one ChangeNotifier, fed by telemetry parser.
 // data-driven refresh: notifyListeners on modelV2 arrival.
 
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
@@ -27,7 +28,8 @@ enum Feed {
   parked, // the car is off: the device stays reachable, the last speed and picture would stay on the screen for good
 }
 
-/// s without driving data (modelV2, 20 Hz) until what's on the screen isn't taken for now any more
+/// s without any one of the driving data (modelV2, carState, selfdriveState: 20 Hz and more) until what's on the screen
+/// isn't taken for now any more: with one of them stopped, the last speed, or engaged, stayed as if it were now's
 const feedTimeout = 3.0;
 
 // -- state --
@@ -105,25 +107,28 @@ class UIState extends ChangeNotifier {
   Feed feed = Feed.live;
   double? _connectedAt;
   double? _modelAt;
+  double? _carAt;
+  double? _selfdriveAt;
   bool? _deviceStarted; // deviceState's, not `started` (selfdriveState sets that too)
 
   /// connected: a moment for the first data to come
   void startFeed([double? now]) {
     feed = Feed.live;
     _connectedAt = now ?? topNow();
-    _modelAt = null;
+    _modelAt = _carAt = _selfdriveAt = null;
     _deviceStarted = null;
   }
 
   /// true when it changed
   bool updateFeed([double? now]) {
-    final t = now ?? topNow();
-    final since = _modelAt ?? _connectedAt;
+    final connected = _connectedAt;
+    if (connected == null) return false; // never was
+    final since = [_modelAt, _carAt, _selfdriveAt].map((at) => at ?? connected).reduce(min); // the oldest one's
     final off = _deviceStarted == false;
     final Feed next;
     if (off && _modelAt == null) {
       next = Feed.parked; // since it connected
-    } else if (since == null || t - since < feedTimeout) {
+    } else if ((now ?? topNow()) - since < feedTimeout) {
       next = Feed.live;
     } else {
       next = off ? Feed.parked : Feed.waiting;
@@ -164,6 +169,7 @@ class UIState extends ChangeNotifier {
     vEgoCluster = (data['vEgoCluster'] as num?)?.toDouble() ?? 0.0;
     vCruiseCluster = (data['vCruiseCluster'] as num?)?.toDouble() ?? 0.0;
     if (!vEgoClusterSeen && vEgoCluster != 0.0) vEgoClusterSeen = true;
+    _carAt = topNow();
     // no notify — picked up on next modelV2
   }
 
@@ -175,6 +181,7 @@ class UIState extends ChangeNotifier {
     alertSize = _alertSizeFromString(data['alertSize']);
     alertStatus = _alertStatusFromString(data['alertStatus']);
     openpilotState = data['state'] as String? ?? '';
+    _selfdriveAt = topNow();
 
     // update engagement status
     started = true;
@@ -193,7 +200,7 @@ class UIState extends ChangeNotifier {
 
   void applyModelV2(Map<String, dynamic> data) {
     _modelAt = topNow();
-    feed = Feed.live;
+    updateFeed();
     _fillDoubles(pathX, data['position']?['x']);
     _fillDoubles(pathY, data['position']?['y']);
     _fillDoubles(pathZ, data['position']?['z']);

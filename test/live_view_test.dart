@@ -7,6 +7,13 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
+/// a moment's driving data
+void drive(UIState s) {
+  s.applyCarState({'vEgo': 20.0});
+  s.applySelfdriveState({'enabled': true});
+  s.applyModelV2({});
+}
+
 void main() {
   setUp(() => T.zh = false);
 
@@ -23,14 +30,28 @@ void main() {
       expect(s.updateFeed(t0 + 2), isFalse); // a moment for the first
       expect(s.feed, Feed.live);
       s.applyDeviceState({'started': true});
-      s.applyModelV2({});
+      drive(s);
       final t = topNow();
       expect(s.updateFeed(t + feedTimeout - 0.5), isFalse);
       expect(s.updateFeed(t + feedTimeout + 0.5), isTrue);
       expect(s.feed, Feed.waiting);
       expect(s.updateFeed(t + feedTimeout + 1), isFalse); // told once
-      s.applyModelV2({});
+      drive(s);
       expect(s.feed, Feed.live); // at once
+    });
+
+    test('one of them alone stopped: the last speed, or engaged, is not taken for now', () {
+      for (final stopped in ['modelV2', 'carState', 'selfdriveState']) {
+        final s = UIState()..startFeed(topNow() - 60); // connected for a while, without this one
+        if (stopped != 'carState') s.applyCarState({'vEgo': 20.0});
+        if (stopped != 'selfdriveState') s.applySelfdriveState({'enabled': true});
+        if (stopped != 'modelV2') s.applyModelV2({});
+        s.updateFeed();
+        expect(s.feed, Feed.waiting, reason: stopped);
+        drive(s);
+        expect(s.feed, Feed.live, reason: stopped);
+        s.dispose();
+      }
     });
 
     test('nothing at all since it connected', () {
@@ -45,8 +66,7 @@ void main() {
       s.applyDeviceState({'started': true}); // openpilot starting
       s.updateFeed(t0 + 10);
       expect(s.feed, Feed.waiting);
-      s.applyModelV2({});
-      s.applySelfdriveState({'enabled': false}); // sets `started`
+      drive(s); // selfdriveState sets `started`
       s.applyDeviceState({'started': false});
       final t = topNow();
       expect(s.updateFeed(t + 1), isFalse);
@@ -56,7 +76,9 @@ void main() {
   });
 
   testWidgets('said on the live view', (tester) async {
-    final s = UIState()..isConnected = true;
+    final s = UIState()
+      ..isConnected = true
+      ..startFeed();
     await tester.binding.setSurfaceSize(const Size(844, 390));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
@@ -75,7 +97,7 @@ void main() {
     await tester.pump();
     expect(find.text(T.carOff), findsNothing);
     expect(find.text(T.noDrivingData), findsOneWidget);
-    s.applyModelV2({});
+    drive(s);
     await tester.pump();
     expect(find.text(T.noDrivingData), findsNothing);
     s.isConnected = false; // the connecting overlay instead

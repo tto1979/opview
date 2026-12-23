@@ -37,11 +37,19 @@ class WebRTCClient {
   Stream<RTCPeerConnectionState> get stateStream => _stateController.stream;
 
   bool _initialized = false;
+  Future<void>? _initializing;
 
-  Future<void> init() async {
-    if (_initialized) return;
-    await videoRenderer.initialize();
-    _initialized = true;
+  /// once, the connects meanwhile wait for the same one; again after it failed
+  Future<void> init() => _initializing ??= _initialize();
+
+  Future<void> _initialize() async {
+    try {
+      await videoRenderer.initialize();
+      _initialized = true;
+    } catch (_) {
+      _initializing = null;
+      rethrow;
+    }
   }
 
   /// connect to webrtcd on the given host
@@ -50,6 +58,7 @@ class WebRTCClient {
     final gen = ++_connectGen;
     bool superseded() => gen != _connectGen; // by a newer connect() or a close(), during any of the awaits
     await init();
+    if (superseded()) return; // before _cleanup: what's open by now is the newer one's
     await _cleanup();
     if (superseded()) return;
 

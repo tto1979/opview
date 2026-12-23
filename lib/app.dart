@@ -75,7 +75,10 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// they ask for it themselves
   void _onPairingNeeded(String host) {
     if (_inDevicePage || _sharing || _pairing != null) return;
-    _pairing = _pairLiveView(host).whenComplete(() => _pairing = null);
+    _pairing = _pairLiveView(host).whenComplete(() {
+      _pairing = null;
+      if (mounted) setState(() {}); // the button for it, when it was given up
+    });
   }
 
   Future<void> _pairLiveView(String host) async {
@@ -192,10 +195,26 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
                         child: AnimatedOpacity(
                           opacity: visible ? 1 : 0,
                           duration: const Duration(milliseconds: 200),
-                          child: FilledButton.tonalIcon(
-                            onPressed: () => _openDevicePage(context),
-                            icon: const Icon(Icons.video_library_outlined),
-                            label: Text(T.menu),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 12,
+                            children: [
+                              // given up, or too many wrong ones: asked for again with this only
+                              if (_connectionManager.pairingNeeded && _pairing == null)
+                                FilledButton.icon(
+                                  onPressed: () {
+                                    final host = _connectionManager.knownHost;
+                                    if (host != null) _onPairingNeeded(host);
+                                  },
+                                  icon: const Icon(Icons.key),
+                                  label: Text(T.pairingTitle),
+                                ),
+                              FilledButton.tonalIcon(
+                                onPressed: () => _openDevicePage(context),
+                                icon: const Icon(Icons.video_library_outlined),
+                                label: Text(T.menu),
+                              ),
+                            ],
                           ),
                         ),
                       ),

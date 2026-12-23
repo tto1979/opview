@@ -166,7 +166,7 @@ void main() {
       await over(tester);
     });
 
-    testWidgets('turned on while watching without one: asked for at once', (tester) async {
+    testWidgets('turned on while watching without one: asked for right after', (tester) async {
       var needed = false;
       start(tester, top: () => top(needed: needed));
       await tester.pump();
@@ -175,8 +175,11 @@ void main() {
       needed = true;
       transport.data.add('{"type": "disconnect", "data": "pairing code required"}');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
       expect(state.isConnected, isFalse);
+      await tester.pump(const Duration(milliseconds: 900)); // a device that keeps ending them isn't asked in a loop
+      expect(asked, isEmpty);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
       expect(asked, [_host]);
       expect(transport.connects.length, 1);
       await over(tester);
@@ -194,10 +197,13 @@ void main() {
 
     testWidgets('none kept: asked for once, connected when it is entered', (tester) async {
       start(tester, top: () => top(needed: true));
+      var drawnWithButton = false; // the view is drawn when it's told
+      state.addListener(() => drawnWithButton = manager.pairingNeeded);
       await tester.pump();
       await tester.pump();
       expect(asked, [_host]);
       expect(manager.pairingNeeded, isTrue);
+      expect(drawnWithButton, isTrue);
       await pass(tester, 40); // tried again now and then, without another dialog
       expect(asked, [_host]);
       expect(transport.connects, isEmpty);
@@ -266,7 +272,9 @@ void main() {
     expect(screen, [true, false]);
     // started again
     transport.data.add(jsonEncode({'type': 'deviceState', 'data': {'started': true}}));
-    transport.data.add(jsonEncode({'type': 'modelV2', 'data': <String, Object>{}}));
+    for (final service in ['carState', 'selfdriveState', 'modelV2']) {
+      transport.data.add(jsonEncode({'type': service, 'data': <String, Object>{}}));
+    }
     await pass(tester, 1);
     expect(state.feed, Feed.live);
     expect(screen, [true, false, true]);
