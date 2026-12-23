@@ -112,6 +112,14 @@ Rect topSccBadgeRect(Size hud, double speedWidth, int index) => Rect.fromCenter(
       height: _sccBadgeSize.height,
     );
 
+/// the navigation card, under the experimental mode button; on a screen as narrow as 4:3 also under the badges
+Rect topNavCardRect(Size hud, double speedWidth) {
+  final left = hud.width - 30 - _navCardWidth;
+  final badge = topSccBadgeRect(hud, speedWidth, _sccBadgeOffsets.length - 1);
+  final top = left < badge.right + 12 ? max(_navCardTop, badge.bottom + 12) : _navCardTop;
+  return Rect.fromLTWH(left, top, _navCardWidth, _navCardHeight);
+}
+
 // where the HUD's buttons are in it (hud: its size at 1080 px tall), for top_controls.dart's taps too
 const _expButtonSize = 192.0;
 
@@ -136,15 +144,16 @@ class TopHudLayer extends StatelessWidget {
       final h = constraints.maxHeight / scale;
       final top = uiState.top;
       final out = <Widget>[];
+      final speedWidth = _widestSpeed(context);
       _roadName(out);
       if (uiState.isCruiseAvailable) {
-        _sccBadges(context, out, w, h);
+        _sccBadges(out, Size(w, h), speedWidth);
         _speedLimit(out);
       }
       _expButton(out, w);
       if (top.personalityWheel && uiState.alertSize == 0) _personality(out, w, h);
       if (top.timSignals && (top.leftBlinker || top.rightBlinker)) _turnSignals(out, w, h);
-      if (top.navRouting()) _navCard(out, w);
+      if (top.navRouting()) _navCard(out, topNavCardRect(Size(w, h), speedWidth));
       return Stack(children: out);
     });
   }
@@ -227,19 +236,18 @@ class TopHudLayer extends StatelessWidget {
 
   // -- smart cruise control --
 
-  void _sccBadges(BuildContext context, List<Widget> out, double w, double h) {
+  void _sccBadges(List<Widget> out, Size hud, double speedWidth) {
     final top = uiState.top;
     final badges = [
       ('V-TSC', top.sccVisionEnabled, top.sccVisionActive, top.sccVisionSince),
       ('M-TSC', top.sccMapEnabled, top.sccMapActive, top.sccMapSince),
       ('N-TSC', top.sccNavEnabled, top.sccNavActive, top.sccNavSince), // the navigation route's turns
     ];
-    final speedWidth = _widestSpeed(context);
     var shown = 0;
     for (final (text, enabled, active, since) in badges) {
       if (!enabled) continue;
       // blinking while it slows the car down
-      if (!active || topPulse(since)) _sccBadge(out, topSccBadgeRect(Size(w, h), speedWidth, shown), text);
+      if (!active || topPulse(since)) _sccBadge(out, topSccBadgeRect(hud, speedWidth, shown), text);
       shown++;
     }
   }
@@ -409,11 +417,11 @@ class TopHudLayer extends StatelessWidget {
 
   // -- navigation: the next turn, its distance and road, time and distance left --
 
-  void _navCard(List<Widget> out, double w) {
+  void _navCard(List<Widget> out, Rect card) {
     final top = uiState.top;
-    final x = w - 30 - _navCardWidth;
-    const y = _navCardTop;
-    out.add(_box(_r(x, y, _navCardWidth, _navCardHeight), color: const Color(0xC8000000), radius: 24));
+    final x = card.left;
+    final y = card.top;
+    out.add(_box(_r(x, y, card.width, card.height), color: const Color(0xC8000000), radius: 24));
     out.add(Positioned.fromRect(
       rect: _r(x + 16, y + 16, 120, 120),
       child: CustomPaint(painter: NavArrowPainter(top.navModifier, _navArrowUnit * scale, TopColors.navArrow)),

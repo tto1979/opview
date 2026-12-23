@@ -103,6 +103,8 @@ class MockDevice {
 
   void _liveMapData(double distance) => _send('liveMapDataTOP', {
         'roadName': '國道一號',
+        'roadLevel': 'elevated', // 高架, 平面 under it
+        'roadLevelChosen': false,
         'speedLimitAheadValid': true,
         'speedLimitAhead': 90 / 3.6,
         'speedLimitAheadDistance': distance,

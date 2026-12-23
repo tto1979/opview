@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/top_controls.dart';
 import 'mock_ui_state.dart';
 
 // screen configs: name -> (width, height, pixel ratio) — landscape only (app locks to landscape)
@@ -125,10 +126,16 @@ void main() {
               listenable: device.state,
               builder: (context, _) => RepaintBoundary(
                 key: _screenKey,
-                child: AugmentedRoadView(
-                  uiState: device.state,
-                  videoRenderer: null,
-                  noVideo: Image(image: _road, fit: BoxFit.cover),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AugmentedRoadView(
+                      uiState: device.state,
+                      videoRenderer: null,
+                      noVideo: Image(image: _road, fit: BoxFit.cover),
+                    ),
+                    TopControls(uiState: device.state, host: () => null, language: 'zh-TW'),
+                  ],
                 ),
               ),
             ),

@@ -281,12 +281,16 @@ void main() {
       s.dispose();
     });
 
+    // under its own name: the other tests count on the test font's squares
+    setUpAll(() => (FontLoader('RobotoFile')
+          ..addFont(Future.value(ByteData.sublistView(File('assets/fonts/Roboto.ttf').readAsBytesSync()))))
+        .load());
+
     testWidgets('the badges cover nothing, on any screen', (tester) async {
-      // under its own name: the other tests count on the test font's squares
-      await (FontLoader('RobotoFile')..addFont(Future.value(ByteData.sublistView(File('assets/fonts/Roboto.ttf').readAsBytesSync())))).load();
       final s = driving(metric: true);
       s.applyCarState({'vEgo': 120 / 3.6, 'vCruiseCluster': 60.0}); // three digits
       s.top.applyLongitudinalPlanTOP(_plan(limit: 100 / 3.6, offset: 5 / 3.6, vision: true, map: true, nav: true));
+      s.top.applyNavInstruction({'maneuverPrimaryText': 'x', 'maneuverModifier': 'right', 'maneuverDistance': 500.0});
       addTearDown(() => tester.binding.setSurfaceSize(null));
       for (final size in const [Size(844, 390), Size(1280, 480), Size(1920, 1080), Size(1024, 768)]) {
         await tester.binding.setSurfaceSize(size);
@@ -307,11 +311,15 @@ void main() {
         final sign = Rect.fromLTWH((30 + 280) * scale, (30 + 45) * scale, 200 * scale, 204 * scale);
         final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.575 * 176 * scale, height: 176 * scale);
         final logo = tester.getRect(_asset('button_home.png'));
+        final arrow = tester.getRect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is NavArrowPainter));
+        final card = (arrow.topLeft - const Offset(16, 16) * scale) & const Size(470, 214) * scale;
+        expect(card.overlaps(logo), isFalse, reason: 'navigation, logo, $size');
         final badges = [for (final name in ['V-TSC', 'M-TSC', 'N-TSC']) badge(name)];
         for (final (i, b) in badges.indexed) {
           expect(b.left, greaterThan(speed.right), reason: '$size');
           expect(b.overlaps(sign), isFalse, reason: 'sign, $size');
           expect(b.overlaps(logo), isFalse, reason: 'logo, $size');
+          expect(b.overlaps(card), isFalse, reason: 'navigation, $size');
           for (final other in badges.skip(i + 1)) {
             expect(b.overlaps(other), isFalse, reason: 'badges, $size');
           }
