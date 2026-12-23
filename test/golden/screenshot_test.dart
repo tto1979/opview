@@ -122,20 +122,24 @@ void main() {
               fontFamily: 'Roboto',
               fontFamilyFallback: const [_cjkFont],
             ),
-            home: ListenableBuilder(
-              listenable: device.state,
-              builder: (context, _) => RepaintBoundary(
-                key: _screenKey,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    AugmentedRoadView(
-                      uiState: device.state,
-                      videoRenderer: null,
-                      noVideo: Image(image: _road, fit: BoxFit.cover),
-                    ),
-                    TopControls(uiState: device.state, host: () => null, language: 'zh-TW'),
-                  ],
+            // in a Scaffold as in app.dart: the text style (and its fonts) of what's over the live view
+            home: Scaffold(
+              backgroundColor: Colors.black,
+              body: ListenableBuilder(
+                listenable: device.state,
+                builder: (context, _) => RepaintBoundary(
+                  key: _screenKey,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AugmentedRoadView(
+                        uiState: device.state,
+                        videoRenderer: null,
+                        noVideo: Image(image: _road, fit: BoxFit.cover),
+                      ),
+                      TopControls(uiState: device.state, host: () => null, language: 'zh-TW'),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -151,6 +155,13 @@ void main() {
         for (var i = 0; i < 150; i++) {
           device.frame();
           await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        // each text in the fonts loaded above: in any other it would be squares
+        for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+          final reason = '"${text.text.toPlainText()}" would be squares';
+          expect(text.text.style?.fontFamily, 'Roboto', reason: reason);
+          expect(text.text.style?.fontFamilyFallback, contains(_cjkFont), reason: reason);
         }
 
         // in the screen's own pixels, a finder would be taken at 1:1
