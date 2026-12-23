@@ -28,8 +28,8 @@ jobs:
 
       - run: flutter pub get
 
-      # on PRs: compare against the base, rendered here with the same Flutter. The committed goldens are a few pixels
-      # off (up to 0.04%) whatever the PR changes
+      # on PRs: compare against the base, rendered here with the same Flutter (goldens in the repo were soon a few pixels
+      # off, whatever the PR changed)
       - name: Render the base
         if: github.event_name == 'pull_request'
         run: |
@@ -37,6 +37,7 @@ jobs:
           cd "$RUNNER_TEMP/base"
           flutter pub get
           flutter test test/golden/screenshot_test.dart --update-goldens --tags golden
+          mkdir -p "$GITHUB_WORKSPACE/test/golden/goldens"
           cp test/golden/goldens/*.png "$GITHUB_WORKSPACE/test/golden/goldens/"
 
       - name: Compare screenshots

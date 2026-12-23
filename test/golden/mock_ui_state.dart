@@ -1,120 +1,139 @@
-// Mock UIState with realistic openpilot telemetry data for golden tests
+// A TOP device for the golden tests: the messages webrtcd sends the live view, applied as the app does
+// (applyTopHud, CerealAdapter). A message the app doesn't know yet is ignored, as from a newer device
 
-import 'dart:math';
+import 'dart:convert';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/services/impl/cereal_adapter.dart';
+import 'package:opview/top/onroad/top_live.dart';
 
-/// Create a UIState populated with realistic driving data
-UIState createMockUIState({
-  double vEgo = 18.0,           // ~65 km/h
-  double vCruiseCluster = 80.0, // cruise set at 80 km/h
-  bool engaged = true,
-  bool experimentalMode = false,
-  double leadDRel = 30.0,       // lead car 30m ahead
-  String alertText1 = '',
-  String alertText2 = '',
-  int alertSize = 0,
-  int alertStatus = 0,
-  bool calibrating = false,
-}) {
+// the road, as test/golden/assets/road.jpg shows it (measured: the lane lines meet at 942, 562; 3.66 m between them)
+const _cameraHeight = 1.204; // m
+const _rpyCalib = [0.0, 0.0159, -0.0083]; // rad
+const _laneLines = [-5.92, -2.26, 1.40, 4.74]; // m, right of the camera
+const _laneLineProbs = [0.05, 0.95, 0.9, 0.7];
+const _roadEdges = [-3.5, 8.3];
+const _leadX = 27.0; // m from the camera
+const _leadY = -0.25;
+const _radarToCamera = 1.52;
+
+class MockDevice {
   final state = UIState();
+  final _adapter = CerealAdapter();
 
-  // connection
-  state.isConnected = true;
+  final double speed; // km/h
+  final bool engaged;
+  final bool calibrating;
+  final String alertText1;
+  final String alertText2;
+  final String alertSize;
+  final String alertStatus;
 
-  // car state
-  state.vEgo = vEgo;
-  state.vEgoCluster = vEgo;
-  state.vEgoClusterSeen = true;
-  state.vCruiseCluster = vCruiseCluster;
-
-  // selfdrive state
-  state.enabled = engaged;
-  state.started = true;
-  state.experimentalMode = experimentalMode;
-  state.status = engaged ? UIStatus.engaged : UIStatus.disengaged;
-  state.alertText1 = alertText1;
-  state.alertText2 = alertText2;
-  state.alertSize = alertSize;
-  state.alertStatus = alertStatus;
-
-  // calibration
-  if (calibrating) {
-    state.rpyCalib = [];
-    state.wideFromDeviceEuler = [];
-    state.calStatus = 'uncalibrated';
-    state.calibHeight = [];
-  } else {
-    state.rpyCalib = [0.0, 0.015, 0.005]; // roll, pitch, yaw in radians
-    state.wideFromDeviceEuler = [0.0, 0.0, 0.0];
-    state.calStatus = 'calibrated';
-    state.calibHeight = [1.22]; // typical camera height
+  MockDevice({
+    this.speed = 98,
+    this.engaged = true,
+    this.calibrating = false,
+    this.alertText1 = '',
+    this.alertText2 = '',
+    this.alertSize = 'none',
+    this.alertStatus = 'normal',
+  }) {
+    // /api/init's top.hud
+    applyTopHud(state, {'is_metric': true, 'speed_limit_mode': 1, 'tim_signals': true, 'personality_wheel': true});
+    state.isConnected = true;
+    _liveMapData(900); // getting closer to the next limit: it shows
+    _liveMapData(800);
+    frame();
+    state.top.personalityChangedAt = -100; // the icon, not the name it shows for the first seconds
   }
 
-  // device
-  state.deviceType = 'tici';
-  state.sensor = 'ar0231';
-  state.streamType = 'road';
+  /// one model frame's messages
+  void frame() {
+    _send('deviceState', {'deviceType': 'tici', 'started': true});
+    _send('narrowRoadCameraState', {'sensor': 'ar0231'});
+    _send('extrinsicsCalibration', {
+      'rpyCalib': calibrating ? <double>[] : _rpyCalib,
+      'wideFromDeviceEuler': calibrating ? <double>[] : [0.0, 0.0, 0.0],
+      'calStatus': calibrating ? 'uncalibrated' : 'calibrated',
+      'height': calibrating ? <double>[] : [_cameraHeight],
+    });
+    _send('carState', {'vEgo': speed / 3.6, 'vEgoCluster': speed / 3.6, 'vCruiseCluster': engaged ? 105.0 : 255.0});
+    _send('selfdriveState', {
+      'enabled': engaged,
+      'engageable': true,
+      'state': engaged ? 'enabled' : 'disabled',
+      'personality': 'standard',
+      'alertText1': alertText1,
+      'alertText2': alertText2,
+      'alertSize': alertSize,
+      'alertStatus': alertStatus,
+    });
+    _send('longitudinalPlan', {'allowThrottle': true});
+    _send('longitudinalPlanTOP', {
+      'speedLimit': {
+        'resolver': {
+          'speedLimit': 100 / 3.6,
+          'speedLimitLast': 100 / 3.6,
+          'speedLimitOffset': 5 / 3.6,
+          'speedLimitFinalLast': 105 / 3.6,
+          'speedLimitValid': true,
+          'speedLimitLastValid': true,
+          'source': 'map',
+        },
+        'assist': {'state': 'inactive', 'active': false},
+      },
+      'smartCruiseControl': {
+        'vision': {'enabled': true, 'active': false},
+        'map': {'enabled': true, 'active': false},
+      },
+    });
+    _liveMapData(800);
+    _send('navInstruction', {
+      'maneuverPrimaryText': '中山高速公路',
+      'maneuverSecondaryText': '',
+      'maneuverModifier': 'slight right',
+      'maneuverDistance': 1200.0,
+      'distanceRemaining': 24300.0,
+      'timeRemaining': 1140.0,
+    });
+    const lead = {'status': true, 'present': true, 'dRel': _leadX - _radarToCamera, 'yRel': -_leadY, 'vRel': 0.6};
+    _send('radarState', {'leadOne': lead, 'leadTwo': lead});
+    _send('modelV2', _modelV2());
+  }
 
-  // longitudinal
-  state.allowThrottle = true;
+  void _liveMapData(double distance) => _send('liveMapDataTOP', {
+        'roadName': '國道一號',
+        'speedLimitAheadValid': true,
+        'speedLimitAhead': 90 / 3.6,
+        'speedLimitAheadDistance': distance,
+      });
 
-  // generate path — gentle right curve
-  _generatePath(state);
-
-  // generate lane lines
-  _generateLaneLines(state);
-
-  // generate road edges
-  _generateRoadEdges(state);
-
-  // acceleration
-  state.accelerationX = List.generate(33, (i) => 0.5 - i * 0.02);
-
-  // lead vehicle
-  if (leadDRel > 0) {
-    state.leadOne = {
-      'status': true,
-      'dRel': leadDRel,
-      'yRel': -0.5,
-      'vRel': -2.0,
+  Map<String, dynamic> _modelV2() {
+    final x = List.generate(33, (i) => i * 3.0);
+    Map<String, dynamic> line(double y, double z) =>
+        {'x': x, 'y': List.filled(33, y), 'z': List.filled(33, z)}; // the road is straight and flat
+    Map<String, dynamic> modelLead(double prob) => {
+          'prob': prob,
+          'x': [_leadX],
+          'y': [_leadY],
+          'a': [0.3],
+        };
+    // from where the car is to the middle of its lane
+    const middle = (-2.26 + 1.40) / 2;
+    return {
+      'position': {
+        'x': x,
+        'y': [for (final d in x) middle * (d < 40 ? d / 40 : 1.0)],
+        'z': List.filled(33, 0.0),
+      },
+      'laneLines': [for (final y in _laneLines) line(y, _cameraHeight)],
+      'laneLineProbs': _laneLineProbs,
+      'roadEdges': [for (final y in _roadEdges) line(y, _cameraHeight)],
+      'roadEdgeStds': [0.3, 0.3],
+      'acceleration': {'x': List.generate(33, (i) => 0.5 - i * 0.02)},
+      'leadsV3': [modelLead(0.95), modelLead(0.9)],
     };
   }
 
-  return state;
-}
-
-/// Generate realistic path points — gentle curve ahead
-void _generatePath(UIState state) {
-  const n = 33; // typical model output length
-  state.pathX = List.generate(n, (i) => i * 3.0);          // 0 to ~100m
-  state.pathY = List.generate(n, (i) => sin(i * 0.05) * 1.5); // gentle curve
-  state.pathZ = List.generate(n, (i) => -0.02 * i);        // slight downhill
-}
-
-/// Generate 4 lane lines at typical offsets
-void _generateLaneLines(UIState state) {
-  const n = 33;
-  final offsets = [-3.6, -1.8, 1.8, 3.6]; // meters from center
-
-  state.laneLineX = List.generate(4, (_) => List.generate(n, (i) => i * 3.0));
-  state.laneLineY = List.generate(4, (li) =>
-    List.generate(n, (i) => offsets[li] + sin(i * 0.05) * 1.5));
-  // Z in device frame (z-down): ~calibHeight = road surface below camera
-  state.laneLineZ = List.generate(4, (_) =>
-    List.generate(n, (i) => 1.22 - 0.02 * i));
-  state.laneLineProbs = [0.8, 0.95, 0.95, 0.8]; // inner lanes more confident
-}
-
-/// Generate 2 road edges at typical offsets
-void _generateRoadEdges(UIState state) {
-  const n = 33;
-  final offsets = [-5.5, 5.5];
-
-  state.roadEdgeX = List.generate(2, (_) => List.generate(n, (i) => i * 3.0));
-  state.roadEdgeY = List.generate(2, (ei) =>
-    List.generate(n, (i) => offsets[ei] + sin(i * 0.05) * 1.5));
-  // Z in device frame (z-down): ~calibHeight = road surface below camera
-  state.roadEdgeZ = List.generate(2, (_) =>
-    List.generate(n, (i) => 1.22 - 0.02 * i));
-  state.roadEdgeStds = [0.3, 0.3];
+  void _send(String type, Map<String, dynamic> data) =>
+      _adapter.apply(state, jsonEncode({'type': type, 'valid': true, 'data': data}));
 }

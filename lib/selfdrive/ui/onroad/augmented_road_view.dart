@@ -29,11 +29,13 @@ const borderColors = {
 class AugmentedRoadView extends StatefulWidget {
   final UIState uiState;
   final RTCVideoRenderer? videoRenderer;
+  final Widget? noVideo; // in the video's place without one, black by default (the screenshots: a road)
 
   const AugmentedRoadView({
     super.key,
     required this.uiState,
     this.videoRenderer,
+    this.noVideo,
   });
 
   @override
@@ -161,7 +163,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
   /// video layer: RTCVideoView with BoxFit.cover, or black placeholder
   Widget _videoLayer() {
     if (widget.videoRenderer == null) {
-      return Container(color: Colors.black);
+      return widget.noVideo ?? Container(color: Colors.black);
     }
     return RTCVideoView(
       widget.videoRenderer!,

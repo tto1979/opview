@@ -292,7 +292,11 @@ class TopLeadPainter {
   // -- canvas helpers (raylib's) --
 
   TextPainter _text(String text, double size, Color color) => TextPainter(
-        text: TextSpan(text: text, style: TextStyle(fontSize: size, color: color, fontWeight: FontWeight.w600, height: 1.0)),
+        text: TextSpan(
+          text: text,
+          // the HUD's font: a canvas text has none from the theme
+          style: TextStyle(fontFamily: 'Roboto', fontSize: size, color: color, fontWeight: FontWeight.w600, height: 1.0),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
 
