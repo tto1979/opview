@@ -9,11 +9,12 @@ library;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_controls.dart';
+import 'package:opview/top/theme.dart';
+import '../app_fonts.dart';
 import 'mock_ui_state.dart';
 
 // screen configs: name -> (width, height, pixel ratio) — landscape only (app locks to landscape)
@@ -65,24 +66,12 @@ final _scenarios = {
   ),
 };
 
-/// Real fonts, golden tests draw squares otherwise: Roboto (Android's) and the Chinese texts' characters
-Future<void> _loadFonts() async {
-  Future<void> load(String family, String path) async {
-    final data = File(path).readAsBytesSync();
-    await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(data)))).load();
-  }
-
-  await load('Roboto', 'assets/fonts/Roboto.ttf');
-  await load(_cjkFont, 'test/golden/assets/NotoSansTC-subset.otf');
-}
-
-const _cjkFont = 'NotoSansTC';
 const _screenKey = ValueKey('screen');
 final _road = MemoryImage(File('test/golden/assets/road.jpg').readAsBytesSync());
 
 void main() {
   setUpAll(() async {
-    await _loadFonts();
+    await loadAppFonts();
     T.zh = true;
   });
 
@@ -117,11 +106,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: ThemeData(
-              brightness: Brightness.dark,
-              fontFamily: 'Roboto',
-              fontFamilyFallback: const [_cjkFont],
-            ),
+            theme: topTheme(),
             // in a Scaffold as in app.dart: the text style (and its fonts) of what's over the live view
             home: Scaffold(
               backgroundColor: Colors.black,
@@ -157,11 +142,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        // each text in the fonts loaded above: in any other it would be squares
+        // each text in the app's font: in any other it would be squares here, and the phone's own font there
         for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
-          final reason = '"${text.text.toPlainText()}" would be squares';
-          expect(text.text.style?.fontFamily, 'Roboto', reason: reason);
-          expect(text.text.style?.fontFamilyFallback, contains(_cjkFont), reason: reason);
+          final reason = '"${text.text.toPlainText()}" is not in the app\'s font';
+          expect(text.text.style?.fontFamily, topFont, reason: reason);
+          expect(text.text.style?.fontFamilyFallback, topFontFallback, reason: reason);
         }
 
         // in the screen's own pixels, a finder would be taken at 1:1

@@ -12,6 +12,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/share_receiver.dart';
+import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/share_destination.dart';
@@ -119,9 +120,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       title: 'topview',
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: Colors.black,
-      ),
+      theme: topTheme(),
       home: Builder(
         builder: (context) => Scaffold(
           backgroundColor: Colors.black,

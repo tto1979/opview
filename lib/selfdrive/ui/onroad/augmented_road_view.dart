@@ -146,7 +146,6 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                         style: TextStyle(
                           color: const Color(0x66FFFFFF),
                           fontSize: 16 * scale,
-                          fontFamily: 'monospace',
                           fontWeight: FontWeight.w300,
                         ),
                       )),

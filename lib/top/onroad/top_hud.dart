@@ -427,16 +427,20 @@ class TopHudLayer extends StatelessWidget {
       child: CustomPaint(painter: NavArrowPainter(top.navModifier, _navArrowUnit * scale, TopColors.navArrow)),
     ));
     out.add(_textLeft(_r(x + 150, y + 22, _navCardWidth - 170, 80), top.navDistanceText(top.navManeuverDistance), 72,
-        TopColors.white, FontWeight.w700));
-    out.add(_textLeft(_r(x + 150, y + 104, _navCardWidth - 170, 46), top.navRoad, 40, TopColors.white, FontWeight.w500));
+        TopColors.white, FontWeight.w700,
+        whole: true));
+    out.add(_textLeft(_r(x + 150, y + 104, _navCardWidth - 170, 46), top.navRoad, 40, TopColors.white, FontWeight.w600));
     out.add(_textLeft(_r(x + 24, y + 160, _navCardWidth - 48, 44), top.navRemainingText, 38, TopColors.grey, FontWeight.w600));
   }
 
-  /// one line from the box's left edge, cut with … when too long
-  Widget _textLeft(Rect box, String text, double size, Color color, FontWeight weight) => Positioned.fromRect(
-        rect: box,
-        child: Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _style(size, color, weight)),
-      );
+  /// one line from the box's left edge. Too long, it's cut with …, or smaller if it has to be read [whole] (a distance)
+  Widget _textLeft(Rect box, String text, double size, Color color, FontWeight weight, {bool whole = false}) {
+    final line = Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: _style(size, color, weight));
+    return Positioned.fromRect(
+      rect: box,
+      child: whole ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.topLeft, child: line) : line,
+    );
+  }
 
   // -- turn signals --
 

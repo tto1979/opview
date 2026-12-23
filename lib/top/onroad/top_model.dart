@@ -13,6 +13,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/onroad/top_state.dart';
+import 'package:opview/top/theme.dart';
 
 const lockonMax = 2;
 const lockonSnapTime = 0.5; // s without a box: the next one starts at its target instead of gliding from the old spot
@@ -295,7 +296,14 @@ class TopLeadPainter {
         text: TextSpan(
           text: text,
           // the HUD's font: a canvas text has none from the theme
-          style: TextStyle(fontFamily: 'Roboto', fontSize: size, color: color, fontWeight: FontWeight.w600, height: 1.0),
+          style: TextStyle(
+            fontFamily: topFont,
+            fontFamilyFallback: topFontFallback,
+            fontSize: size,
+            color: color,
+            fontWeight: FontWeight.w600,
+            height: 1.0,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,6 +11,8 @@ import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/onroad/top_model.dart';
 import 'package:opview/top/onroad/top_state.dart';
+import 'package:opview/top/theme.dart';
+import 'app_fonts.dart';
 
 Map<String, dynamic> _plan({
   double limit = 50 / 3.6,
@@ -281,10 +281,7 @@ void main() {
       s.dispose();
     });
 
-    // under its own name: the other tests count on the test font's squares
-    setUpAll(() => (FontLoader('RobotoFile')
-          ..addFont(Future.value(ByteData.sublistView(File('assets/fonts/Roboto.ttf').readAsBytesSync()))))
-        .load());
+    setUpAll(loadAppFonts); // for the tests in topTheme(), the others count on the test font's squares
 
     testWidgets('the badges cover nothing, on any screen', (tester) async {
       final s = driving(metric: true);
@@ -296,7 +293,7 @@ void main() {
         await tester.binding.setSurfaceSize(size);
         final scale = size.height / 1080;
         await tester.pumpWidget(MaterialApp(
-          theme: ThemeData(fontFamily: 'RobotoFile'),
+          theme: topTheme(),
           home: Material(
             child: Padding(
               padding: EdgeInsets.all(30 * scale),
@@ -309,7 +306,7 @@ void main() {
         ));
         Rect badge(String name) => Rect.fromCenter(center: tester.getCenter(find.text(name)), width: 160 * scale, height: 52 * scale);
         final sign = Rect.fromLTWH((30 + 280) * scale, (30 + 45) * scale, 200 * scale, 204 * scale);
-        final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.575 * 176 * scale, height: 176 * scale);
+        final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.625 * 176 * scale, height: 176 * scale);
         final logo = tester.getRect(_asset('button_home.png'));
         final arrow = tester.getRect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is NavArrowPainter));
         final card = (arrow.topLeft - const Offset(16, 16) * scale) & const Size(470, 214) * scale;
@@ -325,6 +322,29 @@ void main() {
           }
         }
       }
+      s.dispose();
+    });
+
+    testWidgets('numbers wider than their room are smaller, not cut', (tester) async {
+      T.zh = true;
+      final s = driving(metric: false);
+      s.applyCarState({'vEgo': 20.0, 'vCruiseCluster': 105 * 1.609344});
+      s.top.applyNavInstruction({'maneuverPrimaryText': '石碇', 'maneuverModifier': 'right', 'maneuverDistance': 124500.0});
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(1860, 1020));
+      Future<void> pump() => tester.pumpWidget(MaterialApp(
+            theme: topTheme(),
+            home: Material(child: Stack(children: [HudRenderer(uiState: s, scale: 1), TopHudLayer(uiState: s, scale: 1)])),
+          ));
+      await pump();
+      final speed = tester.getRect(find.text('105'));
+      expect(speed.width, lessThanOrEqualTo(172 - 12 + 0.5)); // the mph box inside its border
+      expect(speed.height, lessThan(1.1 * 90)); // on one line, smaller
+      applyTopHud(s, {'is_metric': true});
+      await pump();
+      final distance = tester.getRect(find.text('124.5公里'));
+      expect(distance.width, closeTo(300, 0.5));
+      expect(distance.right, lessThanOrEqualTo(1860 - 30 - 20 + 0.5)); // the card's right edge, its margin
       s.dispose();
     });
 

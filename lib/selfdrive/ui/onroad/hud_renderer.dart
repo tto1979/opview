@@ -118,12 +118,16 @@ class HudRenderer extends StatelessWidget {
                 height: 1.2,
               ),
             ),
-            Text(speedText,
-              style: TextStyle(
-                color: speedColor,
-                fontSize: _fontSetSpeed * scale,
-                fontWeight: FontWeight.bold,
-                height: 1.1,
+            // three digits are wider than the narrower box (mph)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(speedText,
+                style: TextStyle(
+                  color: speedColor,
+                  fontSize: _fontSetSpeed * scale,
+                  fontWeight: FontWeight.bold,
+                  height: 1.1,
+                ),
               ),
             ),
           ],

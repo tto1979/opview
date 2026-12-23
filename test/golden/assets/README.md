@@ -10,8 +10,3 @@ Used by the screenshots only, not in the app.
   > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
   >
   > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-- `NotoSansTC-subset.otf`: the characters of the app's Chinese texts, from Noto Sans TC Regular
-  ([noto-cjk](https://github.com/notofonts/noto-cjk)), under the [SIL Open Font License 1.1](https://openfontlicense.org).
-  A new character shows as a box in the screenshots: make it again with that character
-  (`pyftsubset NotoSansTC-Regular.otf --text=...`)

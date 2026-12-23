@@ -25,3 +25,19 @@ flutter:
   uses-material-design: true
   assets:
     - assets/top/
+    - assets/fonts/OpFont-OFL.txt
+  # the device's font (lib/top/theme.dart). A file's weight is what it says itself, not what's here: scripts/update_font.py
+  fonts:
+    - family: OpFont
+      fonts:
+        - asset: assets/fonts/OpFont-Regular.otf
+        - asset: assets/fonts/OpFont-Medium.otf
+          weight: 500
+        - asset: assets/fonts/OpFont-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/OpFont-Bold.otf
+          weight: 700
+    - family: OpFont SemiBold
+      fonts:
+        - asset: assets/fonts/OpFont-SemiBold.otf
+          weight: 600
