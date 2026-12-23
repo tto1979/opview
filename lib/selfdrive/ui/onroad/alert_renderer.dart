@@ -39,6 +39,10 @@ const _alertColors = {
   _statusCritical: Color(0xF1C92231),
 };
 
+/// where a small or mid alert's box starts, in the HUD at 1080 px tall
+double alertBoxTop(int alertSize, double hudHeight) =>
+    hudHeight + _alertMargin - (alertSize == _sizeSmall ? _alertHeightSmall : _alertHeightMid);
+
 class AlertRenderer extends StatelessWidget {
   final UIState uiState;
   final double scale;

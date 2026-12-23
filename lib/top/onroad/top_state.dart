@@ -12,10 +12,11 @@ const _speedLimitAheadValidFrameThreshold = 5;
 const _navStaleSeconds = 3.0; // navInstruction comes at 1 Hz
 const _mapStaleSeconds = 3.0; // liveMapDataTOP at 5 Hz
 
-/// liveMapDataTOP.roadLevel: which of two roads one over the other the map has the car on. The fourth, either: not known
+/// liveMapDataTOP.roadLevel: which of two roads one over the other the map has the car on. either: not known
 const roadLevelNone = 'none';
 const roadLevelSurface = 'surface';
 const roadLevelElevated = 'elevated';
+const roadLevelEither = 'either';
 
 /// speed limit modes (SpeedLimitMode param)
 const speedLimitModeOff = 0;

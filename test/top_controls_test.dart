@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:opview/selfdrive/ui/onroad/alert_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/top/api/device_api.dart';
@@ -106,6 +107,11 @@ void main() {
     return (box.decoration! as BoxDecoration).color;
   }
 
+  bool framed(WidgetTester tester, String text) {
+    final box = tester.widget<Container>(find.ancestor(of: find.text(text), matching: find.byType(Container)).first);
+    return (box.decoration! as BoxDecoration).border != null;
+  }
+
   test('what was tapped is shown until the device has it, or for a moment', () {
     final t = Tapped<int>();
     expect(t.show(1, 0), 1);
@@ -187,6 +193,7 @@ void main() {
     await tester.pump();
     expect(lit(tester, '高架'), RoadLevelSwitch.taken);
     expect(lit(tester, '平面'), isNull);
+    expect([framed(tester, '高架'), framed(tester, '平面')], [false, false]);
     // the higher one over the lower one, over the personality icon and right of the middle
     expect(tester.getCenter(find.text('高架')).dy, lessThan(tester.getCenter(find.text('平面')).dy));
     expect(tester.getBottomLeft(find.byType(RoadLevelSwitch)).dy, lessThan(personality.dy - 61));
@@ -205,6 +212,7 @@ void main() {
     s.notifyNow();
     await tester.pump();
     expect([lit(tester, '高架'), lit(tester, '平面')], [null, null]);
+    expect([framed(tester, '高架'), framed(tester, '平面')], [true, true]); // to be tapped, both
     await tester.tap(find.text('高架'));
     await tester.pumpAndSettle();
     expect(device.told.last, ('/api/road_level', 'elevated'));
@@ -213,6 +221,20 @@ void main() {
     await tester.pump();
     expect(find.text('高架'), findsNothing);
     await over(tester, s);
+  });
+
+  test('elevated and surface cover nothing, on any screen', () {
+    for (final (width, height) in [(844.0, 390.0), (1280.0, 480.0), (1920.0, 1080.0), (1024.0, 768.0)]) {
+      final size = Size(width * 1080 / height - 60, 1020);
+      final card = topNavCardRect(size, 330); // three digits of OpFont's
+      expect(topRoadLevelRect(size).overlaps(topPersonalityRect(size)), isFalse);
+      for (final alertSize in [0, 1]) {
+        final box = topRoadLevelRect(size, alertSize: alertSize);
+        expect(box.overlaps(card), isFalse, reason: '$width x $height, alert $alertSize');
+        expect(box.right, lessThanOrEqualTo(size.width));
+      }
+      expect(topRoadLevelRect(size, alertSize: 1).bottom, lessThan(alertBoxTop(1, size.height)));
+    }
   });
 
   testWidgets('the pairing code at the first tap', (tester) async {
@@ -275,6 +297,7 @@ void main() {
     for (final change in <void Function()>[
       () => s.isConnected = false,
       () => s.top.isTop = false,
+      () => s.alertSize = 2, // it would cover a mid one
       () => s.alertSize = 3,
     ]) {
       s

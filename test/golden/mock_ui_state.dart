@@ -106,7 +106,7 @@ class MockDevice {
 
   void _liveMapData(double distance) => _send('liveMapDataTOP', {
         'roadName': '國道一號',
-        'roadLevel': 'elevated', // 高架, 平面 under it
+        'roadLevel': engaged ? 'elevated' : 'either', // 高架, 平面 under it: on the upper one, or not known which
         'roadLevelChosen': false,
         'speedLimitAheadValid': true,
         'speedLimitAhead': 90 / 3.6,

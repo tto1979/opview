@@ -10,6 +10,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:opview/selfdrive/ui/onroad/alert_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
@@ -17,9 +18,12 @@ import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_state.dart';
 import 'package:opview/top/ui/share_destination.dart' show ensurePaired;
 
-const _boxWidth = 188.0; // as wide as the personality icon under it
-const _boxHeight = 96.0;
+// one of the two boxes, as on the C3 / C3X's map (road_level.py's C3_SIZE): for a finger while driving
+const _boxWidth = 230.0;
+const _boxHeight = 128.0;
+const _margin = 18.0; // the text's
 const _inset = 6.0;
+const _frame = 4.0;
 
 class TopControls extends StatefulWidget {
   final UIState uiState;
@@ -164,9 +168,10 @@ class _TopControlsState extends State<TopControls> {
       return Stack(children: [
         at(topExpButtonRect(hud), button(T.experimentalMode, _tapExperimental)),
         if (_top.personalityWheel && state.alertSize == 0) at(topPersonalityRect(hud), button(T.drivingPersonality, _tapPersonality)),
-        if (level != roadLevelNone)
+        // a mid alert reaches up to the navigation card: it isn't covered
+        if (level != roadLevelNone && state.alertSize < 2)
           at(
-            topRoadLevelRect(hud),
+            topRoadLevelRect(hud, alertSize: state.alertSize),
             RoadLevelSwitch(level: level, chosen: _top.shownRoadLevelChosen(), scale: scale, onTap: _tapLevel),
           ),
       ]);
@@ -174,14 +179,15 @@ class _TopControlsState extends State<TopControls> {
   }
 }
 
-/// over the personality icon, under the navigation card
-Rect topRoadLevelRect(Size hud) {
+/// over the personality icon (over a small alert, which takes its place), under the navigation card
+Rect topRoadLevelRect(Size hud, {int alertSize = 0}) {
   final icon = topPersonalityRect(hud);
-  return Rect.fromLTWH(icon.left, icon.top - 24 - 2 * _boxHeight, _boxWidth, 2 * _boxHeight);
+  final bottom = alertSize == 0 ? icon.top - 24 : alertBoxTop(alertSize, hud.height) - 12;
+  return Rect.fromLTRB(icon.right - _boxWidth, bottom - 2 * _boxHeight, icon.right, bottom);
 }
 
 /// the two roads as they are, one over the other: the one the map has the car on lit, white (the map's own) or green (the
-/// driver's choice), neither when it doesn't know which
+/// driver's choice). When it doesn't know which, both framed: neither lit, it looked like neither could be tapped
 class RoadLevelSwitch extends StatelessWidget {
   final String level;
   final bool chosen;
@@ -190,13 +196,14 @@ class RoadLevelSwitch extends StatelessWidget {
 
   const RoadLevelSwitch({super.key, required this.level, required this.chosen, required this.scale, required this.onTap});
 
+  static const background = Color(0xFF2A2E34);
   static const taken = Color(0xFFFFFFFF);
   static const chosenColor = TopColors.navArrow;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(color: const Color(0xC0000000), borderRadius: BorderRadius.circular(24 * scale)),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(23 * scale)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -218,10 +225,12 @@ class RoadLevelSwitch extends StatelessWidget {
           excludeFromSemantics: true,
           child: Container(
             margin: EdgeInsets.all(_inset * scale),
+            padding: EdgeInsets.symmetric(horizontal: (_margin - _inset) * scale),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: lit ? (chosen ? chosenColor : taken) : null,
-              borderRadius: BorderRadius.circular(18 * scale),
+              border: level == roadLevelEither ? Border.all(color: taken, width: _frame * scale) : null,
+              borderRadius: BorderRadius.circular(17 * scale),
             ),
             child: ExcludeSemantics(
               child: FittedBox(
@@ -231,11 +240,15 @@ class RoadLevelSwitch extends StatelessWidget {
                   maxLines: 1,
                   textScaler: TextScaler.noScaling,
                   style: TextStyle(
-                    fontSize: 46 * scale,
+                    fontSize: 64 * scale,
                     height: 1.0,
                     fontWeight: FontWeight.w700,
                     decoration: TextDecoration.none,
-                    color: lit ? const Color(0xFF070D12) : const Color(0xC8FFFFFF),
+                    color: lit
+                        ? const Color(0xFF070D12)
+                        : level == roadLevelEither
+                            ? taken
+                            : const Color(0xC8FFFFFF),
                   ),
                 ),
               ),
