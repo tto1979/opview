@@ -7,13 +7,18 @@
 // - the car ahead is followed from where it stands: from its closest, a car creeping up in a jam was one that moved off
 //   (1.1 m in three goes, 6 s before it did), and one that stood at 7 to 8 m was past 8 m before it had moved 1 m
 // - the way ahead has to have been blocked first at this stop: standing on an open road isn't a light turning green
+// - told sooner when the model is surer of it, by FrogPilot's limit (frogpilot/controls/lib/frogpilot_events.py: how fast it
+//   would go in 6 s). In the one light that turned in the logs, its path was open for 1.2 s and then not for a second, with the
+//   driver's foot still on the brake: 0.7 s was more than half of it. At red it never got past 13 m or 1.3 m/s in two minutes
 
 import 'dart:math';
 
 enum Reminder { leadMoved, greenLight }
 
 class StopGo {
-  static const pathOpen = 30.0; // m: the model's path, as far as it would drive now
+  static const goSpeed = 5.0; // m/s, 6 s from now. About a path of 36 m
+  static const _goTime = 0.35; // s
+  static const pathOpen = 30.0; // m: the model's path, as far as it would drive now. Not as sure: a turn, a narrow street
   static const pathBlocked = 15.0; // m: at red it ends at the stop line or the car ahead (0.2 to 4 m in the logs)
   static const _openTime = 0.7; // s: not a gap in the crossing traffic
   static const _blockedTime = 1.0; // s
@@ -31,6 +36,7 @@ class StopGo {
   double? _stoppedAt;
   double _blockedFor = 0;
   double _openFor = 0;
+  double _goFor = 0;
   bool _leaving = false; // in park a moment ago: pulling out isn't a light either
   bool _lightDone = false; // told at this stop, or the car ahead was: it goes with the light
 
@@ -66,7 +72,7 @@ class StopGo {
   }
 
   void _watchAnew() {
-    _blockedFor = _openFor = 0;
+    _blockedFor = _openFor = _goFor = 0;
     _leadGone();
   }
 
@@ -76,9 +82,15 @@ class StopGo {
   }
 
   /// each modelV2, with the other messages' latest. [lead]: the distance (m) to the car ahead, null without one.
-  /// [pathEnd]: how far the model's path goes. What's to be told now, once
+  /// [pathEnd]: how far the model's path goes, [speedAhead]: [speedIn6s] on it. What's to be told now, once
   Reminder? update(double now,
-      {required bool standstill, required String gear, required bool gas, required bool enabled, required double? lead, required double pathEnd}) {
+      {required bool standstill,
+      required String gear,
+      required bool gas,
+      required bool enabled,
+      required double? lead,
+      required double pathEnd,
+      required double speedAhead}) {
     final last = _at;
     if (last != null && now - last > _gap) reset();
     final dt = _at == null ? 0.0 : min(now - _at!, 0.2); // a pause in the messages isn't time it was seen to last
@@ -102,7 +114,7 @@ class StopGo {
     }
 
     final moved = _leadMovedOff(lead, dt);
-    final light = _lightTurned(lead, pathEnd, dt);
+    final light = _lightTurned(lead, pathEnd, speedAhead, dt);
     final told = moved ? Reminder.leadMoved : (light ? Reminder.greenLight : null);
     if (told == null) return null;
     _lightDone = true;
@@ -141,7 +153,7 @@ class StopGo {
     return true;
   }
 
-  bool _lightTurned(double? lead, double pathEnd, double dt) {
+  bool _lightTurned(double? lead, double pathEnd, double speedAhead, double dt) {
     if (_lightDone || _leaving) return false;
     if (pathEnd < pathBlocked) {
       _blockedFor += dt;
@@ -150,9 +162,26 @@ class StopGo {
     }
     // behind a car it's the car that's told. One seen for long enough to be standing there, not crossing
     final behind = _leadStands != null || (lead != null && lead < leadNear && _anchorFor >= _leadStillTime / 2);
-    _openFor = pathEnd > pathOpen && _blockedFor >= _blockedTime && !behind ? _openFor + dt : 0;
-    return _openFor >= _openTime;
+    final red = _blockedFor >= _blockedTime && !behind;
+    _openFor = red && pathEnd > pathOpen ? _openFor + dt : 0;
+    _goFor = red && speedAhead >= goSpeed ? _goFor + dt : 0;
+    return _openFor >= _openTime || _goFor >= _goTime;
   }
+}
+
+/// how fast the model would go in 6 s (m/s), from its path's x alone: TOP doesn't send topview the model's velocity. The path's
+/// 33 points are where the car would be at 10 s * (i / 32)^2 (openpilot's ModelConstants.T_IDXS)
+double speedIn6s(List<double> pathX) {
+  const last = 32;
+  if (pathX.length != last + 1) return 0;
+  double at(double seconds) {
+    final i = last * sqrt(seconds / 10);
+    final from = i.floor();
+    double time(int k) => 10.0 * k * k / (last * last);
+    return pathX[from] + (pathX[from + 1] - pathX[from]) * (seconds - time(from)) / (time(from + 1) - time(from));
+  }
+
+  return at(6.5) - at(5.5);
 }
 
 /// 0:07, 12:30

@@ -258,6 +258,7 @@ class UIState extends ChangeNotifier {
       enabled: enabled,
       lead: leadPresent(leadOne) ? (leadOne!['dRel'] as num?)?.toDouble() : null,
       pathEnd: pathX.isEmpty ? 0 : pathX.last,
+      speedAhead: speedIn6s(pathX),
     );
     if (reminder != null) onReminder?.call(reminder);
   }

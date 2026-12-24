@@ -15,6 +15,7 @@ class _Drive {
   bool enabled = false;
   double? lead;
   double path = 60;
+  double? speedAhead; // null: what goes with such a path, in the logs
   final told = <Reminder>[];
 
   _Drive() {
@@ -25,7 +26,8 @@ class _Drive {
     for (var i = 1; i <= (seconds * 20).round(); i++) {
       now += 0.05;
       each?.call(i / 20);
-      final reminder = stopGo.update(now, standstill: standstill, gear: gear, gas: gas, enabled: enabled, lead: lead, pathEnd: path);
+      final reminder = stopGo.update(now,
+          standstill: standstill, gear: gear, gas: gas, enabled: enabled, lead: lead, pathEnd: path, speedAhead: speedAhead ?? path / 7);
       if (reminder != null) told.add(reminder);
     }
   }
@@ -133,13 +135,13 @@ void main() {
   });
 
   group('the light', () {
-    test('the way ahead opens up for 0.7 s: told once at this stop', () {
+    test('the way ahead opens up, the model would go in earnest: told after 0.35 s, once at this stop', () {
       final d = _Drive()..stop();
       expect(d.told, isEmpty);
       d.path = 43;
-      d.pass(0.6);
+      d.pass(0.3);
       expect(d.told, isEmpty);
-      d.pass(0.2);
+      d.pass(0.1);
       expect(d.told, [Reminder.greenLight]);
       expect(d.stopGo.showing(d.now), Reminder.greenLight);
       d.path = 1;
@@ -147,6 +149,43 @@ void main() {
       d.path = 43;
       d.pass(5);
       expect(d.told.length, 1);
+    });
+
+    test('it would go, only not as fast: after 0.7 s', () {
+      final d = _Drive()..stop();
+      d.path = 33;
+      d.pass(0.6);
+      expect(d.told, isEmpty);
+      d.pass(0.2);
+      expect(d.told, [Reminder.greenLight]);
+    });
+
+    test('either is enough: a short path that is driven fast, a long one with nothing to say how fast', () {
+      final fast = _Drive()..stop();
+      fast
+        ..path = 28
+        ..speedAhead = 5
+        ..pass(0.4);
+      expect(fast.told, [Reminder.greenLight]);
+
+      final long = _Drive()..stop();
+      long
+        ..path = 43
+        ..speedAhead = 0
+        ..pass(0.6);
+      expect(long.told, isEmpty);
+      long.pass(0.2);
+      expect(long.told, [Reminder.greenLight]);
+    });
+
+    test('as it turned in the log: open, shut for a moment, open for 1.2 s and then shut again', () {
+      final d = _Drive()..stop();
+      const seen = [39.8, 39.8, 39.8, 23.5, 40.4, 40.4, 40.2, 40.2, 40.2, 38.2, 38.2, 38.2, 45.1, 45.1, 43.6, 43.6];
+      for (final (i, path) in seen.indexed) {
+        d.path = path;
+        d.pass(0.05);
+        if (i != 10) expect(d.told.length, i < 10 ? 0 : 1, reason: 'message $i'); // 0.35 s, to the last digit
+      }
     });
 
     test('at the next one again', () {
@@ -167,6 +206,10 @@ void main() {
       final d = _Drive()..stop();
       for (var i = 0; i < 5; i++) {
         d.path = 40;
+        d.pass(0.3);
+        d.path = 5;
+        d.pass(1);
+        d.path = 33;
         d.pass(0.6);
         d.path = 5;
         d.pass(1);
@@ -207,7 +250,7 @@ void main() {
       expect(scooter.told, [Reminder.greenLight]);
 
       final crossing = _Drive()..stop();
-      crossing.path = 43;
+      crossing.path = 33;
       crossing.pass(0.4);
       crossing.lead = 5;
       crossing.pass(0.2);
@@ -277,6 +320,17 @@ void main() {
     }
   });
 
+  test('how fast it would go in 6 s, from where its path is when', () {
+    List<double> path(double Function(double t) at) => [for (var i = 0; i <= 32; i++) at(10 * i * i / 1024)];
+    expect(speedIn6s(path((t) => 0)), 0);
+    expect(speedIn6s(path((t) => 7 * t)), closeTo(7, 1e-9));
+    expect(speedIn6s(path((t) => 0.9 * t * t / 2)), closeTo(5.4, 0.05)); // pulling away
+    expect(speedIn6s(path((t) => t < 5 ? 0 : 3 * (t - 5))), closeTo(3, 1e-9)); // then, not on average or at the end
+    expect(speedIn6s(path((t) => t < 7 ? 0 : 9 * (t - 7))), closeTo(0, 0.05));
+    expect(speedIn6s(const []), 0);
+    expect(speedIn6s(const [0, 50]), 0); // not such a path
+  });
+
   test('how long it stands: from 3 s on, not in park, anew at each stop', () {
     final d = _Drive()..stop(seconds: 2.9);
     expect(d.stopGo.standing(d.now), isNull);
@@ -302,7 +356,7 @@ void main() {
     expect(d.stopGo.standing(d.now), isNull);
 
     final short = _Drive()..stop();
-    short.path = 43;
+    short.path = 33;
     short.pass(0.4);
     short.now += 1.5; // not seen: at most 0.2 s of it count
     short.pass(0.05);
@@ -331,9 +385,12 @@ void main() {
 
     test('what it goes by', () {
       apply(car: {'standstill': true, 'gearShifter': 'drive'}, lead: {'present': true, 'dRel': 4}, path: [0.0, 12.5]);
-      expect(recorder.seen, [(true, 'drive', false, false, 4.0, 12.5)]);
+      expect(recorder.seen, [(true, 'drive', false, false, 4.0, 12.5, 0.0)]);
       apply(car: {'standstill': false, 'gasPressed': true}, enabled: true, lead: {'status': true, 'dRel': 7.5});
-      expect(recorder.seen.last, (false, '', true, true, 7.5, 0.0)); // 0.11.1's lead, no path
+      expect(recorder.seen.last, (false, '', true, true, 7.5, 0.0, 0.0)); // 0.11.1's lead, no path
+      apply(path: [for (var i = 0; i <= 32; i++) 6.0 * 10 * i * i / 1024]);
+      expect(recorder.seen.last.$6, 60);
+      expect(recorder.seen.last.$7, closeTo(6, 1e-9));
       apply(lead: {'present': false, 'dRel': 0.0});
       expect(recorder.seen.last.$5, isNull);
       expect(told, isEmpty);
@@ -355,13 +412,19 @@ void main() {
 }
 
 class _Recorder extends StopGo {
-  final seen = <(bool, String, bool, bool, double?, double)>[];
+  final seen = <(bool, String, bool, bool, double?, double, double)>[];
   Reminder? answer;
 
   @override
   Reminder? update(double now,
-      {required bool standstill, required String gear, required bool gas, required bool enabled, required double? lead, required double pathEnd}) {
-    seen.add((standstill, gear, gas, enabled, lead, pathEnd));
+      {required bool standstill,
+      required String gear,
+      required bool gas,
+      required bool enabled,
+      required double? lead,
+      required double pathEnd,
+      required double speedAhead}) {
+    seen.add((standstill, gear, gas, enabled, lead, pathEnd, speedAhead));
     return answer;
   }
 }
