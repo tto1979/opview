@@ -126,8 +126,8 @@ scripts/build.sh           # Android (default)
 scripts/build.sh ios       # iOS (requires macOS + Xcode)
 
 # Or manually
-flutter build apk --release
-flutter build ios --release
+flutter build apk --release $(scripts/version_defines.sh)
+flutter build ios --release $(scripts/version_defines.sh)
 ```
 
 ## Release

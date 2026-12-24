@@ -64,7 +64,7 @@ do_android() {
   do_check
 
   log "Building Android release APK..."
-  flutter build apk --release
+  flutter build apk --release $(scripts/version_defines.sh)
 
   # collect artifacts
   local apk_dir="build/app/outputs/flutter-apk"
@@ -96,7 +96,7 @@ do_ios() {
   do_check
 
   log "Building iOS release..."
-  flutter build ios --release
+  flutter build ios --release $(scripts/version_defines.sh)
 
   echo ""
   log "Build complete."

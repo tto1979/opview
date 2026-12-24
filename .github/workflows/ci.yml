@@ -51,7 +51,7 @@ jobs:
           fi
           printf 'storeFile=topview.jks\nstorePassword=%s\nkeyAlias=topview\nkeyPassword=%s\n' "$PASSPHRASE" "$PASSPHRASE" > android/key.properties
 
-      - run: flutter build apk --release
+      - run: flutter build apk --release $(scripts/version_defines.sh)
 
       # package info, signatures and alignment of what gets installed
       - name: Check APK
@@ -64,6 +64,13 @@ jobs:
           "$bt"/apksigner verify --verbose --print-certs "$apk"
           "$bt"/zipalign -c -P 16 4 "$apk" && echo "zipalign: ok"
           unzip -l "$apk" | grep -E "AndroidManifest|classes|lib/|mipmap-anydpi" | head -20
+          # the commit the app shows with its version is in its code
+          unzip -p "$apk" lib/arm64-v8a/libapp.so > /tmp/libapp.so
+          if ! grep -aqF "$(git rev-parse --short=7 HEAD)" /tmp/libapp.so; then
+            echo "::error::the APK doesn't have the commit to show with its version (scripts/version_defines.sh)"
+            exit 1
+          fi
+          echo "version: $(scripts/version_defines.sh)"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -78,4 +85,4 @@ jobs:
 
       - uses: ./.github/actions/flutter
 
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign $(scripts/version_defines.sh)

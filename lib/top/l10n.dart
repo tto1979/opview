@@ -52,6 +52,10 @@ class T {
   }
 
   static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
+  static String get software => _t('軟體', 'Software');
+  static String get deviceTop => _t('裝置上的 TOP', 'TOP on the device');
+  static String get localBuild => _t('自行編譯的版本', 'local build');
+  static String get versionsCopied => _t('已複製版本資訊', 'Versions copied');
   static String get cancel => _t('取消', 'Cancel');
   static String get ok => _t('確定', 'OK');
   static String get search => _t('搜尋', 'Search');

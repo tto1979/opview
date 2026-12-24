@@ -1,10 +1,13 @@
 // device settings in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
 // names, descriptions and why something can't be changed now come translated from the device
+// at the end the app's version and the device's, copied with a tap (to report a problem)
 
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/version.dart';
 
 class SettingsView extends StatefulWidget {
   final DeviceApi api;
@@ -91,18 +94,38 @@ class _SettingsViewState extends State<SettingsView> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           for (final section in sections) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-              child: Text(
-                section.title,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
-              ),
-            ),
+            _title(section.title),
             for (final item in section.items) _item(item),
           ],
+          _title(T.software),
+          ..._versions(),
         ],
       ),
     );
+  }
+
+  Widget _title(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
+        ),
+      );
+
+  List<Widget> _versions() {
+    final device = widget.api.info?.version ?? ''; // '': not TOP
+    final versions = [('topview', appVersion), if (device.isNotEmpty) (T.deviceTop, device)];
+
+    Future<void> copy() async {
+      await Clipboard.setData(ClipboardData(text: [for (final (name, version) in versions) '$name: $version'].join('\n')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.versionsCopied)));
+    }
+
+    return [
+      for (final (name, version) in versions)
+        ListTile(title: Text(name), subtitle: Text(version), trailing: const Icon(Icons.copy, size: 20), onTap: copy),
+    ];
   }
 
   Widget _item(SettingItem item) {

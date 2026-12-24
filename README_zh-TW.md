@@ -126,8 +126,8 @@ scripts/build.sh           # Android（預設）
 scripts/build.sh ios       # iOS（需要 macOS + Xcode）
 
 # 或手動
-flutter build apk --release
-flutter build ios --release
+flutter build apk --release $(scripts/version_defines.sh)
+flutter build ios --release $(scripts/version_defines.sh)
 ```
 
 ## 發布

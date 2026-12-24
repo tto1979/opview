@@ -61,7 +61,7 @@ read -rp "Continue? [y/N] " confirm
 sed -i "s/^version: .*/version: ${new_version}/" pubspec.yaml
 
 git add pubspec.yaml
-git commit -m "release ${tag}"
+git diff --cached --quiet || git commit -m "release ${tag}" # nothing to commit when it's this version already
 git tag -a "$tag" -m "release ${tag}"
 git push origin main --tags
 

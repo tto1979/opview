@@ -9,6 +9,7 @@ import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/routes_view.dart';
 import 'package:opview/top/ui/settings_view.dart';
+import 'package:opview/top/version.dart';
 
 enum _Phase { needHost, connecting, failed, ready }
 
@@ -199,6 +200,9 @@ class _DevicePageState extends State<DevicePage> {
                   FilledButton(onPressed: _submitHost, child: Text(_phase == _Phase.failed ? T.retry : T.connect)),
                 ],
               ),
+              const SizedBox(height: 16),
+              // the settings have it too, but not without a device
+              Text('topview $appVersion', style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
             ],
           ),
         ),
