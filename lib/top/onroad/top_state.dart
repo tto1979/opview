@@ -18,6 +18,9 @@ const roadLevelSurface = 'surface';
 const roadLevelElevated = 'elevated';
 const roadLevelEither = 'either';
 
+/// the acceleration personalities, in the order of the AccelPersonality setting's values (LongitudinalPlanTOP's enum)
+const accelPersonalities = ['sport', 'normal', 'eco', 'stock'];
+
 /// speed limit modes (SpeedLimitMode param)
 const speedLimitModeOff = 0;
 const speedLimitModeWarning = 2;
@@ -99,11 +102,17 @@ class Tapped<V> {
 
   V? _value;
   double _until = 0;
+  int _count = 0;
 
-  void set(V value, [double? now]) {
+  /// which one it is, for [isLast]
+  int set(V value, [double? now]) {
     _value = value;
     _until = (now ?? topNow()) + hold;
+    return ++_count;
   }
+
+  /// nothing tapped after it
+  bool isLast(int which) => which == _count;
 
   void clear() => _value = null;
 
@@ -133,6 +142,7 @@ class TopState {
   int speedLimitMode = 1;
   bool timSignals = true;
   bool personalityWheel = true;
+  bool longControl = true; // openpilot has the gas and brake; taken as so from TOP versions that don't say
 
   // carState
   bool brakeLights = false;
@@ -154,6 +164,7 @@ class TopState {
   bool alkaActive = false;
 
   // longitudinalPlanTOP, speeds in m/s
+  int? accelPersonality; // of accelPersonalities: the one it drives with (the setting, or the car's drive mode button)
   double speedLimit = 0;
   double speedLimitLast = 0;
   double speedLimitOffset = 0;
@@ -198,6 +209,7 @@ class TopState {
   // tapped on the live view
   final tappedExperimental = Tapped<bool>();
   final tappedPersonality = Tapped<int>();
+  final tappedAccel = Tapped<int>();
   final tappedLevel = Tapped<String>();
 
   // border indicators
@@ -253,6 +265,10 @@ class TopState {
   }
 
   void applyLongitudinalPlanTOP(Map<String, dynamic> data) {
+    final accel = data['accelPersonality'];
+    final index = accel is num ? accel.toInt() : accelPersonalities.indexOf('$accel');
+    accelPersonality = index >= 0 && index < accelPersonalities.length ? index : null;
+
     final limit = _m(data['speedLimit']);
     final resolver = _m(limit['resolver']);
     final assist = _m(limit['assist']);
@@ -311,6 +327,13 @@ class TopState {
   }
 
   // -- for drawing (speeds in km/h or mph) --
+
+  /// the acceleration personality to show: what was just tapped, else the device's; null as on the device: no plan from
+  /// it, or the car's own cruise control has the gas and brake
+  int? shownAccelPersonality([double? now]) {
+    final actual = accelPersonality;
+    return longControl && actual != null ? tappedAccel.show(actual, now) : null;
+  }
 
   /// on a route: a valid navInstruction, still coming (it stops with navigation turned off)
   bool navRouting([double? now]) => navValid && (now ?? topNow()) - navReceivedAt < _navStaleSeconds;

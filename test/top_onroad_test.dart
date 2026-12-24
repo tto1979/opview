@@ -131,6 +131,22 @@ void main() {
       expect(s.alkaActive, isTrue);
     });
 
+    test('acceleration personality: the plan\'s, none without it or without openpilot\'s gas and brake', () {
+      final s = TopState();
+      expect(s.shownAccelPersonality(), isNull);
+      for (final (i, name) in accelPersonalities.indexed) {
+        s.applyLongitudinalPlanTOP({..._plan(), 'accelPersonality': name});
+        expect(s.shownAccelPersonality(), i, reason: name);
+      }
+      s.longControl = false;
+      expect(s.shownAccelPersonality(), isNull);
+      s.longControl = true;
+      for (final unknown in [null, 'turbo', 9]) {
+        s.applyLongitudinalPlanTOP({..._plan(), 'accelPersonality': unknown});
+        expect(s.shownAccelPersonality(), isNull, reason: '$unknown');
+      }
+    });
+
     test('pulse timing starts with the state', () {
       final s = TopState();
       s.applyLongitudinalPlanTOP(_plan(vision: true, visionActive: true, assist: 'preActive'));
@@ -177,6 +193,9 @@ void main() {
       expect(s.top.speedLimitMode, 2);
       expect(s.top.timSignals, isFalse);
       expect(s.top.personalityWheel, isFalse);
+      expect(s.top.longControl, isTrue); // not said
+      applyTopHud(s, {'long_control': false});
+      expect(s.top.longControl, isFalse);
       applyTopHud(s, {}); // TOP before the hud settings: keeps what it had
       expect(s.top.isTop, isTrue);
       expect(s.top.speedLimitMode, 2);
@@ -279,6 +298,26 @@ void main() {
       expect(find.text('V-TSC'), findsNothing);
       expect(tester.getCenter(find.text('M-TSC')).dy, closeTo(quarter - 150, 1));
       expect(tester.getCenter(find.text('N-TSC')).dy, closeTo(quarter - 70, 1));
+      s.dispose();
+    });
+
+    // the device's top_hud.py: 48 left of the driving personality's icon, on the same bottom line, the picture's own size
+    testWidgets('the acceleration personality\'s gauge, with the driving personality\'s icon', (tester) async {
+      final s = driving(metric: true);
+      s.top.applyLongitudinalPlanTOP({..._plan(), 'accelPersonality': 'eco'});
+      await pump(tester, s);
+      expect(tester.getRect(_asset('accel_eco.png')), const Rect.fromLTRB(30 + 1869 - 48 - 194, 30 + 971 - 128, 30 + 1869 - 48, 30 + 971));
+      for (final hide in <void Function()>[() => s.alertSize = 1, () => s.top.personalityWheel = false, () => s.top.longControl = false]) {
+        s.alertSize = 0;
+        s.top
+          ..personalityWheel = true
+          ..longControl = true;
+        await pump(tester, s);
+        expect(_asset('accel_eco.png'), findsOneWidget);
+        hide();
+        await pump(tester, s);
+        expect(_asset('accel_eco.png'), findsNothing);
+      }
       s.dispose();
     });
 

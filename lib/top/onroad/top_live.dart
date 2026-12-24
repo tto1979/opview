@@ -27,6 +27,7 @@ void applyTopHud(UIState state, Map<String, dynamic>? hud) {
   top.speedLimitMode = (hud['speed_limit_mode'] as num?)?.toInt() ?? top.speedLimitMode;
   top.timSignals = hud['tim_signals'] as bool? ?? top.timSignals;
   top.personalityWheel = hud['personality_wheel'] as bool? ?? top.personalityWheel;
+  top.longControl = hud['long_control'] as bool? ?? true;
 }
 
 class TopLive {

@@ -86,6 +86,7 @@ class T {
   static String get roadElevated => _t('高架', 'Elevated');
   static String get roadSurface => _t('平面', 'Surface');
   static String get experimentalMode => _t('實驗模式', 'Experimental mode');
+  static String get accelPersonality => _t('個性化加速模式', 'Acceleration personality');
   static String get drivingPersonality => _t('駕駛風格（跟車距離）', 'Driving personality (following distance)');
 
   static String get downloadRlog => _t('下載 rlog', 'Download rlog');

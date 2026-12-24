@@ -6,7 +6,7 @@
 // - speed limit sign (round in metric, US style in imperial) with offset bubble, the upcoming limit
 //   and the speed limit assist +/- arrows; set speed colors for speed limit assist
 // - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
-// - driving personality icon, turn signal / blind spot animation
+// - driving personality icon, the acceleration personality's gauge left of it, turn signal / blind spot animation
 // - the TOP logo in the experimental mode button's place (the experimental icon in experimental mode)
 // - ALKA border color, blinker / blind spot on the sides of the border
 
@@ -128,6 +128,12 @@ Rect topExpButtonRect(Size hud) => Rect.fromLTWH(hud.width - 30 - _expButtonSize
 /// the personality icon: same spot as on the device, bottom right
 Rect topPersonalityRect(Size hud) => Rect.fromCenter(center: Offset(hud.width - 77 - 60, hud.height - 30 - 80), width: 188, height: 122);
 
+/// the acceleration personality's gauge: left of the personality icon and on the same bottom line, as on the device
+Rect topAccelRect(Size hud) {
+  final icon = topPersonalityRect(hud);
+  return Rect.fromLTWH(icon.left - 48 - 194, icon.bottom - 128, 194, 128);
+}
+
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
 class TopHudLayer extends StatelessWidget {
@@ -151,7 +157,14 @@ class TopHudLayer extends StatelessWidget {
         _speedLimit(out);
       }
       _expButton(out, w);
-      if (top.personalityWheel && uiState.alertSize == 0) _personality(out, w, h);
+      if (top.personalityWheel && uiState.alertSize == 0) {
+        _personality(out, w, h);
+        final accel = top.shownAccelPersonality();
+        final gauge = topAccelRect(Size(w, h));
+        if (accel != null) {
+          out.add(_image(_r(gauge.left, gauge.top, gauge.width, gauge.height), 'accel_${accelPersonalities[accel]}.png'));
+        }
+      }
       if (top.timSignals && (top.leftBlinker || top.rightBlinker)) _turnSignals(out, w, h);
       if (top.navRouting()) _navCard(out, topNavCardRect(Size(w, h), speedWidth));
       return Stack(children: out);

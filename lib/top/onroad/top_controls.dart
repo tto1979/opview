@@ -3,6 +3,7 @@
 //
 // - the experimental mode button (top right): experimental mode on / off
 // - the driving personality icon (bottom right): the next one, the distance kept to the car ahead
+// - the acceleration personality's gauge (left of it): the next one. Not to be tapped on the device, only in its settings
 // - 高架 / 平面 (over the personality icon), where a viaduct is over the road or an expressway beside its side road
 //   (liveMapDataTOP.roadLevel): the GPS can't tell which one the car is on, a tap can. As on the device's map
 //
@@ -71,13 +72,14 @@ class _TopControlsState extends State<TopControls> {
   /// [tapped] shows [value] at once, until the device says so too
   void _send<V>(Tapped<V> tapped, V value, Future<void> Function(DeviceApi api) send) {
     HapticFeedback.selectionClick();
-    _show(tapped, value);
-    _last = _last.then((_) => _deliver(tapped, value, send));
+    final which = _show(tapped, value);
+    _last = _last.then((_) => _deliver(tapped, which, value, send));
   }
 
-  void _show<V>(Tapped<V> tapped, V value) {
-    tapped.set(value);
+  int _show<V>(Tapped<V> tapped, V value) {
+    final which = tapped.set(value);
     if (mounted) widget.uiState.notifyNow();
+    return which;
   }
 
   /// the device's own again, and why
@@ -91,7 +93,7 @@ class _TopControlsState extends State<TopControls> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _deliver<V>(Tapped<V> tapped, V value, Future<void> Function(DeviceApi api) send) async {
+  Future<void> _deliver<V>(Tapped<V> tapped, int which, V value, Future<void> Function(DeviceApi api) send) async {
     final host = mounted ? widget.host() : null;
     if (host == null) {
       _undo(tapped);
@@ -102,7 +104,7 @@ class _TopControlsState extends State<TopControls> {
         _undo(tapped);
         return;
       }
-      _show(tapped, value); // the code may have taken a while
+      if (tapped.isLast(which)) _show(tapped, value); // the code may have taken a while; not over a newer one
     } on ApiException catch (e) {
       if (e.status == 0) _forget(); // looked for again at the next tap
       _undo(tapped, e.status == 0 ? T.networkError : e.message);
@@ -145,6 +147,13 @@ class _TopControlsState extends State<TopControls> {
     _send(_top.tappedPersonality, next, (api) => api.setParam('LongitudinalPersonality', next));
   }
 
+  void _tapAccel() {
+    final shown = _top.shownAccelPersonality();
+    if (shown == null) return;
+    final next = (shown + 1) % accelPersonalities.length; // the settings' order: sport, normal, eco, stock
+    _send(_top.tappedAccel, next, (api) => api.setParam('AccelPersonality', next));
+  }
+
   void _tapLevel(String level) => _send(_top.tappedLevel, level, (api) => api.setRoadLevel(level));
 
   @override
@@ -168,6 +177,8 @@ class _TopControlsState extends State<TopControls> {
       return Stack(children: [
         at(topExpButtonRect(hud), button(T.experimentalMode, _tapExperimental)),
         if (_top.personalityWheel && state.alertSize == 0) at(topPersonalityRect(hud), button(T.drivingPersonality, _tapPersonality)),
+        if (_top.personalityWheel && state.alertSize == 0 && _top.shownAccelPersonality() != null)
+          at(topAccelRect(hud), button(T.accelPersonality, _tapAccel)),
         // a mid alert reaches up to the navigation card: it isn't covered
         if (level != roadLevelNone && state.alertSize < 2)
           at(

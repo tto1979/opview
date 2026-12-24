@@ -71,6 +71,7 @@ class MockDevice {
     });
     _send('longitudinalPlan', {'allowThrottle': true});
     _send('longitudinalPlanTOP', {
+      'accelPersonality': 'normal',
       'speedLimit': {
         'resolver': {
           'speedLimit': 100 / 3.6,

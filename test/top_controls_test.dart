@@ -98,6 +98,7 @@ void main() {
   const hud = Rect.fromLTWH(30, 30, 2100, 1020);
   final experimental = topExpButtonRect(hud.size).center + hud.topLeft;
   final personality = topPersonalityRect(hud.size).center + hud.topLeft;
+  final accel = topAccelRect(hud.size).center + hud.topLeft;
 
   Finder asset(String name) =>
       find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == 'assets/top/$name');
@@ -126,6 +127,9 @@ void main() {
     t.set(2, 30);
     t.clear();
     expect(t.show(1, 30), 1);
+    final first = t.set(2, 40);
+    final second = t.set(0, 40.1); // before the device took the first
+    expect([t.isLast(first), t.isLast(second)], [false, true]);
   });
 
   test('the road level from the device, none from one without it or once it stops', () {
@@ -184,6 +188,41 @@ void main() {
     await over(tester, s);
   });
 
+  testWidgets('acceleration personality: the next one each time, in the settings\' order', (tester) async {
+    final s = _driving();
+    void plan(String name) {
+      s.top.applyLongitudinalPlanTOP({'accelPersonality': name});
+      s.notifyNow();
+    }
+
+    await pump(tester, s);
+    await tester.tapAt(accel); // no plan yet: no gauge, nothing to tap
+    await tester.pumpAndSettle();
+    expect(device.told, isEmpty);
+    plan('normal');
+    await tester.pump();
+    expect(asset('accel_normal.png'), findsOneWidget);
+    await tester.tapAt(accel);
+    await tester.pump();
+    expect(asset('accel_eco.png'), findsOneWidget); // at once
+    await tester.tapAt(accel); // before the device answered
+    await tester.pump();
+    expect(asset('accel_stock.png'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(device.told, [('/api/settings/params/AccelPersonality', 2), ('/api/settings/params/AccelPersonality', 3)]);
+    plan('stock');
+    await tester.pump();
+    await tester.tapAt(accel);
+    await tester.pumpAndSettle();
+    expect(device.told.last, ('/api/settings/params/AccelPersonality', 0)); // and around
+    plan('sport');
+    await tester.pump();
+    plan('eco'); // changed on the device, in the settings or with the car's drive mode button
+    await tester.pump();
+    expect(asset('accel_eco.png'), findsOneWidget);
+    await over(tester, s);
+  });
+
   testWidgets('elevated and surface, where there are two', (tester) async {
     final s = _driving();
     await pump(tester, s);
@@ -228,6 +267,8 @@ void main() {
       final size = Size(width * 1080 / height - 60, 1020);
       final card = topNavCardRect(size, 330); // three digits of OpFont's
       expect(topRoadLevelRect(size).overlaps(topPersonalityRect(size)), isFalse);
+      expect(topRoadLevelRect(size).overlaps(topAccelRect(size)), isFalse);
+      expect(topAccelRect(size).left, greaterThan(size.width / 2));
       for (final alertSize in [0, 1]) {
         final box = topRoadLevelRect(size, alertSize: alertSize);
         expect(box.overlaps(card), isFalse, reason: '$width x $height, alert $alertSize');
