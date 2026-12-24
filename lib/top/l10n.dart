@@ -73,6 +73,34 @@ class T {
   static String get carOff => _t('車輛已熄火', 'The car is off');
   static String get noDrivingData => _t('沒有收到行車資料', 'No driving data from the device');
 
+  // stop-and-go reminders (stop_go_view.dart; the settings' section for them)
+  static String get standing => _t('停等', 'Stopped');
+  static String get leadMoved => _t('前車已起步', 'Car ahead moved');
+  static String get greenLight => _t('可能綠燈了', 'Green light?');
+  static String get reminders => _t('起步提醒（只存在這支手機）', 'Stop-and-go reminders (kept on this phone)');
+  static String get remindersShown => _t('起步提醒', 'Reminders');
+  static String get remindersShownHint => _t(
+      '停等時前車開走，或前方淨空（多半是轉綠燈）時，在即時畫面上提醒。openpilot 控制中不提醒。只是輔助，起步前請自己確認號誌和路況。',
+      'On the live view while you wait: when the car ahead moves off, or the way ahead opens up (a green light, most '
+          'likely). Not while openpilot drives. Only an aid: check the light and the traffic yourself before you go.');
+  static String get reminderTimer => _t('停等計時', 'Time stopped');
+  static String get reminderTimerHint =>
+      _t('停下 3 秒後，在車速下面顯示停了多久。', 'How long the car has been standing, under its speed, after 3 seconds.');
+  static String get reminderSound => _t('提醒音', 'Sound');
+  static String get reminderSoundHint => _t(
+      '固定從手機喇叭播放，不走車用藍牙（藍牙剛醒來時會吃掉開頭）。用的是手機喇叭的媒體音量，請先試聽。',
+      'From the phone\'s own speaker, not the car\'s Bluetooth (it swallows the start while it wakes up), at the '
+          'speaker\'s media volume: try it first.');
+  static String get reminderBackground => _t('背景執行', 'Behind other apps');
+  static String get reminderBackgroundHint => _t(
+      '切到其他 App（例如 Google 地圖）或關螢幕時不中斷連線，提醒音照常響。比較耗電。熄火或收不到資料 3 分鐘後自動停止，也可以在通知列按「停止」。',
+      'Stays connected with another app in front (Google Maps) or the screen off, and the sound goes on. Uses more '
+          'battery. Stops by itself 3 minutes after the car is off or its data stops, or with the notification\'s "Stop".');
+  static String get backgroundChannel => _t('背景執行', 'Behind other apps');
+  static String get backgroundTitle => _t('topview 背景執行中', 'topview is running');
+  static String get backgroundText => _t('起步提醒音會照常響', 'The stop-and-go reminders still sound');
+  static String get backgroundStop => _t('停止', 'Stop');
+
   // onroad HUD (same words as the device's TOP HUD)
   static String get near => _t('接近', 'Near');
   static String get km => _t('公里', 'km');

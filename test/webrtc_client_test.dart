@@ -44,6 +44,15 @@ class _Channel extends RTCDataChannel {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Video extends Fake implements MediaStream {}
+
+class _VideoTrack extends Fake implements MediaStreamTrack {
+  @override
+  String get kind => 'video';
+}
+
+RTCTrackEvent _track(MediaStream video) => RTCTrackEvent(track: _VideoTrack(), streams: [video]);
+
 class _Transceiver extends Fake implements RTCRtpTransceiver {}
 
 class _Peer extends RTCPeerConnection {
@@ -140,6 +149,37 @@ void main() {
       expect(states.length, 1);
       expect(messages.length, 1);
       await client.dispose();
+    });
+
+    test('the picture off, and on again: the connection\'s, or a newer one\'s that came meanwhile', () async {
+      Future<_Peer> connect(MediaStream video) async {
+        final connecting = client.connect('host');
+        await pumpEventQueue();
+        final peer = _Peer();
+        made.last.complete(peer);
+        await connecting;
+        peer.onTrack!(_track(video));
+        return peer;
+      }
+
+      final first = _Video(), second = _Video(), third = _Video();
+      await connect(first);
+      expect(renderer.srcObject, first);
+      client.showVideo(false);
+      expect(renderer.srcObject, isNull);
+      client.showVideo(true);
+      expect(renderer.srcObject, first);
+      client.showVideo(false);
+      await connect(second);
+      expect(renderer.srcObject, isNull);
+      client.showVideo(true);
+      expect(renderer.srcObject, second);
+      client.showVideo(false);
+      await client.close();
+      client.showVideo(true); // it's gone
+      expect(renderer.srcObject, isNull);
+      await connect(third);
+      expect(renderer.srcObject, third);
     });
 
     test('to the device: on the open data channel only', () async {

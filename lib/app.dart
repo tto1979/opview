@@ -11,6 +11,7 @@ import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_controls.dart';
+import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
@@ -40,6 +41,11 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   late final ShareReceiver _shareReceiver;
   bool _sharing = false;
   Future<void>? _pairing; // the live view's pairing dialog, while it's open
+  bool _left = false; // for another app, or with the screen off
+  // TOP: staying connected behind another app, for the stop-and-go reminders' sound (Android's ReminderService)
+  bool _inBackground = false;
+  bool _backgroundRefused = false; // by Android, or stopped in its notification: until the app is opened again
+  bool _toldToStay = false;
 
   @override
   void initState() {
@@ -47,6 +53,20 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _uiState = UIState();
     _connectionManager = (widget.connection?.call(_uiState) ?? ConnectionManager(_uiState))..onPairingNeeded = _onPairingNeeded;
+    _connectionManager.onBackgroundIdle = _endBackground;
+    _uiState.onReminder = (reminder) {
+      if (Reminders.instance.sounds) Reminders.instance.play(reminder);
+    };
+    _uiState.addListener(_tellToStay);
+    Reminders.instance
+      ..addListener(_tellToStay)
+      ..load();
+    reminderChannel.setMethodCallHandler((call) async {
+      if (call.method != 'stopped') return;
+      _backgroundRefused = true;
+      _endBackground();
+      _tellToStay();
+    });
     _connectionManager.start();
     _shareReceiver = ShareReceiver(_onShare)..start();
   }
@@ -106,20 +126,63 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _menuTimer?.cancel();
     _shareReceiver.stop();
+    reminderChannel.setMethodCallHandler(null);
+    Reminders.instance.removeListener(_tellToStay);
+    _uiState.removeListener(_tellToStay);
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();
     _uiState.dispose();
     super.dispose();
   }
 
+  /// connected to a car that's on: with nothing connected it isn't looked for behind another app. Once there it stays until
+  /// that ends, also while the connection comes back
+  bool get _staysConnected =>
+      !_backgroundRefused &&
+      (_inBackground || (Reminders.instance.inBackground && _uiState.isConnected && _uiState.feed != Feed.parked));
+
+  /// with each of the view's updates: Android has to know before the app is left
+  void _tellToStay() {
+    final stay = _staysConnected;
+    if (stay == _toldToStay) return;
+    _toldToStay = stay;
+    Reminders.instance.stayInBackground(stay);
+  }
+
+  void _endBackground() {
+    if (!_inBackground) return;
+    debugPrint('[opview] background over, stopping');
+    _inBackground = false;
+    _connectionManager.pause();
+    _tellToStay();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // it wasn't left: the notifications were pulled down over it, or a dialog of Android's (inactive in between)
+      if (!_left) return;
+      _left = false;
+      _backgroundRefused = false;
+      final stayed = _inBackground;
+      _inBackground = false;
       // the live view stays off while drives & settings are open
       if (_inDevicePage) return;
+      if (stayed && _uiState.isConnected) {
+        debugPrint('[opview] app resumed, still connected');
+        _connectionManager.setBackground(false);
+        return;
+      }
       debugPrint('[opview] app resumed, reconnecting');
       _connectionManager.reconnect();
     } else if (state == AppLifecycleState.paused) {
+      _left = true;
+      if (_staysConnected) {
+        debugPrint('[opview] app paused, connected for the reminders');
+        _inBackground = true;
+        _connectionManager.setBackground(true);
+        return;
+      }
       debugPrint('[opview] app paused, stopping');
       _connectionManager.pause();
     }

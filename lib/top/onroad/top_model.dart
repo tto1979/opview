@@ -24,9 +24,6 @@ const _glowColor = Color.fromARGB(210, 218, 202, 37);
 const _chevronRgb = (201, 34, 49);
 const _homebaseH = 12.0;
 
-/// a radarState lead is there: 'present' since 0.11.2, 'status' before
-bool leadPresent(Map<String, dynamic>? lead) => lead != null && (lead['present'] == true || lead['status'] == true);
-
 /// screen point of a radar lead at [dRel] m ahead, [yRel] m to the left, null when off screen
 typedef LeadProjector = Offset? Function(double dRel, double yRel);
 

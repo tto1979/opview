@@ -41,6 +41,9 @@ int roundHalfEven(double v) {
   return fi.isEven ? fi : fi + 1;
 }
 
+/// a radarState lead is there: 'present' since 0.11.2, 'status' before
+bool leadPresent(Map<String, dynamic>? lead) => lead != null && (lead['present'] == true || lead['status'] == true);
+
 /// blink at 1 Hz, on 60% of the time (top_state.py _pulse)
 bool topPulse(double? since) => since != null && (topNow() - since) % 1.0 >= 0.4;
 

@@ -23,6 +23,9 @@ abstract class Transport {
   /// Returns null if transport doesn't support video
   dynamic get videoRenderer;
 
+  /// Whether the video is drawn: off, the connection and its data go on without
+  void showVideo(bool show);
+
   /// Connect to a host. [token]: the device's pairing code, when its live view needs it
   Future<void> connect(String host, {String camera = 'road', String? token});
 

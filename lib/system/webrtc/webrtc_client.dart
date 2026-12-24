@@ -18,6 +18,8 @@ class WebRTCClient {
   RTCDataChannel? _dataChannel;
   final RTCVideoRenderer videoRenderer;
   int _connectGen = 0; // generation counter — stale connects bail out
+  MediaStream? _video; // this connection's
+  bool _showVideo = true;
 
   final MakePeerConnection _makePeerConnection;
   final ExchangeSdp _exchange;
@@ -83,7 +85,8 @@ class WebRTCClient {
       pc.onTrack = (event) {
         if (superseded()) return;
         if (event.track.kind == 'video' && event.streams.isNotEmpty) {
-          videoRenderer.srcObject = event.streams[0];
+          _video = event.streams[0];
+          if (_showVideo) videoRenderer.srcObject = _video;
         }
       };
 
@@ -131,6 +134,16 @@ class WebRTCClient {
     return true;
   }
 
+  /// the picture off and on again, the connection stays. Behind another app the renderer's surface is taken away, and
+  /// flutter_webrtc 1.3.0 got a new one for the next picture while the old one was still being given back: with none
+  /// coming it isn't in use then, and it starts anew when it's on again
+  void showVideo(bool show) {
+    if (show == _showVideo) return;
+    _showVideo = show;
+    final video = _video;
+    if (_initialized && video != null) videoRenderer.srcObject = show ? video : null;
+  }
+
   /// close current connection without disposing renderer
   Future<void> close() {
     _connectGen++; // invalidate any in-flight connect
@@ -156,6 +169,7 @@ class WebRTCClient {
     final dc = _dataChannel;
     _pc = null;
     _dataChannel = null;
+    _video = null;
     if (_initialized) videoRenderer.srcObject = null;
     dc?.close();
     await pc?.close();

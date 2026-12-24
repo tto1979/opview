@@ -1,9 +1,11 @@
 package com.ct921.topview
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -21,12 +23,18 @@ class MainActivity: FlutterActivity() {
     private val DOWNLOAD_FOLDER = "topview"
     private val SHARE_CHANNEL = "com.ct921.topview/share"
     private val ORIENTATION_CHANNEL = "com.ct921.topview/orientation"
+    private val REMINDER_CHANNEL = "com.ct921.topview/reminders"
 
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
         const val ACTION_SHARED_TEXT = "com.ct921.topview.SHARED_TEXT"
         const val EXTRA_SHARED_TEXT = "text"
     }
+
+    // TOP: the stop-and-go reminders. backgroundTexts: the app stays connected when it's left (its notification's texts)
+    private var reminderChannel: MethodChannel? = null
+    private val reminderSound by lazy { ReminderSound(this) }
+    private var backgroundTexts: Map<String, String>? = null
 
     private var shareChannel: MethodChannel? = null
     private var pendingShare: String? = null  // the share topview was opened with, until the app asks for it
@@ -92,6 +100,29 @@ class MainActivity: FlutterActivity() {
         if (channel != null) channel.invokeMethod("shared", text) else pendingShare = text
     }
 
+    /** still on the screen here: from Android 12 on a service in the foreground can't be started any later */
+    override fun onPause() {
+        super.onPause()
+        val texts = backgroundTexts
+        if (texts != null && !isFinishing && !ReminderService.start(this, texts)) backgroundEnded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ReminderService.stop()
+    }
+
+    override fun onDestroy() {
+        ReminderService.onEnded = null
+        ReminderService.stop()
+        reminderSound.stop()
+        super.onDestroy()
+    }
+
+    private fun backgroundEnded() {
+        reminderChannel?.invokeMethod("stopped", null)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // TOP: live view on the phone sharing its hotspot with the device (HotspotNetwork.kt)
@@ -104,6 +135,35 @@ class MainActivity: FlutterActivity() {
                     pendingShare = null
                 } else {
                     result.notImplemented()
+                }
+            }
+        }
+        // TOP: the stop-and-go reminders' sound, and behind another app (lib/top/services/reminders.dart)
+        ReminderService.onEnded = ::backgroundEnded
+        reminderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REMINDER_CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "play" -> {
+                        reminderSound.play(call.arguments as? String ?: "")
+                        result.success(null)
+                    }
+                    "background" -> {
+                        if (call.argument<Boolean>("on") == true) {
+                            backgroundTexts = listOf("channel", "title", "text", "stop").associateWith { call.argument<String>(it) ?: "" }
+                        } else {
+                            backgroundTexts = null
+                            ReminderService.stop()
+                        }
+                        result.success(null)
+                    }
+                    "askNotification" -> {
+                        val permission = Manifest.permission.POST_NOTIFICATIONS
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(permission), 1)
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
                 }
             }
         }
