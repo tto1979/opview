@@ -2,20 +2,23 @@
 // discover → connect → parse → apply to UIState
 //
 // one class ties it all together:
-//   1. discover comma device via mDNS
+//   1. discover comma device via mDNS, and by its address on the phone's networks
 //   2. connect WebRTC (video + data channel)
 //   3. parse incoming telemetry via adapter
 //   4. dispatch to UIState
 //   5. reconnect on failure
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/discovery.dart';
 import 'package:opview/services/transport.dart';
 import 'package:opview/services/adapter.dart';
+import 'package:opview/services/impl/combined_discovery.dart';
 import 'package:opview/services/impl/mdns_discovery.dart';
+import 'package:opview/services/impl/subnet_scan_discovery.dart';
 import 'package:opview/services/impl/webrtc_transport.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/services/wake_lock_service.dart' as wake_lock;
@@ -38,6 +41,18 @@ const _screenOnSearching = 180; // s
 
 // TOP's last message to a live view it ends for the pairing code (webrtcd.py's drop_unpaired)
 const _pairingEnd = '{"type": "disconnect", "data": "pairing code required"';
+
+// webrtcd's last message to a live view that another one takes the place of (handle_get_stream)
+const _replacedEnd = '{"type": "disconnect", "data": "Another device has connected';
+
+// TOP's answer to a camera switch, with the other camera's first picture (opview_api/stream.py's CAMERA_SWITCHED)
+const _cameraSwitched = '{"type": "livestreamCamera"';
+
+// for that answer: without it, a new connection with that camera
+const _switchTime = Duration(seconds: 3);
+
+// for an interrupted connection to come back by itself (the phone's WiFi gone for a moment): a new one takes as long
+const _graceTime = Duration(seconds: 5);
 
 // SharedPreferences key for cached host
 const _cachedHostKey = 'last_known_host';
@@ -75,7 +90,7 @@ class ConnectionManager {
     TelemetryAdapter? adapter,
     TopLive? topLive,
     Stream<List<ConnectivityResult>>? connectivity,
-  })  : _discovery = discovery ?? MdnsDiscovery(),
+  })  : _discovery = discovery ?? CombinedDiscovery([MdnsDiscovery(), SubnetScanDiscovery()]),
         _transport = transport ?? WebRTCTransport(),
         _adapter = adapter ?? CerealAdapter(),
         _topLive = topLive ?? TopLive(_uiState),
@@ -102,6 +117,9 @@ class ConnectionManager {
   int _idle = 0; // s without anything to see
   bool _screenOn = true;
   String _streamType = 'road';
+  String? _switchingTo; // the camera asked for on this connection
+  Timer? _switchTimer;
+  Timer? _graceTimer;
 
   /// update status line shown on the connecting overlay
   void _setStatus(String msg) {
@@ -183,7 +201,7 @@ class ConnectionManager {
 
   Future<void> _connect() async {
     final host = _host; // mDNS may find another one meanwhile
-    if (_connecting || host == null || _paused) return;
+    if (_connecting || host == null || _paused || _uiState.watchedElsewhere) return;
     _connecting = true;
     _reconnecting = false;
     _retryTimer?.cancel();
@@ -266,6 +284,7 @@ class ConnectionManager {
   /// not a failure of the connection: the same device again later
   void _connectAfter(Duration delay) {
     _retryTimer?.cancel();
+    _cancelWaits();
     _transport.close();
     _setConnected(false);
     _retryCount = 0;
@@ -282,14 +301,32 @@ class ConnectionManager {
         _connectAfter(const Duration(seconds: 1));
         return;
       }
+      if (chunk.startsWith(_replacedEnd)) {
+        _standDown();
+        return;
+      }
+      if (chunk.startsWith(_cameraSwitched)) {
+        _onCameraSwitched(chunk);
+        return;
+      }
       _adapter.apply(_uiState, chunk);
       _switchStreamIfNeeded();
     });
   }
 
+  /// another phone's live view took this one's place. Not taken back: both phones did, from each other, every few seconds.
+  /// With reconnect() only (the button for it, or the app opened again)
+  void _standDown() {
+    _teardown();
+    _uiState.watchedElsewhere = true;
+    _setConnected(false);
+    _setStatus(T.watchedElsewhere);
+  }
+
   /// switch camera based on experimental mode + speed hysteresis
   /// (augmented_road_view.py:122-136)
   void _switchStreamIfNeeded() {
+    if (!_uiState.stateReceived) return;
     String target;
     if (_uiState.experimentalMode) {
       final vEgo = _uiState.vEgo;
@@ -304,10 +341,51 @@ class ConnectionManager {
     } else {
       target = 'road';
     }
-    if (target == _streamType) return;
+    if (target == _streamType || _switchingTo != null) return;
+    final request = {'type': 'livestreamCameraSwitch', 'data': {'camera': target}};
+    if (_topLive.cameraSwitch && _transport.send(jsonEncode(request))) {
+      // on this connection: the picture stays, until the other camera's comes with the answer (_onCameraSwitched)
+      _switchingTo = target;
+      _switchTimer = Timer(_switchTime, () => _reconnectFor(target));
+      return;
+    }
+    _reconnectFor(target);
+  }
+
+  /// the pictures are the other camera's from now on, and the lanes are drawn for it
+  void _onCameraSwitched(String chunk) {
+    Object? camera;
+    try {
+      final data = (jsonDecode(chunk) as Map<String, dynamic>)['data'];
+      camera = data is Map ? data['camera'] : null;
+    } on FormatException {
+      return;
+    }
+    if (camera is! String || camera != _switchingTo) return;
+    _cancelSwitch();
+    _streamType = camera;
+    _uiState.streamType = camera;
+    _setStatus('camera switch → $camera');
+  }
+
+  void _cancelSwitch() {
+    _switchTimer?.cancel();
+    _switchTimer = null;
+    _switchingTo = null;
+  }
+
+  /// what's waited for on a connection that ends
+  void _cancelWaits() {
+    _cancelSwitch();
+    _graceTimer?.cancel();
+    _graceTimer = null;
+  }
+
+  /// the other camera by a new connection: devices that don't change it on this one
+  void _reconnectFor(String target) {
     _streamType = target;
     _uiState.streamType = target;
-    _setStatus('camera switch → $_streamType');
+    _setStatus('camera switch → $_streamType, reconnecting');
     // immediate reconnect — no retry counting
     _teardown();
     _retryCount = 0;
@@ -318,11 +396,23 @@ class ConnectionManager {
   void _listenState() {
     _stateSub?.cancel();
     _stateSub = _transport.stateStream.listen((state) {
-      if (state == TransportState.failed) {
-        _setStatus('connection lost');
-        _scheduleReconnect();
+      switch (state) {
+        case TransportState.connected:
+          _graceTimer?.cancel();
+          _graceTimer = null;
+        case TransportState.disconnected:
+          _graceTimer ??= Timer(_graceTime, _connectionLost);
+        case TransportState.failed:
+          _connectionLost();
+        case TransportState.connecting:
+          break;
       }
     });
+  }
+
+  void _connectionLost() {
+    _setStatus('connection lost');
+    _scheduleReconnect();
   }
 
   /// update connection state
@@ -365,6 +455,7 @@ class ConnectionManager {
   void _teardown() {
     _connectEpoch++;  // invalidate any in-flight _transport.connect()
     _retryTimer?.cancel();
+    _cancelWaits();
     _topLive.stop();
     _dataSub?.cancel();
     _stateSub?.cancel();
@@ -382,6 +473,7 @@ class ConnectionManager {
     _reconnecting = true;
 
     _retryTimer?.cancel();
+    _cancelWaits();
     _topLive.stop();
     _dataSub?.cancel();
     _stateSub?.cancel();
@@ -408,8 +500,8 @@ class ConnectionManager {
     });
   }
 
-  /// no device to connect to: look for it again in a while, by mDNS and at the last address. That's all there is where
-  /// mDNS doesn't work (a phone's hotspot): a device that took longer to start than the retries was never found
+  /// no device to connect to: look for it again in a while, and at the last address: a device that took longer to start than
+  /// the retries was never found where mDNS doesn't work (a phone's hotspot)
   void _lookAgain() {
     _retryTimer?.cancel();
     _retryTimer = Timer(_rediscoverDelay, () async {
@@ -435,6 +527,7 @@ class ConnectionManager {
     _paused = true;
     _setStatus('paused');
     _teardown();
+    _stopDiscovery(); // nothing's looked for with nobody there
     _setConnected(false); // what's on the screen is old when it's back
     _stopWatch();
   }
@@ -443,6 +536,7 @@ class ConnectionManager {
   /// tries cached host first, mDNS in parallel (handles IP changes)
   void reconnect() {
     _paused = false;
+    _uiState.watchedElsewhere = false;
     _setStatus('reconnecting…');
     _teardown();
     _setConnected(false);

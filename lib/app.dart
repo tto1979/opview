@@ -214,6 +214,12 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
                                   icon: const Icon(Icons.key),
                                   label: Text(T.pairingTitle),
                                 ),
+                              if (_uiState.watchedElsewhere)
+                                FilledButton.icon(
+                                  onPressed: _connectionManager.reconnect,
+                                  icon: const Icon(Icons.play_arrow),
+                                  label: Text(T.watchHere),
+                                ),
                               FilledButton.tonalIcon(
                                 onPressed: () => _openDevicePage(context),
                                 icon: const Icon(Icons.video_library_outlined),

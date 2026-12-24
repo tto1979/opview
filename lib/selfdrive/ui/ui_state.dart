@@ -142,6 +142,12 @@ class UIState extends ChangeNotifier {
   final List<String> connectionLog = [];
   static const _maxLogLines = 8;
 
+  /// the car's speed and openpilot's state came since it connected: until then they are the last connection's, or 0
+  bool get stateReceived => _carAt != null && _selfdriveAt != null;
+
+  /// another phone has the live view now: not connecting, until it's asked for here
+  bool watchedElsewhere = false;
+
   void addConnectionStatus(String msg) {
     connectionLog.add(msg);
     if (connectionLog.length > _maxLogLines) connectionLog.removeAt(0);

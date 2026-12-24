@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:opview/services/impl/webrtc_transport.dart';
+import 'package:opview/services/transport.dart';
 import 'package:opview/system/webrtc/webrtc_client.dart';
 import 'package:opview/system/webrtc/webrtcd_api.dart';
 import 'package:opview/top/api/device_api.dart';
@@ -28,6 +30,13 @@ class _Renderer extends Fake implements RTCVideoRenderer {
 }
 
 class _Channel extends RTCDataChannel {
+  @override
+  RTCDataChannelState? state;
+  final sent = <String>[];
+
+  @override
+  Future<void> send(RTCDataChannelMessage message) async => sent.add(message.text);
+
   @override
   Future<void> close() async {}
 
@@ -131,6 +140,56 @@ void main() {
       expect(states.length, 1);
       expect(messages.length, 1);
       await client.dispose();
+    });
+
+    test('to the device: on the open data channel only', () async {
+      expect(client.send('early'), isFalse); // not connected
+      final connect = client.connect('first');
+      await pumpEventQueue();
+      final peer = _Peer();
+      made[0].complete(peer);
+      await connect;
+      for (final state in [null, RTCDataChannelState.RTCDataChannelConnecting, RTCDataChannelState.RTCDataChannelClosed]) {
+        peer.channel.state = state;
+        expect(client.send('$state'), isFalse);
+      }
+      peer.channel.state = RTCDataChannelState.RTCDataChannelOpen;
+      expect(client.send('now'), isTrue);
+      expect(peer.channel.sent, ['now']);
+      await client.close();
+      expect(client.send('late'), isFalse);
+      await client.dispose();
+    });
+
+    test('an interrupted connection is not a lost one', () async {
+      final transport = WebRTCTransport(client: client);
+      final states = <TransportState>[];
+      transport.stateStream.listen(states.add);
+      final connect = transport.connect('first');
+      await pumpEventQueue();
+      final peer = _Peer();
+      made[0].complete(peer);
+      await connect;
+      for (final state in [
+        RTCPeerConnectionState.RTCPeerConnectionStateConnected,
+        RTCPeerConnectionState.RTCPeerConnectionStateDisconnected,
+        RTCPeerConnectionState.RTCPeerConnectionStateConnected,
+        RTCPeerConnectionState.RTCPeerConnectionStateFailed,
+        RTCPeerConnectionState.RTCPeerConnectionStateClosed,
+      ]) {
+        peer.onConnectionState!(state);
+      }
+      await pumpEventQueue();
+      expect(states, [
+        TransportState.connected,
+        TransportState.disconnected,
+        TransportState.connected,
+        TransportState.failed,
+        TransportState.failed,
+      ]);
+      peer.channel.state = RTCDataChannelState.RTCDataChannelOpen;
+      expect(transport.send('x'), isTrue);
+      await transport.dispose();
     });
 
     test('the renderer set up once for the connects waiting for it, again after it failed', () async {

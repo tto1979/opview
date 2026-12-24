@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/discovery.dart';
+import 'package:opview/services/transport.dart';
 import 'package:opview/system/webrtc/webrtcd_api.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/onroad/top_live.dart';
@@ -88,6 +89,22 @@ void main() {
     expect((await SharedPreferences.getInstance()).getString('last_known_host'), '10.0.0.7');
     await pass(tester, 40); // nothing looked for any more
     expect(transport.connects.length, 1);
+    await over(tester);
+  });
+
+  testWidgets('paused while it looks for a device: not looked for with nobody there', (tester) async {
+    start(tester, prefs: {});
+    await tester.pump();
+    await tester.pump();
+    expect(discovery.looking, isTrue);
+    manager.pause();
+    expect(discovery.looking, isFalse);
+    await pass(tester, 40);
+    expect(discovery.looking, isFalse);
+    manager.reconnect();
+    await tester.pump();
+    await tester.pump();
+    expect(discovery.looking, isTrue);
     await over(tester);
   });
 
@@ -206,6 +223,158 @@ void main() {
       expect(asked, isEmpty);
       expect(await PairingStore.load('abc123'), '123456');
       await over(tester);
+    });
+  });
+
+  testWidgets('another phone takes the live view: left to it, until it is asked for here', (tester) async {
+    start(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(state.isConnected, isTrue);
+    transport.data.add('{"type": "disconnect", "data": "Another device has connected, closing this session."}');
+    await tester.pump();
+    transport.states.add(TransportState.failed); // its connection is closed right after
+    await tester.pump();
+    expect(state.isConnected, isFalse);
+    expect(state.watchedElsewhere, isTrue);
+    discovery.found.add(DiscoveredDevice(host: '10.0.0.7', displayName: 'comma-x')); // found just before
+    await pass(tester, 60);
+    expect(transport.connects.length, 1);
+    manager.reconnect();
+    await tester.pump();
+    await tester.pump();
+    expect(transport.connects.length, 2);
+    expect(state.isConnected, isTrue);
+    expect(state.watchedElsewhere, isFalse);
+    // any other end is a lost connection, as before: tried again
+    transport.data.add('{"type": "disconnect", "data": "device streaming has been stopped."}');
+    transport.states.add(TransportState.failed);
+    await pass(tester, 3);
+    expect(state.watchedElsewhere, isFalse);
+    expect(transport.connects.length, 3);
+    await over(tester);
+  });
+
+  testWidgets('interrupted: it may come back by itself for 5 s, then a new one', (tester) async {
+    start(tester);
+    await tester.pump();
+    await tester.pump();
+    transport.states.add(TransportState.disconnected);
+    await pass(tester, 4);
+    transport.states.add(TransportState.connected);
+    await pass(tester, 30);
+    expect(transport.connects.length, 1);
+    expect(state.isConnected, isTrue);
+    transport.states.add(TransportState.disconnected);
+    await pass(tester, 3);
+    transport.states.add(TransportState.disconnected); // not 5 s again
+    await pass(tester, 1);
+    expect(state.isConnected, isTrue);
+    await pass(tester, 1);
+    expect(state.isConnected, isFalse);
+    await pass(tester, 2);
+    expect(transport.connects.length, 2);
+    expect(state.isConnected, isTrue);
+    // gone for good: at once
+    transport.states.add(TransportState.failed);
+    await tester.pump();
+    expect(state.isConnected, isFalse);
+    await pass(tester, 20);
+    expect(transport.connects.length, 3);
+    // the app left meanwhile: nothing more
+    transport.states.add(TransportState.disconnected);
+    await tester.pump();
+    manager.pause();
+    await pass(tester, 20);
+    expect(transport.connects.length, 3);
+    await over(tester);
+  });
+
+  group('camera', () {
+    Map<String, Object> top({bool camera = true}) =>
+        {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}, if (camera) 'camera_switch': true};
+
+    // experimental mode shows the wide camera below 10 m/s, the road one again above 15
+    Future<void> drive(WidgetTester tester, double speed) async {
+      transport.data.add(jsonEncode({'type': 'selfdriveState', 'data': {'experimentalMode': true}}));
+      transport.data.add(jsonEncode({'type': 'carState', 'data': {'vEgo': speed}}));
+      await tester.pump();
+    }
+
+    String ask(String camera) => jsonEncode({'type': 'livestreamCameraSwitch', 'data': {'camera': camera}});
+    // as the device sends it (opview_api/stream.py's CAMERA_SWITCHED)
+    void answer(String camera) => transport.data.add('{"type": "livestreamCamera", "data": {"camera": "$camera"}}');
+
+    testWidgets('changed on the same connection, drawn for it from its first picture on', (tester) async {
+      start(tester, top: top);
+      await tester.pump();
+      await tester.pump();
+      await drive(tester, 12); // between the two: as it is, also before the speed came with the first message
+      expect(transport.sent, isEmpty);
+      await drive(tester, 3);
+      await drive(tester, 3);
+      expect(transport.sent, [ask('wideRoad')]); // once
+      expect(state.streamType, 'road');
+      answer('road'); // not what's asked for
+      await tester.pump();
+      expect(state.streamType, 'road');
+      await drive(tester, 3);
+      expect(transport.sent.length, 1); // still waited for
+      answer('wideRoad');
+      await tester.pump();
+      expect(state.streamType, 'wideRoad');
+      await drive(tester, 12);
+      await drive(tester, 20);
+      expect(transport.sent, [ask('wideRoad'), ask('road')]);
+      answer('road');
+      await tester.pump();
+      expect(state.streamType, 'road');
+      await pass(tester, 10);
+      expect(transport.connects.length, 1);
+      expect(state.isConnected, isTrue);
+      await over(tester);
+    });
+
+    testWidgets('no answer: a new connection with that camera', (tester) async {
+      start(tester, top: top);
+      await tester.pump();
+      await tester.pump();
+      await drive(tester, 3);
+      await pass(tester, 2);
+      expect(transport.connects.length, 1);
+      await pass(tester, 2);
+      expect(transport.cameras, ['road', 'wideRoad']);
+      expect(state.streamType, 'wideRoad');
+      expect(state.isConnected, isTrue);
+      await over(tester);
+    });
+
+    testWidgets('the connection lost while waiting for it: one new connection, asked again there', (tester) async {
+      start(tester, top: top);
+      await tester.pump();
+      await tester.pump();
+      await drive(tester, 3);
+      transport.states.add(TransportState.failed);
+      await pass(tester, 10);
+      expect(transport.cameras, ['road', 'road']);
+      await drive(tester, 3);
+      expect(transport.sent, [ask('wideRoad'), ask('wideRoad')]);
+      await over(tester);
+    });
+
+    testWidgets('a device that does not say it can, or a closed channel: a new connection as before', (tester) async {
+      for (final (can, open) in [(false, true), (true, false)]) {
+        start(tester, top: () => top(camera: can));
+        transport.open = open;
+        await tester.pump();
+        await tester.pump();
+        await drive(tester, 3);
+        await tester.pump();
+        expect(transport.sent, isEmpty);
+        expect(transport.cameras, ['road', 'wideRoad']);
+        expect(state.streamType, 'wideRoad');
+        await over(tester);
+      }
     });
   });
 

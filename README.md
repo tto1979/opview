@@ -104,6 +104,8 @@ API: `top/system/opview_api/README.md` in TOP.
 │   │   ├── wake_lock_service.dart         # Screen wake lock toggle (platform channel)
 │   │   └── impl/
 │   │       ├── mdns_discovery.dart        # mDNS/NSD auto-discovery (Bonjour)
+│   │       ├── subnet_scan_discovery.dart # port 5001 on the phone's own networks (mDNS often fails on a hotspot)
+│   │       ├── combined_discovery.dart    # Both at once
 │   │       ├── webrtc_transport.dart      # WebRTC video + data channel
 │   │       └── cereal_adapter.dart        # }{ split, NaN sanitize, JSON decode
 │   └── data/

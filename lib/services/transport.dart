@@ -5,7 +5,7 @@ import 'dart:async';
 
 /// Transport connection state
 enum TransportState {
-  disconnected,
+  disconnected, // interrupted: it may come back by itself (connected)
   connecting,
   connected,
   failed,
@@ -25,6 +25,9 @@ abstract class Transport {
 
   /// Connect to a host. [token]: the device's pairing code, when its live view needs it
   Future<void> connect(String host, {String camera = 'road', String? token});
+
+  /// Send a message to the device, on the connection that's open. False when there's none
+  bool send(String message);
 
   /// Close current connection
   Future<void> close();

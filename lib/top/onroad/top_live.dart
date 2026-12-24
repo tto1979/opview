@@ -40,6 +40,10 @@ class TopLive {
   bool streamPairing = false;
   String dongleId = '';
 
+  /// from the last check: the device changes the camera on the same connection, and says when it did (not in TOP versions
+  /// before it, and other devices)
+  bool cameraSwitch = false;
+
   TopLive(this.uiState, {http.Client? client}) : _client = client ?? http.Client();
 
   /// before connecting: TOP or not, which messages to ask for
@@ -49,6 +53,7 @@ class TopLive {
     extraBridgeServices = top != null ? topBridgeServices : const [];
     streamPairing = top?['stream_pairing'] == true;
     dongleId = '${top?['dongle_id'] ?? ''}';
+    cameraSwitch = top?['camera_switch'] == true;
   }
 
   /// while connected: display settings changed on the device show up within a few seconds

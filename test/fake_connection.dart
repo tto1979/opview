@@ -6,15 +6,16 @@ import 'package:opview/services/transport.dart';
 
 class FakeDiscovery implements Discovery {
   final found = StreamController<DiscoveredDevice>.broadcast();
+  bool looking = false;
 
   @override
   Stream<DiscoveredDevice> get devices => found.stream;
 
   @override
-  Future<void> start() async {}
+  Future<void> start() async => looking = true;
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async => looking = false;
 
   @override
   void dispose() => found.close();
@@ -24,6 +25,9 @@ class FakeTransport implements Transport {
   final data = StreamController<String>.broadcast();
   final states = StreamController<TransportState>.broadcast();
   final connects = <(String, String?)>[]; // host, pairing code
+  final cameras = <String>[]; // of each of them
+  final sent = <String>[];
+  bool open = true; // the data channel
   Object? failure; // what connect() throws
 
   @override
@@ -38,8 +42,15 @@ class FakeTransport implements Transport {
   @override
   Future<void> connect(String host, {String camera = 'road', String? token}) async {
     connects.add((host, token));
+    cameras.add(camera);
     final f = failure;
     if (f != null) throw f;
+  }
+
+  @override
+  bool send(String message) {
+    if (open) sent.add(message);
+    return open;
   }
 
   @override
