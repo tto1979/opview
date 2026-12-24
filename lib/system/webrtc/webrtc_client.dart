@@ -123,6 +123,14 @@ class WebRTCClient {
     }
   }
 
+  /// to the device, on the data channel. False when it isn't open
+  bool send(String text) {
+    final channel = _dataChannel;
+    if (channel == null || channel.state != RTCDataChannelState.RTCDataChannelOpen) return false;
+    channel.send(RTCDataChannelMessage(text)).catchError((_) {}); // closed meanwhile
+    return true;
+  }
+
   /// close current connection without disposing renderer
   Future<void> close() {
     _connectGen++; // invalidate any in-flight connect

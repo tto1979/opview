@@ -51,6 +51,9 @@ class T {
     return _t('配對碼猜錯太多次，請 $minutes 分鐘後再試', 'Too many wrong pairing codes: try again in $minutes min');
   }
 
+  // the device has one live view at a time
+  static String get watchedElsewhere => _t('另一支手機正在看即時畫面', 'Another phone has the live view');
+  static String get watchHere => _t('改在這支手機看', 'Watch on this phone');
   static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
   static String get software => _t('軟體', 'Software');
   static String get deviceTop => _t('裝置上的 TOP', 'TOP on the device');

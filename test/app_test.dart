@@ -28,7 +28,8 @@ void main() {
 
   /// the app with a TOP device that needs a pairing code this phone doesn't have; [answered]: when the device answers
   /// drives & settings (and the dialog for the code), not the live view
-  Future<void> run(WidgetTester tester, Future<void> Function() body, {bool known = true, Future<void>? answered}) {
+  Future<void> run(WidgetTester tester, Future<void> Function() body,
+      {bool known = true, Future<void>? answered, FakeTransport? transport, Map<String, Object> init = _init}) {
     SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host});
     final messenger = tester.binding.defaultBinaryMessenger;
     final channels = [
@@ -55,8 +56,8 @@ void main() {
         connection: (state) => ConnectionManager(
           state,
           discovery: FakeDiscovery(),
-          transport: FakeTransport(),
-          topLive: TopLive(state, client: MockClient((_) async => http.Response(jsonEncode(_init), 200))),
+          transport: transport ?? FakeTransport(),
+          topLive: TopLive(state, client: MockClient((_) async => http.Response(jsonEncode(init), 200))),
           connectivity: const Stream.empty(),
         ),
       ));
@@ -103,6 +104,27 @@ void main() {
       await tester.tap(pair);
       await _settle(tester);
       expect(dialog, findsOneWidget);
+    });
+  });
+
+  testWidgets('another phone has the live view: said so, and a button takes it back', (tester) async {
+    final transport = FakeTransport();
+    final watch = find.widgetWithText(FilledButton, T.watchHere);
+    const open = {'isOffroad': true, 'top': {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}}};
+    await run(tester, transport: transport, init: open, () async {
+      expect(transport.connects.length, 1);
+      expect(watch, findsNothing);
+      transport.data.add('{"type": "disconnect", "data": "Another device has connected, closing this session."}');
+      await _settle(tester);
+      expect(find.text(T.watchedElsewhere), findsOneWidget);
+      expect(find.text('Connecting…'), findsNothing);
+      expect(menu, findsOneWidget);
+      expect(tester.takeException(), isNull); // the buttons fit
+      await tester.tap(watch);
+      await _settle(tester);
+      expect(transport.connects.length, 2);
+      expect(watch, findsNothing);
+      expect(find.text(T.watchedElsewhere), findsNothing);
     });
   });
 

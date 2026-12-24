@@ -7,8 +7,11 @@ import 'package:opview/services/transport.dart';
 import 'package:opview/system/webrtc/webrtc_client.dart';
 
 class WebRTCTransport implements Transport {
-  final WebRTCClient _client = WebRTCClient();
+  final WebRTCClient _client;
   final _stateController = StreamController<TransportState>.broadcast();
+
+  /// [client]: tests
+  WebRTCTransport({WebRTCClient? client}) : _client = client ?? WebRTCClient();
 
   StreamSubscription? _clientStateSub;
 
@@ -31,8 +34,9 @@ class WebRTCTransport implements Transport {
           _stateController.add(TransportState.connecting);
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           _stateController.add(TransportState.connected);
-        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+          _stateController.add(TransportState.disconnected);
+        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
           _stateController.add(TransportState.failed);
         default:
@@ -42,6 +46,9 @@ class WebRTCTransport implements Transport {
 
     await _client.connect(host, camera: camera, token: token);
   }
+
+  @override
+  bool send(String message) => _client.send(message);
 
   @override
   Future<void> close() async {

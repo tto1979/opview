@@ -132,7 +132,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Connecting…',
+                        widget.uiState.watchedElsewhere ? T.watchedElsewhere : 'Connecting…',
                         style: TextStyle(
                           color: const Color(0x99FFFFFF),
                           fontSize: 40 * scale,
