@@ -16,7 +16,8 @@ import android.util.Log
 
 /**
  * TOP: topview goes on behind another app (Google Maps), or with the screen off: the stop-and-go reminders still sound.
- * Without it Android stops an app a few seconds after it's left, its connection and all.
+ * Without it Android stops an app a few seconds after it's left, its connection and all, and from Android 17 on it doesn't
+ * play a sound of an app behind another either.
  *
  * From when the app is left (MainActivity.onPause) until it's back, if the app asked for it (lib/app.dart). A notification
  * says so while it runs, with a button that stops it. The idea and the type are herizon1054's opview's
