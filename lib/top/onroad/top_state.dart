@@ -3,6 +3,7 @@
 // port of TOP's selfdrive/ui/onroad/top_state.py (+ the border indicators of augmented_road_view.py)
 
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/freeway.dart';
 
 const _msToKph = 3.6;
 const _msToMph = 2.23694;
@@ -11,6 +12,7 @@ const _meterToMile = 0.000621371;
 const _speedLimitAheadValidFrameThreshold = 5;
 const _navStaleSeconds = 3.0; // navInstruction comes at 1 Hz
 const _mapStaleSeconds = 3.0; // liveMapDataTOP at 5 Hz
+const _freewayStaleSeconds = 5.0; // freewayTrafficTOP at 1 Hz
 
 /// liveMapDataTOP.roadLevel: which of two roads one over the other the map has the car on. either: not known
 const roadLevelNone = 'none';
@@ -210,6 +212,10 @@ class TopState {
   double navTimeRemaining = 0; // s
   double navReceivedAt = -100;
 
+  // freewayTrafficTOP (TOP devices with the freeway traffic on, while driving)
+  List<FreewayItem> _freeway = const [];
+  double freewayReceivedAt = -100;
+
   // tapped on the live view
   final tappedExperimental = Tapped<bool>();
   final tappedPersonality = Tapped<int>();
@@ -330,7 +336,18 @@ class TopState {
     navTimeRemaining = _d(data['timeRemaining']);
   }
 
+  void applyFreewayTrafficTOP(Map<String, dynamic> data, {bool valid = true, double? now}) {
+    freewayReceivedAt = now ?? topNow();
+    final items = data['items'];
+    _freeway = valid && items is List ? [for (final i in items) if (i is Map) FreewayItem.fromJson(i.cast<String, dynamic>())] : const [];
+  }
+
   // -- for drawing (speeds in km/h or mph) --
+
+  /// what's ahead on the freeway, none once it stops coming (the setting turned off)
+  List<FreewayLine> shownFreeway([double? now]) => _freeway.isEmpty || (now ?? topNow()) - freewayReceivedAt >= _freewayStaleSeconds
+      ? const []
+      : freewayLines(_freeway, metric: isMetric, distanceText: distanceText);
 
   /// the acceleration personality to show: what was just tapped, else the device's; null as on the device: they're off
   /// (stock), no plan from it, or the car's own cruise control has the gas and brake
@@ -401,8 +418,10 @@ class TopState {
       _aheadValidFrame > 0 &&
       speedLimitSource == 'map';
 
-  String get aheadDistanceText {
-    final d = speedLimitAheadDistance;
+  String get aheadDistanceText => distanceText(speedLimitAheadDistance);
+
+  /// how far ahead, as on the device's HUD
+  String distanceText(double d) {
     int roundTo(double distance, int interval, int threshold) {
       final base = (distance / interval).floor() * interval;
       return distance - base >= threshold ? base + interval : base;

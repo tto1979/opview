@@ -8,6 +8,7 @@
 // - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 // - driving personality icon, the acceleration personality's gauge left of it, turn signal / blind spot animation
 // - the TOP logo in the experimental mode button's place (the experimental icon in experimental mode)
+// - the traffic ahead on the freeway, bottom left (freeway.dart)
 // - ALKA border color, blinker / blind spot on the sides of the border
 
 import 'dart:math';
@@ -15,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/freeway.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
 const _signY = 45.0;
@@ -134,6 +136,13 @@ Rect topAccelRect(Size hud) {
   return Rect.fromLTWH(icon.left - 48 - 194, icon.bottom - 128, 194, 128);
 }
 
+/// the traffic ahead: the bottom left corner, up to the icons at the right
+Rect topFreewayRect(Size hud, int lines) {
+  const left = 60.0; // the set speed's
+  final height = lines * FreewayBox.height + 12;
+  return Rect.fromLTRB(left, hud.height - 30 - height, topAccelRect(hud).left - 30, hud.height - 30);
+}
+
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
 class TopHudLayer extends StatelessWidget {
@@ -164,6 +173,15 @@ class TopHudLayer extends StatelessWidget {
         if (accel != null) {
           out.add(_image(_r(gauge.left, gauge.top, gauge.width, gauge.height), 'accel_${accelPersonalities[accel]}.png'));
         }
+      }
+      final freeway = uiState.alertSize == 0 ? top.shownFreeway() : const <FreewayLine>[];
+      if (freeway.isNotEmpty) {
+        final box = topFreewayRect(Size(w, h), freeway.length);
+        out.add(Positioned(
+          left: box.left * scale,
+          top: box.top * scale,
+          child: FreewayBox(lines: freeway, scale: scale, maxWidth: box.width),
+        ));
       }
       if (top.timSignals && (top.leftBlinker || top.rightBlinker)) _turnSignals(out, w, h);
       if (top.navRouting()) _navCard(out, topNavCardRect(Size(w, h), speedWidth));

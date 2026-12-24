@@ -30,6 +30,7 @@ const _screens = {
 final _scenarios = {
   'engaged': () => MockDevice(),
   'disengaged': () => MockDevice(engaged: false),
+  'freeway': () => MockDevice(freeway: true),
   'parked': () => MockDevice(engaged: false, parked: true),
   // standing at a light: how long, then when to go
   'stopped': () => MockDevice(speed: 0, engaged: false, turning: true),

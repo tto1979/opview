@@ -7,8 +7,16 @@ import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/ui_state.dart';
 
 /// the TOP messages the HUD draws from: asked from TOP devices only, dragonpilot's webrtcd has none of them.
-/// navInstruction: the navigation card (navd, on TOP devices with navigation on)
-const topBridgeServices = ['longitudinalPlanTOP', 'liveMapDataTOP', 'topControlsState', 'carControl', 'navInstruction'];
+/// navInstruction: the navigation card (navd, on TOP devices with navigation on). freewayTrafficTOP: the traffic ahead on Taiwan's
+/// freeways, with its setting on; a TOP version before it leaves it out
+const topBridgeServices = [
+  'longitudinalPlanTOP',
+  'liveMapDataTOP',
+  'topControlsState',
+  'carControl',
+  'navInstruction',
+  'freewayTrafficTOP',
+];
 
 /// added to the next /stream request (webrtcd_api.dart)
 List<String> extraBridgeServices = const [];
