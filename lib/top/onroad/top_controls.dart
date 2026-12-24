@@ -3,7 +3,7 @@
 //
 // - the experimental mode button (top right): experimental mode on / off
 // - the driving personality icon (bottom right): the next one, the distance kept to the car ahead
-// - the acceleration personality's gauge (left of it): the next one. Not to be tapped on the device, only in its settings
+// - the acceleration personality's gauge (left of it): the next one. Not there with them off; on and off in the settings
 // - 高架 / 平面 (over the personality icon), where a viaduct is over the road or an expressway beside its side road
 //   (liveMapDataTOP.roadLevel): the GPS can't tell which one the car is on, a tap can. As on the device's map
 //
@@ -150,7 +150,7 @@ class _TopControlsState extends State<TopControls> {
   void _tapAccel() {
     final shown = _top.shownAccelPersonality();
     if (shown == null) return;
-    final next = (shown + 1) % accelPersonalities.length; // the settings' order: sport, normal, eco, stock
+    final next = (shown + 1) % accelPersonalities.length; // the settings' order: sport, normal, eco. Never off
     _send(_top.tappedAccel, next, (api) => api.setParam('AccelPersonality', next));
   }
 

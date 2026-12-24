@@ -188,7 +188,7 @@ void main() {
     await over(tester, s);
   });
 
-  testWidgets('acceleration personality: the next one each time, in the settings\' order', (tester) async {
+  testWidgets('acceleration personality: the next of the three each time, in the settings\' order', (tester) async {
     final s = _driving();
     void plan(String name) {
       s.top.applyLongitudinalPlanTOP({'accelPersonality': name});
@@ -207,19 +207,20 @@ void main() {
     expect(asset('accel_eco.png'), findsOneWidget); // at once
     await tester.tapAt(accel); // before the device answered
     await tester.pump();
-    expect(asset('accel_stock.png'), findsOneWidget);
+    expect(asset('accel_sport.png'), findsOneWidget); // and around: not stock, which is them off
     await tester.pumpAndSettle();
-    expect(device.told, [('/api/settings/params/AccelPersonality', 2), ('/api/settings/params/AccelPersonality', 3)]);
-    plan('stock');
-    await tester.pump();
-    await tester.tapAt(accel);
-    await tester.pumpAndSettle();
-    expect(device.told.last, ('/api/settings/params/AccelPersonality', 0)); // and around
+    expect(device.told, [('/api/settings/params/AccelPersonality', 2), ('/api/settings/params/AccelPersonality', 0)]);
     plan('sport');
     await tester.pump();
     plan('eco'); // changed on the device, in the settings or with the car's drive mode button
     await tester.pump();
     expect(asset('accel_eco.png'), findsOneWidget);
+    plan('stock'); // off in the settings: no gauge, nothing to tap
+    await tester.pump();
+    expect(asset('accel_eco.png'), findsNothing);
+    await tester.tapAt(accel);
+    await tester.pumpAndSettle();
+    expect(device.told, hasLength(2));
     await over(tester, s);
   });
 

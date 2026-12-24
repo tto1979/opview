@@ -18,8 +18,9 @@ const roadLevelSurface = 'surface';
 const roadLevelElevated = 'elevated';
 const roadLevelEither = 'either';
 
-/// the acceleration personalities, in the order of the AccelPersonality setting's values (LongitudinalPlanTOP's enum)
-const accelPersonalities = ['sport', 'normal', 'eco', 'stock'];
+/// the acceleration personalities, in the order of the AccelPersonality setting's values (LongitudinalPlanTOP's enum). The
+/// value after them, stock, isn't one: it's them off
+const accelPersonalities = ['sport', 'normal', 'eco'];
 
 /// speed limit modes (SpeedLimitMode param)
 const speedLimitModeOff = 0;
@@ -164,7 +165,7 @@ class TopState {
   bool alkaActive = false;
 
   // longitudinalPlanTOP, speeds in m/s
-  int? accelPersonality; // of accelPersonalities: the one it drives with (the setting, or the car's drive mode button)
+  int? accelPersonality; // of accelPersonalities: the one it drives with (the setting, or the car's drive mode button), null: off
   double speedLimit = 0;
   double speedLimitLast = 0;
   double speedLimitOffset = 0;
@@ -328,8 +329,8 @@ class TopState {
 
   // -- for drawing (speeds in km/h or mph) --
 
-  /// the acceleration personality to show: what was just tapped, else the device's; null as on the device: no plan from
-  /// it, or the car's own cruise control has the gas and brake
+  /// the acceleration personality to show: what was just tapped, else the device's; null as on the device: they're off
+  /// (stock), no plan from it, or the car's own cruise control has the gas and brake
   int? shownAccelPersonality([double? now]) {
     final actual = accelPersonality;
     return longControl && actual != null ? tappedAccel.show(actual, now) : null;

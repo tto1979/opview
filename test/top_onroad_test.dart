@@ -131,7 +131,7 @@ void main() {
       expect(s.alkaActive, isTrue);
     });
 
-    test('acceleration personality: the plan\'s, none without it or without openpilot\'s gas and brake', () {
+    test('acceleration personality: the plan\'s, none with them off, without it or without openpilot\'s gas and brake', () {
       final s = TopState();
       expect(s.shownAccelPersonality(), isNull);
       for (final (i, name) in accelPersonalities.indexed) {
@@ -141,7 +141,8 @@ void main() {
       s.longControl = false;
       expect(s.shownAccelPersonality(), isNull);
       s.longControl = true;
-      for (final unknown in [null, 'turbo', 9]) {
+      expect(accelPersonalities, ['sport', 'normal', 'eco']); // the setting's values 0, 1, 2
+      for (final unknown in ['stock', 3, null, 'turbo', 9]) {
         s.applyLongitudinalPlanTOP({..._plan(), 'accelPersonality': unknown});
         expect(s.shownAccelPersonality(), isNull, reason: '$unknown');
       }
