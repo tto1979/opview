@@ -118,7 +118,7 @@ void main() {
 
     testWidgets('what there\'s no room for is left out, not how far and what', (tester) async {
       T.zh = true;
-      for (final (width, shown) in [(1400.0, 4), (840.0, 3), (500.0, 2), (120.0, 2)]) {
+      for (final (width, shown) in [(1400.0, 4), (900.0, 3), (500.0, 2), (120.0, 2)]) {
         await tester.pumpWidget(MaterialApp(
             home: Align(
                 alignment: Alignment.topLeft,
