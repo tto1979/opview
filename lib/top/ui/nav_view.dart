@@ -1,5 +1,6 @@
 // navigation (TOP): the destination from a Google / Apple Maps link, coordinates or a name, favorites and recent
-// places, the Mapbox token (without comma prime) and the offline map, on the device's /api/nav (its /nav page's API)
+// places, the Mapbox token (without comma prime), the traffic ahead on Taiwan's freeways with its TDX key, and the offline map, on
+// the device's /api/nav (its /nav page's API)
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,6 +138,21 @@ class _NavViewState extends State<NavView> {
     });
   }
 
+  Future<void> _setFreeway(bool enabled) => _run(() async {
+        await widget.api.setFreewayTraffic(enabled);
+        return null;
+      });
+
+  Future<void> _editTdxKey(NavStatus status) async {
+    final key = await showTdxKeyDialog(context, status);
+    if (key == null) return;
+    await _run(() async {
+      final verified = await widget.api.setTdxKey(key.id, key.secret);
+      if (key.id.isEmpty) return T.navTokenRemoved;
+      return verified == null ? T.tdxUnverified : T.navTokenSaved;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
@@ -239,6 +255,22 @@ class _NavViewState extends State<NavView> {
                 subtitle: Text(T.navTokenHint),
                 trailing: TextButton(onPressed: _busy ? null : () => _editToken(status), child: Text(T.navSetToken)),
               ),
+              if (status.freewayAvailable) ...[
+                _header(T.freewayTraffic),
+                SwitchListTile(
+                  title: Text(T.freewayEnabled),
+                  subtitle: Text(T.freewayHint),
+                  value: status.freewayEnabled,
+                  onChanged: _busy ? null : _setFreeway,
+                ),
+                if (status.freewayEnabled)
+                  ListTile(
+                    leading: const Icon(Icons.key),
+                    title: Text(status.hasTdxKey ? T.tdxSet : T.tdxNone),
+                    subtitle: Text(T.tdxHint),
+                    trailing: TextButton(onPressed: _busy ? null : () => _editTdxKey(status), child: Text(T.navSetToken)),
+                  ),
+              ],
               _header(T.navOfflineMap),
               ListTile(
                 leading: Icon(status.offlineMap || status.mapdMap ? Icons.map : Icons.map_outlined),
@@ -313,4 +345,76 @@ Future<String?> showNavTokenDialog(BuildContext context, NavStatus status) {
       ],
     ),
   );
+}
+
+/// the key to save, both '' to remove it, null for nothing
+Future<({String id, String secret})?> showTdxKeyDialog(BuildContext context, NavStatus status) =>
+    showDialog<({String id, String secret})>(context: context, builder: (context) => _TdxKeyDialog(hasKey: status.hasTdxKey));
+
+class _TdxKeyDialog extends StatefulWidget {
+  final bool hasKey;
+
+  const _TdxKeyDialog({required this.hasKey});
+
+  @override
+  State<_TdxKeyDialog> createState() => _TdxKeyDialogState();
+}
+
+class _TdxKeyDialogState extends State<_TdxKeyDialog> {
+  final _id = TextEditingController();
+  final _secret = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _id.addListener(_changed);
+    _secret.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _id.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  void _changed() => setState(() {});
+
+  bool get _whole => _id.text.trim().isNotEmpty && _secret.text.trim().isNotEmpty;
+
+  void _save() {
+    if (_whole) Navigator.pop(context, (id: _id.text.trim(), secret: _secret.text.trim()));
+  }
+
+  Widget _field(TextEditingController controller, String label, {bool last = false}) => TextField(
+        controller: controller,
+        autofocus: !last,
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: last ? TextInputAction.done : TextInputAction.next,
+        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        onSubmitted: last ? (_) => _save() : null,
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: Text(T.tdxTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(T.tdxHint),
+            const SizedBox(height: 12),
+            _field(_id, 'Client Id'),
+            const SizedBox(height: 12),
+            _field(_secret, 'Client Secret', last: true),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(T.cancel)),
+          if (widget.hasKey) TextButton(onPressed: () => Navigator.pop(context, (id: '', secret: '')), child: Text(T.navRemoveToken)),
+          FilledButton(onPressed: _whole ? _save : null, child: Text(T.navSave)),
+        ],
+      );
 }

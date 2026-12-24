@@ -207,6 +207,8 @@ class T {
         'token_format' => _t('這不是 Mapbox 公開金鑰（pk. 開頭）。', 'That isn\'t a Mapbox public token (pk.…).'),
         'token_invalid' => _t('Mapbox 說這個金鑰無效。', 'Mapbox says the token isn\'t valid.'),
         'favorites_full' => _t('最愛已滿。', 'Favorites are full.'),
+        'tdx_format' => _t('Client Id 和 Client Secret 都要填，中間不能有空格。', 'Both the Client Id and the Client Secret, with no spaces in them.'),
+        'tdx_invalid' => _t('TDX 不接受這組金鑰，請確認兩個沒有填反。', 'TDX didn\'t take this key. Check that the two aren\'t swapped.'),
         _ => null,
       };
 
@@ -220,6 +222,45 @@ class T {
 
   // the live view's navigation card (navInstruction)
   static String navRemaining(int minutes, String distance) => _t('$minutes 分鐘 · $distance', '$minutes min · $distance');
+
+  // the traffic ahead on Taiwan's freeways (freeway.dart, nav_view.dart): the same words as the device's
+  static String get freewayTraffic => _t('國道即時路況', 'Freeway traffic (Taiwan)');
+  static String get freewayEnabled => _t('顯示國道前方路況', 'Show the traffic ahead on freeways');
+  static String get freewayHint => _t('在國道上，裝置和這裡的即時畫面會顯示前方的車多、壅塞、事故和施工。高速公路局的資料不用金鑰。',
+      'On a freeway in Taiwan, the device and the live view here show the slow stretches, accidents and roadworks ahead. The Freeway '
+          'Bureau\'s data needs no key.');
+  static String get tdxTitle => _t('TDX 金鑰（可不填）', 'TDX key (optional)');
+  static String get tdxSet => _t('已設定 TDX 金鑰', 'TDX key set');
+  static String get tdxNone => _t('沒有 TDX 金鑰（可不填）', 'No TDX key (optional)');
+  static String get tdxHint => _t(
+      '免費加入交通部 TDX 會員（tdx.transportdata.tw → 會員中心 → 資料服務 → API 金鑰）就有。填了之後，事故和施工會顯示占用哪個車道；'
+          '高速公路局沒有回應時，也會改用 TDX 的車速。',
+      'Free with a membership of the Ministry of Transportation\'s TDX (tdx.transportdata.tw → Member Center → API keys). With it, '
+          'accidents and roadworks say which lanes are blocked, and TDX stands in when the Freeway Bureau doesn\'t answer.');
+  static String get tdxUnverified =>
+      _t('金鑰已儲存，但裝置沒有網路，還沒向 TDX 確認', 'Key saved; the device has no internet to check it with TDX yet');
+
+  /// null for one this version doesn't know
+  static String? freewayKind(String kind) => switch (kind) {
+        'closed' => _t('封閉', 'Closed'),
+        'accident' => _t('事故', 'Accident'),
+        'disaster' => _t('災變', 'Disaster'),
+        'jam' => _t('壅塞', 'Jam'),
+        'slow' => _t('車多', 'Slow'),
+        'obstacle' => _t('散落物', 'Debris'),
+        'breakdown' => _t('故障車', 'Breakdown'),
+        'control' => _t('管制', 'Restrictions'),
+        'roadwork' => _t('施工', 'Roadworks'),
+        'exitJam' => _t('出口壅塞', 'Exit jam'),
+        'weather' => _t('天候不良', 'Bad weather'),
+        'other' => _t('異常狀況', 'Incident'),
+        _ => null,
+      };
+  static String freewayInsideLanes(int n) => n == 1 ? _t('內側車道', 'inside lane') : _t('內側$n車道', 'inside $n lanes');
+  static String freewayLanes(List<int> lanes) => _t('第${lanes.join(',')}車道', '${lanes.length == 1 ? 'lane' : 'lanes'} ${lanes.join(',')}');
+  static String get freewayShoulder => _t('路肩', 'shoulder');
+  static String freewayMore(String distance) => _t('還有$distance', '$distance more');
+  static String freewayLong(String distance) => _t('長$distance', '$distance long');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
 
   static String fileLabel(String name) {

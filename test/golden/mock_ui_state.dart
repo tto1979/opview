@@ -32,6 +32,7 @@ class MockDevice {
   final bool parked; // the car off a moment ago
   final Reminder? told; // standing at a light, about to go
   final bool turning;
+  final bool freeway; // the traffic ahead on it
 
   MockDevice({
     this.speed = 98,
@@ -44,6 +45,7 @@ class MockDevice {
     this.parked = false,
     this.told,
     this.turning = false,
+    this.freeway = false,
   }) {
     // /api/init's top.hud
     applyTopHud(state, {'is_metric': true, 'speed_limit_mode': 1, 'tim_signals': true, 'personality_wheel': true});
@@ -104,6 +106,15 @@ class MockDevice {
       },
     });
     _liveMapData(800);
+    if (freeway) {
+      _send('freewayTrafficTOP', {
+        'road': '1H',
+        'items': [
+          {'kind': 'jam', 'distance': 3200.0, 'length': 6100.0, 'speed': 25.0, 'lanes': '', 'place': '桃園–中壢服務區'},
+          {'kind': 'accident', 'distance': 7500.0, 'length': 0.0, 'speed': 0.0, 'lanes': '1', 'place': ''},
+        ],
+      });
+    }
     _send('navInstruction', {
       'maneuverPrimaryText': '中山高速公路',
       'maneuverSecondaryText': '',

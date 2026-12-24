@@ -308,6 +308,11 @@ class NavStatus {
   final List<NavPlace> recent;
   final List<NavPlace> favorites;
 
+  /// the traffic ahead on Taiwan's freeways: there with Taiwan's maps picked, on a TOP version with it
+  final bool freewayAvailable;
+  final bool freewayEnabled; // FreewayTraffic
+  final bool hasTdxKey; // the device says no more of it
+
   const NavStatus({
     this.enabled = false,
     this.destination,
@@ -317,11 +322,15 @@ class NavStatus {
     this.mapdMap = false,
     this.recent = const [],
     this.favorites = const [],
+    this.freewayAvailable = false,
+    this.freewayEnabled = false,
+    this.hasTdxKey = false,
   });
 
   factory NavStatus.fromJson(dynamic j) {
     final m = j is Map ? j : const {};
     final offline = m['offline_map'];
+    final freeway = m['freeway'];
     return NavStatus(
       enabled: m['enabled'] == true,
       destination: NavPlace.fromJson(m['destination']),
@@ -331,6 +340,9 @@ class NavStatus {
       mapdMap: offline is Map && offline['mapd'] == true,
       recent: NavPlace.listFromJson(m['recent']),
       favorites: NavPlace.listFromJson(m['favorites']),
+      freewayAvailable: freeway is Map && freeway['available'] == true,
+      freewayEnabled: freeway is Map && freeway['enabled'] == true,
+      hasTdxKey: freeway is Map && freeway['tdx_key'] == true,
     );
   }
 
@@ -491,6 +503,17 @@ class DeviceApi {
     final m = data is Map ? data : const {};
     final verified = m['verified'];
     return (token: '${m['token'] ?? ''}', verified: verified is bool ? verified : null);
+  }
+
+  Future<void> setFreewayTraffic(bool enabled) async {
+    await _json('POST', '/api/nav/freeway', body: {'enabled': enabled});
+  }
+
+  /// the driver's key of 交通部's TDX, both '' to remove it. The device asks TDX about it: null when it couldn't, kept anyway
+  Future<bool?> setTdxKey(String clientId, String clientSecret) async {
+    final data = await _json('POST', '/api/nav/tdx_key', body: {'client_id': clientId.trim(), 'client_secret': clientSecret.trim()});
+    final verified = data is Map ? data['verified'] : null;
+    return verified is bool ? verified : null;
   }
 
   Uri routeManifest(String route) => _withToken('/api/manifest.m3u8', {'route': route});
