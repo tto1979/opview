@@ -102,6 +102,9 @@ void main() {
   });
 
   test('a device is what answers as webrtcd', () async {
+    final fake = HttpOverrides.current; // flutter_test's, that answers 400 to everything
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = fake);
     Future<bool> served(String? body, {int status = 200}) async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) {
