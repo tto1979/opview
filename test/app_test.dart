@@ -10,7 +10,10 @@ import 'package:http/testing.dart';
 import 'package:opview/app.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
+import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
@@ -23,14 +26,23 @@ const _init = {
   'top': {'api': 1, 'pairing': true, 'dongle_id': 'abc123', 'hud': <String, Object>{}, 'stream_pairing': true},
 };
 
+/// a moment's driving data
+const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveState", "data": {"enabled": true}}'
+    '{"type": "modelV2", "data": {}}';
+
 void main() {
   setUp(() => T.zh = false);
 
   /// the app with a TOP device that needs a pairing code this phone doesn't have; [answered]: when the device answers
   /// drives & settings (and the dialog for the code), not the live view
   Future<void> run(WidgetTester tester, Future<void> Function() body,
-      {bool known = true, Future<void>? answered, FakeTransport? transport, Map<String, Object> init = _init}) {
-    SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host});
+      {bool known = true,
+      Future<void>? answered,
+      FakeTransport? transport,
+      Map<String, Object> init = _init,
+      Map<String, Object> prefs = const {},
+      void Function(UIState state)? onState}) {
+    SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host, ...prefs});
     final messenger = tester.binding.defaultBinaryMessenger;
     final channels = [
       SystemChannels.platform, // back to landscape
@@ -53,13 +65,16 @@ void main() {
     });
     return http.runWithClient(() async {
       await tester.pumpWidget(OpviewApp(
-        connection: (state) => ConnectionManager(
-          state,
-          discovery: FakeDiscovery(),
-          transport: transport ?? FakeTransport(),
-          topLive: TopLive(state, client: MockClient((_) async => http.Response(jsonEncode(init), 200))),
-          connectivity: const Stream.empty(),
-        ),
+        connection: (state) {
+          onState?.call(state);
+          return ConnectionManager(
+            state,
+            discovery: FakeDiscovery(),
+            transport: transport ?? FakeTransport(),
+            topLive: TopLive(state, client: MockClient((_) async => http.Response(jsonEncode(init), 200))),
+            connectivity: const Stream.empty(),
+          );
+        },
       ));
       await _settle(tester);
       await body();
@@ -125,6 +140,173 @@ void main() {
       expect(transport.connects.length, 2);
       expect(watch, findsNothing);
       expect(find.text(T.watchedElsewhere), findsNothing);
+    });
+  });
+
+  group('left for another app', () {
+    const open = {'isOffroad': true, 'top': {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}}};
+    late FakeTransport transport;
+    late UIState state;
+    late List<MethodCall> calls; // to Android
+
+    /// the live view, connected to a car that drives
+    Future<void> watch(WidgetTester tester, Future<void> Function() body, {bool background = true, Map<String, Object> prefs = const {}}) {
+      transport = FakeTransport();
+      calls = [];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(reminderChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(reminderChannel, null));
+      return run(tester,
+          transport: transport,
+          init: open,
+          prefs: {'reminder_background': background, ...prefs},
+          onState: (s) => state = s, () async {
+        state.applyDeviceState({'started': true});
+        transport.data.add(_drive);
+        await _settle(tester);
+        expect(state.feed, Feed.live);
+        await body();
+      });
+    }
+
+    /// as Android says it. The ones in between come by themselves
+    Future<void> lifecycle(WidgetTester tester, AppLifecycleState state) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.lifecycle.name, SystemChannels.lifecycle.codec.encodeMessage('$state'), (_) {});
+
+    const leave = AppLifecycleState.paused;
+    const back = AppLifecycleState.resumed;
+
+    List<bool> told() => [for (final c in calls.where((c) => c.method == 'background')) (c.arguments as Map)['on'] as bool];
+
+    /// Android says its service ended
+    Future<void> stopped(WidgetTester tester) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        reminderChannel.name, reminderChannel.codec.encodeMethodCall(const MethodCall('stopped')), (_) {});
+
+    void turnedOff() => state
+      ..startFeed()
+      ..applyDeviceState({'started': false});
+
+    testWidgets('not turned on: disconnected, connected again when it is back', (tester) async {
+      await watch(tester, background: false, () async {
+        expect(told(), isEmpty);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isFalse);
+        expect(transport.video, isTrue);
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.connects.length, 2);
+      });
+    });
+
+    testWidgets('turned on: connected all the while, the reminders sound there too', (tester) async {
+      await watch(tester, () async {
+        expect(told(), [true]); // before it's left: Android needs it then
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isTrue);
+        expect(transport.video, isFalse);
+        state.onReminder!(Reminder.greenLight);
+        expect(calls.last.method, 'play');
+        expect(calls.last.arguments, 'greenLight');
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.video, isTrue);
+        expect(transport.connects.length, 1);
+        expect(told(), [true]);
+      });
+    });
+
+    testWidgets('stopped in the notification: disconnected, and as before once it was opened again', (tester) async {
+      await watch(tester, () async {
+        await lifecycle(tester, leave);
+        await stopped(tester);
+        expect(state.isConnected, isFalse);
+        expect(told(), [true, false]);
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.connects.length, 2);
+        expect(told(), [true, false, true]);
+      });
+    });
+
+    testWidgets('Android did not let it run: nothing stays connected', (tester) async {
+      await watch(tester, () async {
+        await lifecycle(tester, AppLifecycleState.inactive);
+        await stopped(tester); // on its way out
+        expect(told(), [true, false]);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isFalse);
+        await lifecycle(tester, back);
+      });
+    });
+
+    testWidgets('the car off for 3 minutes: over by itself', (tester) async {
+      await watch(tester, () async {
+        await lifecycle(tester, leave);
+        turnedOff();
+        for (var i = 0; i < 175; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(told(), [true]);
+        expect(state.isConnected, isTrue);
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(state.isConnected, isFalse);
+        expect(told(), [true, false]);
+        await lifecycle(tester, back);
+      });
+    });
+
+    testWidgets('left with the car off: not kept connected', (tester) async {
+      await watch(tester, () async {
+        turnedOff();
+        expect(state.updateFeed(), isTrue);
+        state.notifyNow();
+        expect(told(), [true, false]);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isFalse);
+        await lifecycle(tester, back);
+      });
+    });
+
+    testWidgets('with no sound to hear there: not either', (tester) async {
+      for (final off in ['reminders', 'reminder_sound']) {
+        await watch(tester, prefs: {off: false}, () async {
+          expect(told(), isEmpty, reason: off);
+          state.onReminder!(Reminder.leadMoved);
+          expect(calls, isEmpty, reason: off);
+          await lifecycle(tester, leave);
+          expect(state.isConnected, isFalse, reason: off);
+          await lifecycle(tester, back);
+        });
+      }
+    });
+
+    testWidgets('drives & settings open: the live view was off already', (tester) async {
+      await watch(tester, () async {
+        await tester.tapAt(const Offset(422, 195)); // the button shows
+        await _settle(tester);
+        await tester.tap(menu);
+        await _settle(tester);
+        expect(told(), [true, false]);
+        await lifecycle(tester, leave);
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.connects.length, 1);
+      });
+    });
+
+    testWidgets('only the notifications pulled down over it: nothing is connected anew', (tester) async {
+      await watch(tester, () async {
+        await lifecycle(tester, AppLifecycleState.inactive);
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.connects.length, 1);
+        expect(state.isConnected, isTrue);
+      });
     });
   });
 

@@ -6,6 +6,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
 // -- constants --
@@ -44,6 +45,9 @@ class UIState extends ChangeNotifier {
   double vEgoCluster = 0.0;
   double vCruiseCluster = 0.0;
   bool vEgoClusterSeen = false;
+  bool standstill = false;
+  bool gasPressed = false;
+  String gearShifter = '';
 
   // selfdriveState
   bool enabled = false;
@@ -100,6 +104,10 @@ class UIState extends ChangeNotifier {
 
   // TOP device: TOP's HUD state (lib/top/onroad)
   final TopState top = TopState();
+
+  // TOP: standing at a light or in a jam, and when to go. onReminder: once for each
+  StopGo stopGo = StopGo();
+  void Function(Reminder reminder)? onReminder;
 
   // connection state — drives "Connecting..." overlay + screen wake lock
   bool isConnected = false;
@@ -175,6 +183,9 @@ class UIState extends ChangeNotifier {
     vEgoCluster = (data['vEgoCluster'] as num?)?.toDouble() ?? 0.0;
     vCruiseCluster = (data['vCruiseCluster'] as num?)?.toDouble() ?? 0.0;
     if (!vEgoClusterSeen && vEgoCluster != 0.0) vEgoClusterSeen = true;
+    standstill = data['standstill'] == true;
+    gasPressed = data['gasPressed'] == true;
+    gearShifter = '${data['gearShifter'] ?? ''}';
     _carAt = topNow();
     // no notify — picked up on next modelV2
   }
@@ -233,7 +244,22 @@ class UIState extends ChangeNotifier {
     final target = allowThrottle ? 1.0 : 0.0;
     throttleBlend = throttleBlend + k * (target - throttleBlend);
 
+    _updateStopGo();
     _notify();  // data-driven: render on modelV2 arrival
+  }
+
+  void _updateStopGo() {
+    if (!stateReceived || feed != Feed.live) return; // else some of it is the last connection's, or old
+    final reminder = stopGo.update(
+      topNow(),
+      standstill: standstill,
+      gear: gearShifter,
+      gas: gasPressed,
+      enabled: enabled,
+      lead: leadPresent(leadOne) ? (leadOne!['dRel'] as num?)?.toDouble() : null,
+      pathEnd: pathX.isEmpty ? 0 : pathX.last,
+    );
+    if (reminder != null) onReminder?.call(reminder);
   }
 
   void applyLiveCalibration(Map<String, dynamic> data) {

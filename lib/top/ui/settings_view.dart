@@ -1,12 +1,15 @@
 // device settings in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
 // names, descriptions and why something can't be changed now come translated from the device
-// at the end the app's version and the device's, copied with a tap (to report a problem)
+// at the end topview's own ones (the stop-and-go reminders), and the app's version and the device's, copied with a tap (to
+// report a problem)
 
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/stop_go.dart';
+import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/version.dart';
 
 class SettingsView extends StatefulWidget {
@@ -97,6 +100,8 @@ class _SettingsViewState extends State<SettingsView> {
             _title(section.title),
             for (final item in section.items) _item(item),
           ],
+          _title(T.reminders),
+          ListenableBuilder(listenable: Reminders.instance, builder: (context, _) => _reminders()),
           _title(T.software),
           ..._versions(),
         ],
@@ -111,6 +116,38 @@ class _SettingsViewState extends State<SettingsView> {
           style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
         ),
       );
+
+  /// the ones that need another are there with it on
+  Widget _reminders() {
+    final settings = Reminders.instance;
+    Widget toggle(String title, String hint, bool value, ValueChanged<bool> onChanged) =>
+        SwitchListTile(title: Text(title), subtitle: Text(hint), value: value, onChanged: onChanged);
+    Widget listen(String title, Reminder reminder) => OutlinedButton.icon(
+          onPressed: () => settings.play(reminder),
+          icon: const Icon(Icons.volume_up, size: 18),
+          label: Text(title),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        toggle(T.remindersShown, T.remindersShownHint, settings.shown, (on) => settings.shown = on),
+        if (settings.canSound && settings.shown)
+          toggle(T.reminderSound, T.reminderSoundHint, settings.sound, (on) => settings.sound = on),
+        if (settings.sounds) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(spacing: 12, runSpacing: 4, children: [
+              listen(T.leadMoved, Reminder.leadMoved),
+              listen(T.greenLight, Reminder.greenLight),
+            ]),
+          ),
+          toggle(T.reminderBackground, T.reminderBackgroundHint, settings.background, (on) => settings.background = on),
+        ],
+        toggle(T.reminderTimer, T.reminderTimerHint, settings.timer, (on) => settings.timer = on),
+      ],
+    );
+  }
 
   List<Widget> _versions() {
     final device = widget.api.info?.version ?? ''; // '': not TOP

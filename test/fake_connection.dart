@@ -28,6 +28,7 @@ class FakeTransport implements Transport {
   final cameras = <String>[]; // of each of them
   final sent = <String>[];
   bool open = true; // the data channel
+  bool video = true; // drawn
   Object? failure; // what connect() throws
 
   @override
@@ -46,6 +47,9 @@ class FakeTransport implements Transport {
     final f = failure;
     if (f != null) throw f;
   }
+
+  @override
+  void showVideo(bool show) => video = show;
 
   @override
   bool send(String message) {

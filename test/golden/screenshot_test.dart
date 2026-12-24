@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/theme.dart';
 import '../app_fonts.dart';
@@ -30,6 +31,10 @@ final _scenarios = {
   'engaged': () => MockDevice(),
   'disengaged': () => MockDevice(engaged: false),
   'parked': () => MockDevice(engaged: false, parked: true),
+  // standing at a light: how long, then when to go
+  'stopped': () => MockDevice(speed: 0, engaged: false, turning: true),
+  'lead_moved': () => MockDevice(speed: 0, engaged: false, told: Reminder.leadMoved),
+  'green_light': () => MockDevice(speed: 0, engaged: false, turning: true, told: Reminder.greenLight),
   // calibrationIncomplete: mid + normal, uncalibrated (no model overlay)
   'alert_calibrating': () => MockDevice(
     engaged: false,

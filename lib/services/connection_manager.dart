@@ -39,6 +39,9 @@ const _rediscoverDelay = Duration(seconds: 15);
 const _screenOnParked = 30; // s
 const _screenOnSearching = 180; // s
 
+// behind another app for the reminders, and nothing comes that they are made from: the car off, or the phone taken along
+const _backgroundIdle = 180; // s
+
 // TOP's last message to a live view it ends for the pairing code (webrtcd.py's drop_unpaired)
 const _pairingEnd = '{"type": "disconnect", "data": "pairing code required"';
 
@@ -76,6 +79,9 @@ class ConnectionManager {
   /// the live view needs the device's pairing code (its OpviewStreamPairing), and there's none here or it isn't the
   /// device's any more: ask for it, then paired(). Once until the next reconnect(), however often it's tried again
   void Function(String host)? onPairingNeeded;
+
+  /// behind another app (background) with nothing to stay connected for any more
+  void Function()? onBackgroundIdle;
 
   /// address typed in on the drives & settings pages: also used by the live view from now on
   void setManualHost(String host) {
@@ -115,6 +121,7 @@ class ConnectionManager {
   bool _pairingAsked = false;
   Timer? _watchTimer; // every second while the live view is open
   int _idle = 0; // s without anything to see
+  bool _background = false;
   bool _screenOn = true;
   String _streamType = 'road';
   String? _switchingTo; // the camera asked for on this connection
@@ -442,6 +449,10 @@ class ConnectionManager {
     final live = _uiState.isConnected && _uiState.feed == Feed.live;
     final parked = _uiState.isConnected && _uiState.feed == Feed.parked;
     _idle = live ? 0 : _idle + 1;
+    if (_background) {
+      if (_idle >= _backgroundIdle || _uiState.watchedElsewhere) onBackgroundIdle?.call();
+      return;
+    }
     final on = _idle < (parked ? _screenOnParked : _screenOnSearching);
     if (on != _screenOn) _keepScreenOn(on);
   }
@@ -521,12 +532,22 @@ class ConnectionManager {
     });
   }
 
+  /// the app is behind another one and stays connected (for the reminders' sound), without the picture. False: it's back
+  void setBackground(bool on) {
+    if (on == _background) return;
+    _background = on;
+    _idle = 0;
+    _transport.showVideo(!on);
+    if (!on && _watchTimer != null) _keepScreenOn(true);
+  }
+
   /// stop all activity — call when app goes to background
   void pause() {
     if (_paused) return;
     _paused = true;
     _setStatus('paused');
     _teardown();
+    setBackground(false); // the picture comes with the next connection
     _stopDiscovery(); // nothing's looked for with nobody there
     _setConnected(false); // what's on the screen is old when it's back
     _stopWatch();
@@ -539,6 +560,7 @@ class ConnectionManager {
     _uiState.watchedElsewhere = false;
     _setStatus('reconnecting…');
     _teardown();
+    setBackground(false);
     _setConnected(false);
     _retryCount = 0;
     _pairingAsked = false;

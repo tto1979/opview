@@ -17,6 +17,7 @@ import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/alert_renderer.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/stop_go_view.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 
 // -- border colors (augmented_road_view.py:23-27) --
@@ -106,6 +107,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                       children: [
                         HudRenderer(uiState: widget.uiState, scale: scale),
                         if (widget.uiState.top.isTop) TopHudLayer(uiState: widget.uiState, scale: scale),
+                        StopGoView(uiState: widget.uiState, scale: scale),
                         AlertRenderer(uiState: widget.uiState, scale: scale),
                       ],
                     ),

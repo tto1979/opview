@@ -48,6 +48,9 @@ class WebRTCTransport implements Transport {
   }
 
   @override
+  void showVideo(bool show) => _client.showVideo(show);
+
+  @override
   bool send(String message) => _client.send(message);
 
   @override

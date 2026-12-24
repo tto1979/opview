@@ -59,6 +59,8 @@ void main() {
       'top': {'api': 1, 'version': _deviceVersion},
     });
     expect(find.text(_deviceVersion), findsOneWidget);
+    await tester.ensureVisible(find.text('topview')); // under topview's own settings
+    await tester.pumpAndSettle();
     await tester.tap(find.text('topview'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));

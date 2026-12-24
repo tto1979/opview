@@ -18,6 +18,10 @@ import 'fake_connection.dart';
 const _host = 'comma.local'; // a name: not looked for among the phone's networks
 const _wakeLock = MethodChannel('com.ct921.topview/wake_lock');
 
+/// a moment's driving data
+const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveState", "data": {"enabled": true}}'
+    '{"type": "modelV2", "data": {}}';
+
 void main() {
   late UIState state;
   late FakeTransport transport;
@@ -399,6 +403,104 @@ void main() {
     expect(state.feed, Feed.live);
     expect(screen, [true, false, true]);
     await over(tester);
+  });
+
+  group('behind another app, for the reminders', () {
+    late int ended;
+
+    /// connected to a car that drives, then left
+    Future<void> leave(WidgetTester tester) async {
+      start(tester);
+      ended = 0;
+      manager.onBackgroundIdle = () => ended++;
+      await tester.pump();
+      await tester.pump();
+      state.applyDeviceState({'started': true});
+      transport.data.add(_drive);
+      await tester.pump();
+      expect(state.feed, Feed.live);
+      screen.clear();
+      manager.setBackground(true);
+    }
+
+    testWidgets('stays connected without the picture, and is there with it at once', (tester) async {
+      await leave(tester);
+      expect(transport.video, isFalse);
+      for (var i = 0; i < 400; i++) {
+        transport.data.add(_drive);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(ended, 0);
+      expect(transport.connects.length, 1);
+      expect(screen, isEmpty); // not its screen
+      manager.setBackground(false);
+      expect(transport.video, isTrue);
+      expect(screen, [true]);
+      expect(state.isConnected, isTrue);
+      expect(transport.connects.length, 1);
+      await over(tester);
+    });
+
+    testWidgets('lost: connected again, still without the picture', (tester) async {
+      await leave(tester);
+      transport.states.add(TransportState.failed);
+      await tester.pump();
+      expect(state.isConnected, isFalse);
+      await pass(tester, 3);
+      expect(transport.connects.length, 2);
+      expect(state.isConnected, isTrue);
+      expect(transport.video, isFalse);
+      expect(ended, 0);
+      await over(tester);
+    });
+
+    testWidgets('the phone taken along: over after 3 minutes, not before', (tester) async {
+      await leave(tester);
+      transport.failure = Exception('unreachable');
+      transport.states.add(TransportState.failed);
+      await pass(tester, 175);
+      expect(ended, 0);
+      await pass(tester, 10);
+      expect(ended, greaterThan(0));
+      manager.pause();
+      expect(transport.video, isTrue); // for the next connection
+      final before = (ended, transport.connects.length);
+      await pass(tester, 60);
+      expect((ended, transport.connects.length), before);
+      await over(tester);
+    });
+
+    testWidgets('the car off: over after 3 minutes as well, the screen left alone', (tester) async {
+      await leave(tester);
+      state
+        ..startFeed()
+        ..applyDeviceState({'started': false});
+      await pass(tester, 175);
+      expect(state.feed, Feed.parked);
+      expect(ended, 0);
+      expect(screen, isEmpty);
+      await pass(tester, 10);
+      expect(ended, greaterThan(0));
+      await over(tester);
+    });
+
+    testWidgets('another phone takes the live view: over at once', (tester) async {
+      await leave(tester);
+      transport.data.add('{"type": "disconnect", "data": "Another device has connected, closing this session."}');
+      await pass(tester, 2);
+      expect(ended, greaterThan(0));
+      await over(tester);
+    });
+
+    testWidgets('the view asked for again: with the picture', (tester) async {
+      await leave(tester);
+      manager.reconnect();
+      await tester.pump();
+      await tester.pump();
+      expect(transport.video, isTrue);
+      expect(transport.connects.length, 2);
+      await over(tester);
+    });
   });
 
   testWidgets('paused: what was on the screen is not taken for now when it is back', (tester) async {

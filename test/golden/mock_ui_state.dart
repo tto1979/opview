@@ -4,7 +4,9 @@
 import 'dart:convert';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
+import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
+import '../fixed_stop_go.dart';
 
 // the road, as test/golden/assets/road.jpg shows it (measured: the lane lines meet at 942, 562; 3.66 m between them)
 const _cameraHeight = 1.204; // m
@@ -28,6 +30,8 @@ class MockDevice {
   final String alertSize;
   final String alertStatus;
   final bool parked; // the car off a moment ago
+  final Reminder? told; // standing at a light, about to go
+  final bool turning;
 
   MockDevice({
     this.speed = 98,
@@ -38,10 +42,13 @@ class MockDevice {
     this.alertSize = 'none',
     this.alertStatus = 'normal',
     this.parked = false,
+    this.told,
+    this.turning = false,
   }) {
     // /api/init's top.hud
     applyTopHud(state, {'is_metric': true, 'speed_limit_mode': 1, 'tim_signals': true, 'personality_wheel': true});
     state.isConnected = true;
+    if (speed == 0) state.stopGo = FixedStopGo(told: told, seconds: 47);
     _liveMapData(900); // getting closer to the next limit: it shows
     _liveMapData(800);
     frame();
@@ -58,7 +65,13 @@ class MockDevice {
       'calStatus': calibrating ? 'uncalibrated' : 'calibrated',
       'height': calibrating ? <double>[] : [_cameraHeight],
     });
-    _send('carState', {'vEgo': speed / 3.6, 'vEgoCluster': speed / 3.6, 'vCruiseCluster': engaged ? 105.0 : 255.0});
+    _send('carState', {
+      'vEgo': speed / 3.6,
+      'vEgoCluster': speed / 3.6,
+      'vCruiseCluster': engaged ? 105.0 : 255.0,
+      'standstill': speed == 0,
+      'leftBlinker': turning,
+    });
     _send('selfdriveState', {
       'enabled': engaged,
       'engageable': true,
