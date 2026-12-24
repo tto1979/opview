@@ -1,0 +1,51 @@
+# TOP: one-off, the passphrase of topview's signing key lost: the same key under a new passphrase you know, so it can
+# go in TOPVIEW_KEY_PASSPHRASE here and in CT921/opview. The key doesn't change: installed APKs still update.
+#   1. Settings > Secrets and variables > Actions > New repository secret: TOPVIEW_NEW_PASSPHRASE, a new passphrase
+#      of 12 characters or more (keep it somewhere safe)
+#   2. Actions > Rekey signing key > Run workflow (on main)
+#   3. TOPVIEW_KEY_PASSPHRASE here and in CT921/opview set to the new one; TOPVIEW_NEW_PASSPHRASE can go
+# Neither passphrase is printed (scripts/rekey_signing_key.sh reads them from the environment).
+name: Rekey signing key
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: rekey
+
+jobs:
+  rekey:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: The same key under the new passphrase
+        env:
+          OLD: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
+          NEW: ${{ secrets.TOPVIEW_NEW_PASSPHRASE }}
+        run: |
+          if [ -z "$OLD" ] || [ -z "$NEW" ]; then
+            echo "::error::needs both TOPVIEW_KEY_PASSPHRASE (the passphrase now) and TOPVIEW_NEW_PASSPHRASE (the new one) secrets"
+            exit 1
+          fi
+          scripts/rekey_signing_key.sh android/app/topview.jks.enc
+
+      - name: Commit
+        run: |
+          git config user.name "【TIM】"
+          git config user.email "90225659+CT921@users.noreply.github.com"
+          git add android/app/topview.jks.enc
+          git commit -m "android: topview's signing key under a new passphrase (the same key)
+
+          Its passphrase was lost: the keystore's and the key's passwords and the file's encryption are now
+          TOPVIEW_NEW_PASSPHRASE's (scripts/rekey_signing_key.sh, the Rekey signing key workflow). Set
+          TOPVIEW_KEY_PASSPHRASE to it here and in CT921/opview."
+          git push origin HEAD:main
