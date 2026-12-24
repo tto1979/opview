@@ -76,7 +76,7 @@ class T {
   // stop-and-go reminders (stop_go_view.dart; the settings' section for them)
   static String get standing => _t('停等', 'Stopped');
   static String get leadMoved => _t('前車已起步', 'Car ahead moved');
-  static String get greenLight => _t('可能綠燈了', 'Light may be green');
+  static String get greenLight => _t('可能綠燈了', 'Green light?');
   static String get reminders => _t('起步提醒（只存在這支手機）', 'Stop-and-go reminders (kept on this phone)');
   static String get remindersShown => _t('起步提醒', 'Reminders');
   static String get remindersShownHint => _t(

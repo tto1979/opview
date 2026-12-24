@@ -41,6 +41,8 @@ void main() {
       ..info = DeviceInfo.fromInit(init);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text(appVersion), 200); // under topview's own settings
+    await tester.pumpAndSettle();
     expect(find.text(T.software), findsOneWidget);
     expect(find.text(appVersion), findsOneWidget);
   }
@@ -59,8 +61,6 @@ void main() {
       'top': {'api': 1, 'version': _deviceVersion},
     });
     expect(find.text(_deviceVersion), findsOneWidget);
-    await tester.ensureVisible(find.text('topview')); // under topview's own settings
-    await tester.pumpAndSettle();
     await tester.tap(find.text('topview'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
