@@ -226,10 +226,13 @@ void main() {
       await tester.tap(find.text(T.cancel));
       await tester.pumpAndSettle();
       await enter('user-1234', 'wrong');
+      await tester.pump(const Duration(seconds: 8)); // time to read what to do about it
       expect(find.text(T.navError('tdx_invalid')!), findsOneWidget);
       expect(find.text(T.tdxNone), findsOneWidget);
       await enter(' user-1234 ', 'right ');
       expect(asked.last.$2, {'client_id': 'user-1234', 'client_secret': 'right'});
+      expect(find.text(T.navTokenSaved), findsOneWidget); // at once, instead of the refusal
+      expect(find.text(T.navError('tdx_invalid')!), findsNothing);
       expect(find.text(T.tdxSet), findsOneWidget);
       expect(find.textContaining('right'), findsNothing); // the key isn't shown again
       verified = false;

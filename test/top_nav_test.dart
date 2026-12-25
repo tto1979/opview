@@ -152,7 +152,7 @@ void main() {
       // every code the device sends has its text (top/system/opview_api/nav.py)
       for (final code in ['bad_coordinates', 'query_required', 'link_away', 'link_failed', 'link_no_map', 'link_no_place',
           'needs_token', 'token_refused', 'search_failed', 'token_format', 'token_invalid', 'favorites_full',
-          'tdx_format', 'tdx_invalid']) {
+          'tdx_format', 'tdx_invalid', 'tdx_secret', 'tdx_refused']) {
         expect(T.navError(code), isNotNull, reason: code);
       }
     });

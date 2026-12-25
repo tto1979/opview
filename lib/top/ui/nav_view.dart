@@ -63,7 +63,10 @@ class _NavViewState extends State<NavView> {
     }
   }
 
-  void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  /// what came of it, instead of the last one's: long enough to read
+  void _snack(String text) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: text.length > 40 ? 12 : 4)));
 
   /// one change on the device (one at a time), what to tell about it, then the device's state again
   Future<void> _run(Future<String?> Function() action) async {

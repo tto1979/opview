@@ -208,7 +208,13 @@ class T {
         'token_invalid' => _t('Mapbox 說這個金鑰無效。', 'Mapbox says the token isn\'t valid.'),
         'favorites_full' => _t('最愛已滿。', 'Favorites are full.'),
         'tdx_format' => _t('Client Id 和 Client Secret 都要填，中間不能有空格。', 'Both the Client Id and the Client Secret, with no spaces in them.'),
-        'tdx_invalid' => _t('TDX 不接受這組金鑰，請確認兩個沒有填反。', 'TDX didn\'t take this key. Check that the two aren\'t swapped.'),
+        'tdx_invalid' => _t('TDX 找不到這個 Client Id，或金鑰還沒生效：請到 TDX 會員中心填完「資料加值應用說明」，按「儲存」。也請確認兩個沒有填反。',
+            'TDX doesn\'t know this Client Id, or the key isn\'t active yet: in TDX\'s Member Center, fill in what you use the data for and '
+                'press Save. Also check that the two aren\'t swapped.'),
+        'tdx_secret' => _t('TDX 說 Client Secret 不對，請到 TDX 會員中心重新複製。',
+            'TDX says the Client Secret is wrong. Copy it from TDX\'s Member Center again.'),
+        'tdx_refused' => _t('TDX 拒絕了這次連線，不一定是金鑰錯，請晚一點再試。',
+            'TDX refused the connection, not necessarily because of the key. Try again later.'),
         _ => null,
       };
 
