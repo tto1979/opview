@@ -242,6 +242,9 @@ void main() {
       device.says = answer(installed: {..._new, 'topview_out': false}, more: _nothing);
       await offer(tester); // not to be had yet
       expect(dialog, findsNothing);
+      device.says = answer(installed: {..._new, 'topview_url': 'https://github.com/a/opview'}, more: _nothing);
+      await offer(tester); // from somewhere else
+      expect(dialog, findsNothing);
       device.says = answer(installed: _new, more: _nothing);
       await offer(tester);
       await tester.tap(find.text(T.updateSkip));

@@ -70,7 +70,12 @@ jobs:
             echo "::error::the APK doesn't have the commit to show with its version (scripts/version_defines.sh)"
             exit 1
           fi
-          echo "version: $(scripts/version_defines.sh)"
+          defines=$(scripts/version_defines.sh)
+          echo "version: $defines"
+          if ! "$bt"/aapt2 dump badging "$apk" | grep "^package:" | grep -q "versionCode='${defines##*=}'"; then
+            echo "::error::the APK's version code isn't ${defines##*=} (scripts/version_defines.sh)"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v7
         with:

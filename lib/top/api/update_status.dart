@@ -1,6 +1,10 @@
 // TOP's software update as the device tells it (/api/update, top/system/opview_api/update.py), and which topview the TOP on the
 // device goes with. No widgets: see update_prompt.dart and update_page.dart
 
+/// where topview is released. The device says it too (top/TOPVIEW), but any device could: nothing is downloaded from elsewhere
+const topviewRepo = 'https://github.com/CT921/opview';
+final _topviewVersion = RegExp(r'^\d{1,4}(\.\d{1,4}){1,3}$');
+
 /// "0.2.1", "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)": the numbers at its start, [] without any
 List<int> versionNumbers(String version) =>
     [for (final n in (RegExp(r'^\d+(\.\d+)+').stringMatch(version.trim()) ?? '').split('.')) if (n.isNotEmpty) int.parse(n)];
@@ -76,7 +80,7 @@ class UpdateStatus {
   final String version; // installed
   final String branch;
   final String commit;
-  final String topview; // the one it goes with
+  final String topview; // the one it goes with, '' unless it's a version and nothing else: it's in the download's address
   final String topviewUrl;
   final bool topviewOut; // it can be downloaded
   final List<TopUpdate> updates; // the most important first
@@ -115,6 +119,7 @@ class UpdateStatus {
   factory UpdateStatus.fromJson(dynamic j) {
     final m = j is Map ? j : const {};
     final installed = m['installed'] is Map ? m['installed'] as Map : const {};
+    final topview = '${installed['topview'] ?? ''}';
     final ready = m['ready'];
     final updates = m['updates'];
     return UpdateStatus(
@@ -124,7 +129,7 @@ class UpdateStatus {
       version: '${installed['version'] ?? ''}',
       branch: '${installed['branch'] ?? ''}',
       commit: '${installed['commit'] ?? ''}',
-      topview: '${installed['topview'] ?? ''}',
+      topview: _topviewVersion.hasMatch(topview) ? topview : '',
       topviewUrl: '${installed['topview_url'] ?? ''}',
       topviewOut: installed['topview_out'] == true,
       updates: [if (updates is List) for (final u in updates.whereType<Map>()) TopUpdate.fromJson(u.cast<String, dynamic>())],
@@ -151,10 +156,10 @@ class UpdateStatus {
   /// the topview for the TOP that's on the device, when [app]'s version is an older one
   String? topviewFor(String app) => isNewer(topview, app) ? topview : null;
 
-  /// where to get it: the APK itself once it's out, for Android. The page with all of them else
+  /// where to get it: the APK itself once it's out, for Android. The page with all of them else. Null when the device names
+  /// another place than [topviewRepo] (GitHub doesn't tell capitals apart)
   Uri? topviewDownload({required bool android}) {
-    final page = Uri.tryParse(topviewUrl);
-    if (page == null || page.scheme != 'https' || page.host != 'github.com') return null;
-    return Uri.parse(android && topviewOut ? '$page/releases/download/v$topview/topview-$topview.apk' : '$page/releases');
+    if (topview.isEmpty || topviewUrl.toLowerCase() != topviewRepo.toLowerCase()) return null;
+    return Uri.parse(android && topviewOut ? '$topviewRepo/releases/download/v$topview/topview-$topview.apk' : '$topviewRepo/releases');
   }
 }

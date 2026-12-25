@@ -26,12 +26,14 @@ void main() {
 
   test('flutter build is given pubspec.yaml\'s version and the commit', () async {
     final version = RegExp(r'^version: *(\S+)$', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())![1]!;
+    final [major, minor, patch] = [for (final n in version.split('.')) int.parse(n)];
     final result = await Process.run('bash', ['scripts/version_defines.sh']);
     expect(result.exitCode, 0, reason: '${result.stderr}');
     expect(
       '${result.stdout}'.trim(),
       matches('^--dart-define=TOPVIEW_VERSION=${RegExp.escape(version)} --dart-define=TOPVIEW_COMMIT=[0-9a-f]{7,} '
-          r'--dart-define=TOPVIEW_DATE=\d{4}-\d\d-\d\d$'),
+          r'--dart-define=TOPVIEW_DATE=\d{4}-\d\d-\d\d '
+          '--build-number=${major * 10000 + minor * 100 + patch}\$'),
     );
   });
 

@@ -454,6 +454,41 @@ void main() {
       await over(tester);
     });
 
+    testWidgets('lost for longer than the retries: at its own address again, and no other looked for', (tester) async {
+      await leave(tester);
+      transport.failure = Exception('unreachable');
+      transport.states.add(TransportState.failed);
+      for (var i = 0; i < 60; i++) {
+        await pass(tester, 1);
+        expect(discovery.looking, isFalse, reason: '$i s');
+      }
+      discovery.found.add(DiscoveredDevice(host: '10.0.0.7', displayName: 'comma-x')); // on its way when the app was left
+      await pass(tester, 1);
+      expect(transport.connects.length, greaterThan(5));
+      transport.failure = null;
+      await pass(tester, 20);
+      expect(state.isConnected, isTrue);
+      expect({for (final (host, _) in transport.connects) host}, {_host});
+      expect(manager.knownHost, _host);
+      await over(tester);
+    });
+
+    testWidgets('left while it is looked for, and back: looked for again', (tester) async {
+      start(tester, prefs: {});
+      await tester.pump();
+      await tester.pump();
+      expect(discovery.looking, isTrue);
+      manager.setBackground(true);
+      expect(discovery.looking, isFalse);
+      await pass(tester, 40);
+      expect(discovery.looking, isFalse);
+      manager.reconnect();
+      await tester.pump();
+      await tester.pump();
+      expect(discovery.looking, isTrue);
+      await over(tester);
+    });
+
     testWidgets('the phone taken along: over after 3 minutes, not before', (tester) async {
       await leave(tester);
       transport.failure = Exception('unreachable');

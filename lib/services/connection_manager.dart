@@ -185,8 +185,9 @@ class ConnectionManager {
     });
   }
 
+  /// not behind another app: the phone may be on another network by then (taken along), where nobody asked for a scan
   Future<void> _startDiscovery() async {
-    if (_discovering) return; // already searching — avoid duplicate mDNS sessions
+    if (_discovering || _background) return; // already searching — avoid duplicate mDNS sessions
     _discovering = true;
     _deviceSub?.cancel();
     _deviceSub = _discovery.devices.listen(_onDeviceFound);
@@ -201,6 +202,7 @@ class ConnectionManager {
 
   /// first device found → connect (or update host if cached attempt is still in-flight)
   void _onDeviceFound(DiscoveredDevice device) {
+    if (_background) return; // found just as the app was left
     _knownHost = device.host;
     if (_uiState.isConnected) return; // already connected via cached host
     _host = device.host;
@@ -515,7 +517,7 @@ class ConnectionManager {
   }
 
   /// no device to connect to: look for it again in a while, and at the last address: a device that took longer to start than
-  /// the retries was never found where mDNS doesn't work (a phone's hotspot)
+  /// the retries was never found where mDNS doesn't work (a phone's hotspot). Behind another app at the last address only
   void _lookAgain() {
     _retryTimer?.cancel();
     _retryTimer = Timer(_rediscoverDelay, () async {
@@ -535,11 +537,13 @@ class ConnectionManager {
     });
   }
 
-  /// the app is behind another one and stays connected (for the reminders' sound), without the picture. False: it's back
+  /// the app is behind another one and stays connected (for the reminders' sound), without the picture, and with this device
+  /// only: no other is looked for. False: it's back
   void setBackground(bool on) {
     if (on == _background) return;
     _background = on;
     _idle = 0;
+    if (on) _stopDiscovery();
     _transport.showVideo(!on);
     if (!on && _watchTimer != null) _keepScreenOn(true);
   }

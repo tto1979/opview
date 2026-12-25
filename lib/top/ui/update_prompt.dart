@@ -63,6 +63,7 @@ String topviewButton(String version) => _android ? T.topviewGet(version) : T.top
 Future<void> offerTopview(BuildContext context, UpdateStatus status, {String app = appVersionNumber}) async {
   final needed = status.topviewFor(app);
   if (needed == null || !status.topviewOut || !status.offroad || status.working) return;
+  if (status.topviewDownload(android: _android) == null) return; // nowhere to get it
   final id = 'topview $needed';
   if (!await UpdatePrompts.instance.wants(id) || !context.mounted) return;
   final answer = await _ask(
