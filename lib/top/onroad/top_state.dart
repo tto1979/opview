@@ -476,6 +476,14 @@ class TopState {
 
   String get aheadDistanceText => distanceText(speedLimitAheadDistance);
 
+  /// how far a speed camera ahead is: counted down to it, in steps small enough to see it come closer
+  String countdownText(double d) {
+    if (isMetric) return d >= 1000 ? '${((d / 100).floor() / 10).toStringAsFixed(1)}${T.km}' : '${(d / 10).floor() * 10}${T.meter}';
+    final ft = d * _meterToFoot;
+    if (ft >= 1056) return '${((d * _meterToMile * 10).floor() / 10).toStringAsFixed(1)}${T.mile}';
+    return '${(ft / 50).floor() * 50}${T.foot}';
+  }
+
   /// how far ahead, as on the device's HUD
   String distanceText(double d) {
     int roundTo(double distance, int interval, int threshold) {

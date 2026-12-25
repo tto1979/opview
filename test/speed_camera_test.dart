@@ -98,6 +98,16 @@ void main() {
       expect(s.cameraLimitText, '37');
     });
 
+    test('counted down, every 10 m from 1 km on', () {
+      final s = TopState();
+      final metres = {1999.0: '1.9km', 1200.0: '1.2km', 1000.0: '1.0km', 999.0: '990m', 640.0: '640m', 45.0: '40m', 9.0: '0m'};
+      expect({for (final d in metres.keys) d: s.countdownText(d)}, metres);
+      expect({for (var d = 0; d < 1000; d++) s.countdownText(d.toDouble())}, hasLength(100));
+      s.isMetric = false;
+      final feet = {1609.4: '1.0mi', 322.0: '0.2mi', 321.0: '1050ft', 100.0: '300ft', 10.0: '0ft'};
+      expect({for (final d in feet.keys) d: s.countdownText(d)}, feet);
+    });
+
     test('the device\'s setting', () {
       final s = UIState();
       applyTopHud(s, {'speed_limit_sign': 'cameras'});
@@ -157,7 +167,7 @@ void main() {
       expect(tester.getCenter(find.text('60')).dx, closeTo(280 + 100, 2));
       expect(color(tester, '60'), TopColors.red);
       expect(find.text('CAMERA'), findsOneWidget);
-      expect(find.text('500m'), findsOneWidget);
+      expect(find.text('480m'), findsOneWidget);
       expect(find.text('70'), findsOneWidget); // in the box
       await pump(tester, {..._ahead, 'average': true}, speed: 55);
       expect(color(tester, '60'), TopColors.black);
@@ -194,8 +204,8 @@ void main() {
       T.zh = true;
       for (final size in const [Size(844, 390), Size(1280, 480), Size(1860, 1020), Size(1024, 768)]) {
         for (final (camera, texts) in [
-          ({..._ahead, 'average': true, 'distance': 1180.0}, ['區間測速', '1.2公里']),
-          (_ahead, ['測速照相', '500公尺']),
+          ({..._ahead, 'average': true, 'distance': 1280.0}, ['區間測速', '1.2公里']),
+          (_ahead, ['測速照相', '480公尺']),
           ({..._stretch, 'stretchLeft': 12400.0}, ['平均車速', '66', '剩 12.4公里']),
         ]) {
           await pump(tester, camera, size: size, plan: _plan(scc: true), speed: 120);

@@ -331,7 +331,7 @@ class TopHudLayer extends StatelessWidget {
       if (top.cameraSignShown()) {
         final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
         _signOf(out, sign, top.cameraLimitText, color, '');
-        _signBox(out, context, sign, top.cameraAverage ? T.averageCamera : T.speedCamera, top.distanceText(top.cameraDistance));
+        _signBox(out, context, sign, top.cameraAverage ? T.averageCamera : T.speedCamera, top.countdownText(top.cameraDistance));
         return;
       }
       if (top.stretchShown() && !top.roadSignShown) {
@@ -426,7 +426,7 @@ class TopHudLayer extends StatelessWidget {
     final cx = sign.center.dx;
     out.add(_textAt(T.averageSpeed, cx, sign.top + 18, 38, const Color(0xFFC8C8C8), FontWeight.w600));
     out.add(_textAt(top.stretchAverageText, cx, sign.top + 62, 84, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
-    out.add(_textAt(T.left(top.distanceText(top.stretchLeft)), cx, sign.top + 154, 36, const Color(0xFFBEBEBE), FontWeight.w400));
+    out.add(_textAt(T.left(top.countdownText(top.stretchLeft)), cx, sign.top + 154, 36, const Color(0xFFBEBEBE), FontWeight.w400));
   }
 
   /// speed limit assist waiting for the driver: +/- arrow towards the limit, bouncing
