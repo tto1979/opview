@@ -11,6 +11,7 @@ import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/freeway.dart';
+import 'package:opview/top/onroad/freeway_box.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_live.dart';
@@ -191,11 +192,14 @@ void main() {
     testWidgets('the key only with it on', (tester) async {
       final asked = await pump(tester, status());
       expect(find.text(T.tdxNone), findsNothing);
+      expect(find.text(T.dropReminder), findsNothing);
       await tester.tap(find.text(T.freewayEnabled));
       await tester.pumpAndSettle();
       expect(asked.single.$1, '/api/nav/freeway');
       expect(asked.single.$2, {'enabled': true});
       expect(find.text(T.tdxNone), findsOneWidget);
+      expect(find.text(T.dropReminder), findsOneWidget); // and what this phone tells of it
+      expect(find.text(T.freewayVoice), findsOneWidget);
     });
 
     testWidgets('set, refused, removed', (tester) async {

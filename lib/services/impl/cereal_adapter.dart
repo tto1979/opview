@@ -116,7 +116,7 @@ class CerealAdapter implements TelemetryAdapter {
         state.top.applyNavInstruction(data, valid: valid);
         return false;
       case 'freewayTrafficTOP': // invalid off the freeway, or with no data yet
-        state.top.applyFreewayTrafficTOP(data, valid: valid);
+        state.applyFreewayTraffic(data, valid: valid);
         return false;
       default:
         return false;

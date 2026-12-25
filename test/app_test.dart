@@ -11,6 +11,8 @@ import 'package:opview/app.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/onroad/freeway.dart';
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/services/reminders.dart';
@@ -269,6 +271,25 @@ void main() {
         await lifecycle(tester, leave);
         expect(state.isConnected, isFalse);
         await lifecycle(tester, back);
+      });
+    });
+
+    testWidgets('for the freeway\'s alone too, while the device sends it', (tester) async {
+      await watch(tester, prefs: {'reminders': false}, () async {
+        expect(told(), isEmpty);
+        state
+          ..applyFreewayTraffic({'items': <Object>[]}, valid: false) // turned on, not on a freeway now
+          ..notifyNow();
+        expect(told(), [true]);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isTrue);
+        state.onFreewayNotice!(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000)));
+        await tester.pump();
+        expect(calls.last.method, 'speak');
+        expect((calls.last.arguments as Map)['text'], contains(T.zh ? '有事故' : 'an accident'));
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(transport.connects.length, 1);
       });
     });
 

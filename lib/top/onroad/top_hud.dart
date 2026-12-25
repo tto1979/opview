@@ -17,6 +17,7 @@ import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/freeway.dart';
+import 'package:opview/top/onroad/freeway_box.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
 const _signY = 45.0;

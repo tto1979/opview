@@ -11,6 +11,7 @@ import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/version.dart';
+import 'package:opview/top/ui/freeway_reminders.dart';
 
 class SettingsView extends StatefulWidget {
   final DeviceApi api;
@@ -69,6 +70,10 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  /// how the device's freeway traffic goes: there while it's on, the last of its settings
+  static const _freewayStatus = 'FreewayTrafficStatus';
+  bool get _freewayOn => _sections?.any((s) => s.items.any((i) => i.key == _freewayStatus)) ?? false;
+
   @override
   Widget build(BuildContext context) {
     final sections = _sections;
@@ -98,7 +103,10 @@ class _SettingsViewState extends State<SettingsView> {
         children: [
           for (final section in sections) ...[
             _title(section.title),
-            for (final item in section.items) _item(item),
+            for (final item in section.items) ...[
+              _item(item),
+              if (item.key == _freewayStatus) const FreewayReminders(),
+            ],
           ],
           _title(T.reminders),
           ListenableBuilder(listenable: Reminders.instance, builder: (context, _) => _reminders()),
@@ -142,9 +150,10 @@ class _SettingsViewState extends State<SettingsView> {
               listen(T.greenLight, Reminder.greenLight),
             ]),
           ),
-          toggle(T.reminderBackground, T.reminderBackgroundHint, settings.background, (on) => settings.background = on),
         ],
         toggle(T.reminderTimer, T.reminderTimerHint, settings.timer, (on) => settings.timer = on),
+        if (settings.sounds || _freewayOn && settings.freewaySounds)
+          toggle(T.reminderBackground, T.reminderBackgroundHint, settings.background, (on) => settings.background = on),
       ],
     );
   }

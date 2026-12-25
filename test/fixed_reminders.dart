@@ -1,5 +1,6 @@
-// the stop-and-go reminders as a test says, whatever the time
+// the reminders as a test says, whatever the time
 
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 
 class FixedStopGo extends StopGo {
@@ -13,4 +14,13 @@ class FixedStopGo extends StopGo {
 
   @override
   double? standing(double now) => seconds;
+}
+
+class FixedFreewayNotices extends FreewayNotices {
+  final FreewayNotice? told;
+
+  FixedFreewayNotices(this.told);
+
+  @override
+  FreewayNotice? showing(double now) => told;
 }
