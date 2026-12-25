@@ -200,7 +200,8 @@ void main() {
         ]) {
           await pump(tester, camera, size: size, plan: _plan(scc: true), speed: 120);
           final max = tester.getRect(find.text('最大 120'));
-          final speed = tester.getRect(find.text('120'));
+          final scale = size.height / 1020; // three digits, as wide as OpFont's
+          final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.625 * 176 * scale, height: 176 * scale);
           for (final text in texts) {
             // centered in more room than it takes: the words themselves
             final words = find.descendant(of: find.text(text), matching: find.byType(RichText));
