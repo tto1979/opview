@@ -97,11 +97,13 @@ void main() {
     Future<void> offer(WidgetTester tester, {String app = '0.2.1'}) async {
       result = null;
       await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async => result = await offerUpdate(context, device.api(),
-                onUpdate: (u) => wanted.add(u.branch), stillWanted: () => still, app: app),
-            child: const Text('look'),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await offerUpdate(context, device.api(),
+                  onUpdate: (u) => wanted.add(u.branch), stillWanted: () => still, app: app),
+              child: const Text('look'),
+            ),
           ),
         ),
       ));
@@ -254,9 +256,10 @@ void main() {
         ..physicalSize = size ?? const Size(393, 873)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox()); // a dialog left open too
       await tester.pumpWidget(MaterialApp(
         home: UpdatePage(
-            key: UniqueKey(), api: device.api(), start: start ? UpdateStatus.fromJson(answer()).offer : null, onUpdated: () => updated++, app: app),
+            api: device.api(), start: start ? UpdateStatus.fromJson(answer()).offer : null, onUpdated: () => updated++, app: app),
       ));
       await settle(tester);
       expect(tester.takeException(), isNull);
@@ -268,7 +271,8 @@ void main() {
     testWidgets('downloaded, restarted, and then the topview', (tester) async {
       device.says = answer(more: {'state': 'starting'}, installed: {'topview': '0.2.2'});
       await show(tester, start: true);
-      expect(device.posts, [('/api/update/start', {'branch': 'TOP1002', 'commit': '1a2b3c4'})]);
+      expect(device.posts.single.$1, '/api/update/start');
+      expect(device.posts.single.$2, {'branch': 'TOP1002', 'commit': '1a2b3c4'});
       for (final state in ['starting', 'downloading', 'finalizing', 'restarting']) {
         device.says = answer(more: {'state': state}, installed: {'topview': '0.2.2'});
         await settle(tester, 3);

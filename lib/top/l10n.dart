@@ -120,9 +120,9 @@ class T {
       'The device has TOP $top now, which goes with topview $needed. This phone has $app.');
   static String get topviewHow => _t('下載後點開安裝就好，設定和配對碼都會留著。', 'Open the download to install it. Settings and the pairing code stay.');
   static String get topviewFits => _t('和車機的 TOP 相符', 'Goes with the TOP on the device');
-  static String topviewNotOut(String version) => _t('車機搭配的 topview $version 還沒發佈', 'topview $version for this TOP isn\'t out yet');
+  static String topviewNotOut(String version) => _t('車機搭配的 topview $version 還沒發布', 'topview $version for this TOP isn\'t out yet');
   static String topviewGet(String version) => _t('下載 topview $version', 'Get topview $version');
-  static String get topviewPage => _t('看發佈頁', 'See the releases');
+  static String get topviewPage => _t('看發布頁', 'See the releases');
   static String get linkCopied => _t('打不開瀏覽器，已複製連結', 'Couldn\'t open a browser, the link is copied');
   static String get localBuild => _t('自行編譯的版本', 'local build');
   static String get versionsCopied => _t('已複製版本資訊', 'Versions copied');

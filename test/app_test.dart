@@ -385,7 +385,9 @@ void main() {
         expect(find.text(T.updateFound), findsNothing);
         await pass(11); // the device is looked at every 10 s. As if it were parked again, here
         expect(find.text(T.updateFound), findsNothing); // the last picture is still there, or not yet
-        state.applyDeviceState({'started': false});
+        state
+          ..startFeed()
+          ..applyDeviceState({'started': false});
         await pass(15);
         expect(find.text(T.updateFound), findsOneWidget);
         await tester.tap(find.text(T.updateLater));
