@@ -275,7 +275,7 @@ class _UpdatePageState extends State<UpdatePage> {
             hint: status.topviewOut ? T.topviewWhy(shortVersion(status.version), needed, widget.app) : null,
             color: Theme.of(context).colorScheme.primary,
             button: status.topviewOut
-                ? FilledButton(onPressed: () => getTopview(context, status), child: Text(T.topviewGet(needed)))
+                ? FilledButton(onPressed: () => getTopview(context, status), child: Text(topviewButton(needed)))
                 : OutlinedButton(onPressed: () => getTopview(context, status), child: Text(T.topviewPage))),
     ];
   }

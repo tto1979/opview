@@ -54,6 +54,11 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   return true;
 }
 
+/// there's an APK to open, on iOS only the page
+bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
+String topviewButton(String version) => _android ? T.topviewGet(version) : T.topviewPage;
+
 /// the topview for the TOP that's on the device, once it can be downloaded
 Future<void> offerTopview(BuildContext context, UpdateStatus status, {String app = appVersionNumber}) async {
   final needed = status.topviewFor(app);
@@ -63,8 +68,8 @@ Future<void> offerTopview(BuildContext context, UpdateStatus status, {String app
   final answer = await _ask(
     context,
     title: T.topviewOld,
-    body: [T.topviewWhy(shortVersion(status.version), needed, app), T.topviewHow],
-    yes: T.topviewGet(needed),
+    body: [T.topviewWhy(shortVersion(status.version), needed, app), if (_android) T.topviewHow],
+    yes: topviewButton(needed),
   );
   switch (answer) {
     case _Answer.now:
@@ -80,7 +85,7 @@ Future<void> offerTopview(BuildContext context, UpdateStatus status, {String app
 
 /// in the phone's browser, or the link copied without one
 Future<void> getTopview(BuildContext context, UpdateStatus status) async {
-  final link = status.topviewDownload(android: defaultTargetPlatform == TargetPlatform.android);
+  final link = status.topviewDownload(android: _android);
   if (link == null || await openLink(link)) return;
   await Clipboard.setData(ClipboardData(text: '$link'));
   if (!context.mounted) return;
@@ -93,13 +98,14 @@ Future<bool> confirmUpdate(BuildContext context, UpdateStatus status, TopUpdate 
 
 Future<_Answer?> _askTop(BuildContext context, UpdateStatus status, TopUpdate update, {bool tapped = false}) {
   final ready = status.isReady(update);
+  final again = update.version.isNotEmpty && shortVersion(update.version) == shortVersion(status.version);
   return _ask(
     context,
-    title: tapped ? T.update : T.updateFound,
+    title: tapped ? T.update : (again ? T.updateAgain : T.updateFound),
     head: update.name,
     detail: update.detail,
     body: [
-      T.updateFrom(status.version.isEmpty ? status.branch : 'TOP ${shortVersion(status.version)}'),
+      again ? T.updateAgainHow : T.updateFrom(status.version.isEmpty ? status.branch : 'TOP ${shortVersion(status.version)}'),
       ready ? T.updateReadyHow : T.updateHow,
       if (status.metered && !ready) T.updateMetered,
     ],

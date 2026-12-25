@@ -62,6 +62,8 @@ class T {
   static String get update => _t('軟體更新', 'Software update');
   static String get updateFound => _t('有新版 TOP', 'A new TOP is out');
   static String updateFrom(String version) => _t('車機目前是 $version', 'The device has $version');
+  static String get updateAgain => _t('這版 TOP 有更新', 'This TOP was updated');
+  static String get updateAgainHow => _t('版本號和車機目前的一樣，內容比較新。', 'The same version as the device has, with newer contents.');
   static String get updateHow => _t('車機會下載新版，完成後自己重開機換上，通常要幾分鐘。期間請不要發動車子。',
       'The device downloads it and restarts by itself, usually within minutes. Leave the car off meanwhile.');
   static String get updateReadyHow => _t('車機已經下載好，重開機就會換上。', 'The device has downloaded it: it only has to restart.');

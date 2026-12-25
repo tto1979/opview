@@ -148,6 +148,26 @@ void main() {
       expect((dialog.evaluate().length, opened.length), (0, 0));
     });
 
+    testWidgets('the same version built again: said so', (tester) async {
+      (device.says['updates'] as List).first.addAll({'kind': 'branch', 'branch': 'TOP1001', 'version': '1.0.0.1 DEV. - 2026.12.26'});
+      await offer(tester);
+      expect(find.text(T.updateAgain), findsOneWidget);
+      expect(find.text(T.updateAgainHow), findsOneWidget);
+      expect(find.text(T.updateFound), findsNothing);
+      expect(find.text(T.updateFrom('TOP 1.0.0.1')), findsNothing);
+    });
+
+    testWidgets('iOS: the page with the topviews, there is nothing to open there', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      device.says = answer(installed: _new, more: _nothing);
+      await offer(tester);
+      expect(find.text(T.topviewHow), findsNothing);
+      await tester.tap(find.text(T.topviewPage));
+      await settle(tester);
+      debugDefaultTargetPlatformOverride = null; // before the test's end, or it fails
+      expect(opened, ['open https://github.com/CT921/opview/releases']);
+    });
+
     testWidgets('waited for while the device looks', (tester) async {
       device.says = answer(more: {'checking': true, ..._nothing});
       device.after[3] = () => device.says = answer();
