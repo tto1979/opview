@@ -160,8 +160,8 @@ This bumps `pubspec.yaml`, commits, tags, and pushes. GitHub Actions CI then bui
 
 | Branch | Description |
 |--------|-------------|
-| `main` | Stable release |
-| `perf-optimizations` | Experimental performance improvements |
+| `main` | The only branch that is worked on: every change goes straight here, and the tests and builds run here |
+| `release` | `main` as it was when it was released, nothing is changed there |
 
 ## Ported From
 

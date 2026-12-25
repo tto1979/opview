@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'top-*']
+    branches: [main]
   workflow_dispatch:  # build again from the Actions tab (e.g. after adding the signing secret)
   pull_request:
     branches: [main]
