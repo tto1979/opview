@@ -349,6 +349,15 @@ void main() {
       expect(find.text(T.updateSame), findsNothing);
       expect(enabled(tester, now), isTrue); // again
       expect(find.byType(AlertDialog), findsNothing);
+
+      // another one came than was confirmed: asked again, without the device's own words
+      device.says = answer(more: {'state': 'downloading'});
+      await show(tester, start: true);
+      device.says = answer(more: {'failed': 'update_changed', 'error': 'TOP1002 ddddddd, not bbbbbbb'});
+      await settle(tester, 3);
+      expect(find.text(T.updateFailed('update_changed', '')), findsOneWidget);
+      expect(find.textContaining('ddddddd, not'), findsNothing);
+      expect(enabled(tester, now), isTrue);
     });
 
     testWidgets('chosen on the page: asked once, refused by the device', (tester) async {
@@ -439,6 +448,7 @@ void main() {
             {'state': 'downloading'},
             {'failed': 'update_failed', 'error': 'fatal: unable to access \'https://github.com/CT921/openpilot.git/\': Could not resolve host'},
             {'failed': 'update_no_answer', ..._nothing},
+            {'failed': 'update_changed', 'error': 'TOP1002 ddddddd, not bbbbbbb'},
           ]) {
             device.says = answer(more: more, installed: {'topview': '0.2.2'});
             await show(tester, size: size);
