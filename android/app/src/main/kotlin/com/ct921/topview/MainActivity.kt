@@ -26,6 +26,7 @@ class MainActivity: FlutterActivity() {
     private val ORIENTATION_CHANNEL = "com.ct921.topview/orientation"
     private val REMINDER_CHANNEL = "com.ct921.topview/reminders"
     private val LINK_CHANNEL = "com.ct921.topview/link"
+    private val VOICE_CHANNEL = "com.ct921.topview/voice"
 
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
@@ -38,6 +39,7 @@ class MainActivity: FlutterActivity() {
     private val reminderSound by lazy { ReminderSound(this) }
     private var reminderVoice: ReminderVoice? = null
     private var backgroundTexts: Map<String, String>? = null
+    private var phoneVoice: PhoneVoice? = null // while the page that uses it is open
 
     private var shareChannel: MethodChannel? = null
     private var pendingShare: String? = null  // the share topview was opened with, until the app asks for it
@@ -121,6 +123,8 @@ class MainActivity: FlutterActivity() {
         reminderSound.stop()
         reminderVoice?.close()
         reminderVoice = null
+        phoneVoice?.close()
+        phoneVoice = null
         super.onDestroy()
     }
 
@@ -174,6 +178,23 @@ class MainActivity: FlutterActivity() {
                     }
                     else -> result.notImplemented()
                 }
+            }
+        }
+        // TOP: the phone's voice for the device (lib/top/services/phone_voice.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL).setMethodCallHandler { call, result ->
+            fun voice() = phoneVoice ?: PhoneVoice(this).also { phoneVoice = it }
+            val text = call.argument<String>("text") ?: ""
+            val name = call.argument<String>("voice") ?: ""
+            when (call.method) {
+                "voices" -> voice().voices { result.success(it) }
+                "synthesize" -> voice().synthesize(text, name) { result.success(it) }
+                "listen" -> voice().listen(text, name) { result.success(it) }
+                "close" -> {
+                    phoneVoice?.close()
+                    phoneVoice = null
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
         // TOP: drive downloads (lib/top/services/downloader.dart)

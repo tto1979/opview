@@ -53,7 +53,11 @@ void main() {
       expect(shown(_known), (false, false, false, 70));
       expect(shown(_ahead), (false, true, false, 70));
       expect(shown(_stretch), (false, false, true, 70));
+      // in a stretch the next camera's only if it comes before its end: the stretch's own stays till then
       expect(shown({..._stretch, ..._ahead}), (false, true, false, 70));
+      for (final (distance, before) in [(1699.0, true), (1701.0, false), (1990.0, false)]) {
+        expect(shown({..._stretch, ..._ahead, 'distance': distance}), (false, before, !before, 70));
+      }
       expect(shown(_known, active: false), (false, false, false, null));
       // the setting: always
       expect(shown(_known, always: true), (true, false, false, null));
@@ -93,6 +97,11 @@ void main() {
         s.applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchAverage': average * _kph}});
         expect((s.stretchOverspeed, s.stretchAverageText), (over, text));
       }
+      // the stretch's limit on the sign, by the speed now
+      s.applyLongitudinalPlanTOP(_plan());
+      s.applyLiveMapDataTOP({'speedCamera': _stretch});
+      expect(s.cameraLimitText, '70');
+      expect([70.0, 71.0].map(s.cameraOverspeed).toList(), [false, true]);
       s.isMetric = false;
       s.applyLiveMapDataTOP({'speedCamera': _ahead});
       expect(s.cameraLimitText, '37');
@@ -177,9 +186,11 @@ void main() {
       expect(find.text('CAMERA'), findsNothing);
     });
 
-    testWidgets('區間測速: the average and what\'s left', (tester) async {
+    testWidgets('區間測速: the sign stays, with the average and what\'s left', (tester) async {
       await pump(tester, _stretch);
-      expect(find.text('AVG SPEED'), findsOneWidget);
+      expect(find.text('70'), findsNWidgets(2)); // the sign's, and in the box
+      expect(tester.getCenter(find.text('70').last).dx, closeTo(280 + 100, 2));
+      expect(tester.getTopLeft(find.text('AVG SPEED')).dy, greaterThan(45 + 204));
       expect(color(tester, '66'), TopColors.white);
       expect(find.text('1.8km left'), findsOneWidget);
       await pump(tester, {..._stretch, 'stretchAverage': 75 * _kph});
@@ -196,6 +207,7 @@ void main() {
       expect(find.text('CAMERA'), findsOneWidget);
       await pump(tester, _stretch, setSpeed: -1);
       expect(find.text('AVG SPEED'), findsOneWidget);
+      expect(find.text('70'), findsOneWidget);
       await pump(tester, _known, setSpeed: -1, hud: {'speed_limit_sign': 'always'});
       expect(find.text('70'), findsNothing);
     });
@@ -217,7 +229,7 @@ void main() {
             final words = find.descendant(of: find.text(text), matching: find.byType(RichText));
             final width = tester.renderObject<RenderParagraph>(words).getMaxIntrinsicWidth(double.infinity);
             final shown = Rect.fromCenter(center: tester.getCenter(words), width: width, height: tester.getSize(words).height);
-            expect(shown.left, greaterThan(max.right), reason: '$text, $size');
+            expect(shown.overlaps(max), isFalse, reason: '$text, $size');
             expect(shown.overlaps(speed), isFalse, reason: '$text, $size');
           }
         }

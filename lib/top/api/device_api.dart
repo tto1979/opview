@@ -6,7 +6,9 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:opview/top/api/camera_voice_status.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,10 +68,12 @@ class DeviceInfo {
   final String dongleId;
   final String version;
   final String deviceType;
+  final bool cameraVoice; // it takes this phone's voice for the speed camera's words
 
   const DeviceInfo({
     required this.flavor,
     required this.isOffroad,
+    this.cameraVoice = false,
     this.dongleId = '',
     this.version = '',
     this.deviceType = '',
@@ -84,6 +88,7 @@ class DeviceInfo {
         dongleId: '${top['dongle_id'] ?? ''}',
         version: '${top['version'] ?? ''}',
         deviceType: '${top['device_type'] ?? ''}',
+        cameraVoice: top['camera_voice'] == true,
       );
     }
     return DeviceInfo(flavor: ApiFlavor.dashy, isOffroad: j['isOffroad'] != false);
@@ -533,6 +538,23 @@ class DeviceApi {
   /// what's downloaded already: the device restarts with it
   Future<UpdateStatus> installUpdate() async =>
       UpdateStatus.fromJson(await _json('POST', '/api/update/install', body: const <String, dynamic>{}));
+
+  // the speed camera's words in this phone's voice
+  bool get hasCameraVoice => info?.cameraVoice ?? false;
+
+  Future<CameraVoiceStatus> cameraVoice() async => CameraVoiceStatus.fromJson(await _json('GET', '/api/camera_voice'));
+
+  /// sentence by sentence, used only once the device has all of them (saveCameraVoice)
+  Future<void> startCameraVoice() async => _json('POST', '/api/camera_voice/start', body: const <String, dynamic>{});
+
+  Future<void> sendCameraVoiceClip(String name, Uint8List wav) async =>
+      _json('POST', '/api/camera_voice/clip', body: {'name': name, 'wav': base64Encode(wav)});
+
+  Future<CameraVoiceStatus> saveCameraVoice(String voice) async =>
+      CameraVoiceStatus.fromJson(await _json('POST', '/api/camera_voice/save', body: {'voice': voice}));
+
+  Future<CameraVoiceStatus> resetCameraVoice() async =>
+      CameraVoiceStatus.fromJson(await _json('POST', '/api/camera_voice/reset', body: const <String, dynamic>{}));
 
   Uri routeManifest(String route) => _withToken('/api/manifest.m3u8', {'route': route});
   Uri fileManifest(String file) => _withToken('/api/manifest.m3u8', {'file': file});

@@ -335,7 +335,9 @@ class TopHudLayer extends StatelessWidget {
         return;
       }
       if (top.stretchShown() && !top.roadSignShown) {
-        _stretch(out, sign);
+        final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
+        _signOf(out, sign, top.cameraLimitText, color, '');
+        _stretch(out, context, sign);
         return;
       }
       show = top.roadSignShown;
@@ -344,7 +346,7 @@ class TopHudLayer extends StatelessWidget {
     _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
     if (preActive) return;
     if (top.stretchShown()) {
-      _stretch(out, sign.shift(Offset(0, sign.height + 10)));
+      _stretch(out, context, sign);
     } else if (top.showSpeedLimitAhead) {
       _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', top.aheadDistanceText);
     }
@@ -418,15 +420,19 @@ class TopHudLayer extends StatelessWidget {
     if (!small) out.add(_textAt(note, cx, y + 110, 40, const Color(0xFFB4B4B4), FontWeight.w400));
   }
 
-  /// 區間測速: the average speed since its start, and what's left of it, in the sign's place or below it
-  void _stretch(List<Widget> out, Rect sign) {
+  /// 區間測速, below the sign: the average speed since its start, and what's left of it, counted down to its end
+  void _stretch(List<Widget> out, BuildContext context, Rect sign) {
     final top = uiState.top;
-    out.add(_box(_r(sign.left - 8, sign.top, sign.width + 16, sign.height),
-        color: const Color(0xA6000000), radius: 20, border: const Color(0x4BFFFFFF), borderWidth: 3));
+    final left = T.left(top.countdownText(top.stretchLeft));
+    final widest = max(_widthOf(context, T.averageSpeed, 40, FontWeight.w600), _widthOf(context, left, 46, FontWeight.w700));
+    final w = max(170.0, widest + 32);
+    final y = sign.bottom + 10;
+    out.add(_box(_r(sign.center.dx - w / 2, y, w, 184),
+        color: const Color(0xB4000000), radius: 16, border: const Color(0x64FFFFFF), borderWidth: 3));
     final cx = sign.center.dx;
-    out.add(_textAt(T.averageSpeed, cx, sign.top + 18, 38, const Color(0xFFC8C8C8), FontWeight.w600));
-    out.add(_textAt(top.stretchAverageText, cx, sign.top + 62, 84, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
-    out.add(_textAt(T.left(top.countdownText(top.stretchLeft)), cx, sign.top + 154, 36, const Color(0xFFBEBEBE), FontWeight.w400));
+    out.add(_textAt(T.averageSpeed, cx, y + 8, 40, const Color(0xFFC8C8C8), FontWeight.w600));
+    out.add(_textAt(top.stretchAverageText, cx, y + 50, 76, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
+    out.add(_textAt(left, cx, y + 128, 46, TopColors.white, FontWeight.w700));
   }
 
   /// speed limit assist waiting for the driver: +/- arrow towards the limit, bouncing

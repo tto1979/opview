@@ -407,6 +407,38 @@ class T {
           'roadworks that block a lane, broken-down cars and restrictions (from 2 km). A drop in speed is spoken too. With '
           'the phone\'s text-to-speech, from its own speaker.');
   static String get tryIt => _t('試聽', 'Listen');
+
+  // the speed camera's words on the device in this phone's voice (camera_voice_page.dart)
+  static String get cameraVoice => _t('測速點語音', 'Speed camera voice');
+  static String get cameraVoiceChange => _t('換成手機的台灣語音', 'Use this phone\'s Taiwanese voice');
+  static String get cameraVoiceNow => _t('車機現在的聲音', 'The device\'s voice now');
+  static String get cameraVoiceBuiltIn => _t('內建的聲音', 'TOP\'s own');
+  static String get cameraVoiceReset => _t('改回內建', 'Use TOP\'s own');
+  static String get cameraVoiceIncomplete => _t('TOP 更新後多了新的句子，請再傳一次；傳好之前先用內建的聲音。',
+      'This TOP version says more than before: send your phone\'s voice again. TOP\'s own is used until then.');
+  static String get cameraVoiceDone => _t('換好了，下次發動就用這個聲音。', 'Done. The device speaks with it from the next drive on.');
+  static String get cameraVoiceOff => _t('車機的「測速點語音」沒有打開，或車機語言不是中文，所以現在不會唸出來。',
+      'The device doesn\'t say anything now: its "Speed Camera Voice" is off, or its language isn\'t Chinese.');
+  static String get cameraVoiceOnroad => _t('行駛中不能換，請停車熄火後再試。', 'Not while driving: park and turn the car off first.');
+  static String get cameraVoiceUse => _t('換成這個聲音', 'Use this voice');
+  static String cameraVoiceHint(int sentences) => _t('手機會唸好 $sentences 句傳進車機，大約一兩分鐘。之後車機自己播放，不用連著手機。',
+      'The phone speaks $sentences sentences and sends them to the device, a minute or two. The device plays them itself then, without the phone.');
+  static String cameraVoiceSending(int sent, int all) => _t('傳送中：$sent／$all 句', 'Sending: $sent of $all sentences');
+  static String get cameraVoiceStay => _t('請留在這一頁，全部傳完才會換上。', 'Stay on this page: it\'s used only once all of them are there.');
+  static String? cameraVoiceError(String? code) => switch (code) {
+        'onroad' => cameraVoiceOnroad,
+        'voice_silent' || 'voice_clip' => phoneVoiceFailed,
+        'voice_missing' => _t('傳送中斷了，請再傳一次。車機還是用原來的聲音。', 'It was interrupted: send it again. The device keeps the voice it had.'),
+        _ => null,
+      };
+  static String get phoneVoices => _t('這支手機的台灣語音', 'This phone\'s Taiwanese voices');
+  static String phoneVoice(int number) => _t('手機語音 $number', 'Phone voice $number');
+  static String get phoneVoiceOnly => _t('手機的台灣語音', 'The phone\'s Taiwanese voice');
+  static String get phoneVoiceAndroid => _t('目前只有 Android 手機可以把聲音傳進車機。', 'Only Android phones can send their voice to the device for now.');
+  static String get phoneVoiceMissing => _t('這支手機沒有台灣中文語音。請到手機設定的「文字轉語音」選 Google 的引擎，下載「中文（台灣）」，再回來按重試。',
+      'This phone has no Taiwanese Chinese voice. In its text-to-speech settings pick Google\'s engine, download "Chinese (Taiwan)", then retry.');
+  static String get phoneVoiceFailed => _t('手機唸不出來，請再試一次或換一個聲音。車機還是用原來的聲音。',
+      'The phone couldn\'t speak it: try again, or another voice. The device keeps the voice it had.');
   static String get voiceMissing => _t('這支手機現在不能唸中文，提醒會改用提示音。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',
       'This phone can\'t speak English now, a sound is used instead. Install a voice for it in the phone\'s text-to-speech settings.');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');

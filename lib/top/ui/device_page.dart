@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/ui/camera_voice_page.dart';
 import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/routes_view.dart';
@@ -243,7 +244,14 @@ class _DevicePageState extends State<DevicePage> {
       index: tab,
       children: [
         RoutesView(api: api, onUnpaired: _repair),
-        SettingsView(api: api, onUnpaired: _repair, onUpdate: api.hasUpdateApi ? () => _openUpdate(api) : null),
+        SettingsView(
+          api: api,
+          onUnpaired: _repair,
+          onUpdate: api.hasUpdateApi ? () => _openUpdate(api) : null,
+          onCameraVoice: api.hasCameraVoice
+              ? () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CameraVoicePage(api: api)))
+              : null,
+        ),
         if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
       ],
     );

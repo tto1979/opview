@@ -20,7 +20,10 @@ class SettingsView extends StatefulWidget {
   /// to the software update's page
   final VoidCallback? onUpdate;
 
-  const SettingsView({super.key, required this.api, required this.onUnpaired, this.onUpdate});
+  /// the speed camera's words in this phone's voice, null on a device without it
+  final VoidCallback? onCameraVoice;
+
+  const SettingsView({super.key, required this.api, required this.onUnpaired, this.onUpdate, this.onCameraVoice});
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -109,6 +112,8 @@ class _SettingsViewState extends State<SettingsView> {
             for (final item in section.items) ...[
               _item(item),
               if (item.key == _freewayStatus) const FreewayReminders(),
+              if (item.key == 'SpeedCameraVoice' && item.value == true && widget.onCameraVoice != null)
+                ListTile(title: Text(T.cameraVoiceChange), trailing: const Icon(Icons.chevron_right), onTap: widget.onCameraVoice),
             ],
           ],
           _title(T.reminders),

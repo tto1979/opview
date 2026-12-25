@@ -207,6 +207,7 @@ class TopState {
   bool cameraAverage = false; // the start of 區間測速
   double cameraLimit = 0; // m/s
   double cameraDistance = 0; // m
+  static const _stretchEnd = 100.0; // m: a camera at the end of a stretch isn't before it
   bool _stretch = false; // in 區間測速, from its start
   double stretchLimit = 0; // m/s
   double stretchAverage = 0; // m/s, 0 not known yet
@@ -441,11 +442,14 @@ class TopState {
   /// it's passed
   bool get roadSignShown => speedLimitMode != speedLimitModeOff && (speedLimitSignAlways || !camerasKnown);
 
-  /// the limit of the camera ahead, in the sign's place; not one from a device that stopped sending
-  bool cameraSignShown([double? now]) => speedLimitMode != speedLimitModeOff && _cameraAhead && _mapComes(now);
+  /// the limit of the camera ahead, in the sign's place; not one from a device that stopped sending. In 區間測速 only of one before
+  /// its end: its own stays till then
+  bool cameraSignShown([double? now]) => speedLimitMode != speedLimitModeOff && _cameraFirst && _mapComes(now);
 
-  /// in 區間測速: the average so far
-  bool stretchShown([double? now]) => speedLimitMode != speedLimitModeOff && _stretch && !_cameraAhead && _mapComes(now);
+  /// in 區間測速, to its end: its limit, the average so far, and what's left of it counted down
+  bool stretchShown([double? now]) => speedLimitMode != speedLimitModeOff && _stretch && !_cameraFirst && _mapComes(now);
+
+  bool get _cameraFirst => _cameraAhead && !(_stretch && cameraDistance >= stretchLeft - _stretchEnd);
 
   bool _mapComes(double? now) => (now ?? topNow()) - mapReceivedAt < _mapStaleSeconds;
 
@@ -453,11 +457,14 @@ class TopState {
   int? assistLimit([double? now]) =>
       assistActive && hasSpeedLimit && !(roadSignShown && !cameraSignShown(now)) ? speedLimitFinalLastDisplay : null;
 
-  String get cameraLimitText => '${roundHalfEven(cameraLimit * _conv)}';
+  double get _signLimit => _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
 
-  /// faster than the camera's limit, with the offset set for limits
+  /// on the sign: the limit of the camera ahead, or the stretch's
+  String get cameraLimitText => '${roundHalfEven(_signLimit * _conv)}';
+
+  /// faster than that, with the offset set for limits
   bool cameraOverspeed(double speed) =>
-      roundHalfEven((cameraLimit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv) < roundHalfEven(speed);
+      roundHalfEven((_signLimit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv) < roundHalfEven(speed);
 
   String get stretchAverageText => stretchAverage > 0 ? '${roundHalfEven(stretchAverage * _conv)}' : '--';
 
