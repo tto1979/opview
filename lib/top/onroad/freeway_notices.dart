@@ -110,6 +110,7 @@ class FreewayNotices {
   /// on. [busy]: openpilot has an alert of its own. What's to be told now
   FreewayNotice? update(double now, FreewayPlace place, List<FreewayItem> items,
       {required double speed, required bool voice, required bool drops, bool busy = false, bool metric = true}) {
+    _busySince = busy ? _busySince ?? now : null;
     if (items.isEmpty) return null;
     final road = '${place.road} ${place.up}';
     if (road != _road) {
@@ -120,7 +121,6 @@ class FreewayNotices {
     _known.removeWhere((k) => now - k.seen > _forget);
     final known = _match(now, place, items);
 
-    _busySince = busy ? _busySince ?? now : null;
     if (_busySince != null && now - _busySince! < _waits) return null;
 
     FreewayNotice tell(FreewayNoticeKind kind, FreewayItem item) {

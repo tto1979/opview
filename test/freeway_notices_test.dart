@@ -275,6 +275,10 @@ void main() {
       check(short, [(drop, 'jam', 1890)]);
       final stays = Drive()..to(49900, jam, voice: false, busy: (at) => at > 47990);
       check(stays, [(drop, 'jam', 1830)]);
+      final another = Drive()..to(46000, jam, voice: false, busy: (at) => at > 45000);
+      another.to(47900, [], voice: false); // that one gone meanwhile
+      another.to(49900, jam, voice: false, busy: (at) => at < 48050);
+      check(another, [(drop, 'jam', 1935)], off: 20);
     });
 
     test('forgotten on the way back and after a while', () {

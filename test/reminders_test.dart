@@ -183,7 +183,7 @@ void main() {
     }
 
     expect(drive(), [FreewayNoticeKind.ahead, FreewayNoticeKind.drop]);
-    expect(drive(alert: 1), isEmpty); // openpilot's alert first
+    expect(drive(alert: 1), [FreewayNoticeKind.drop]); // openpilot's alert first; it stays, and isn't waited for later on
     Reminders.instance.voice = false;
     expect(drive(), [FreewayNoticeKind.drop]);
     Reminders.instance.drops = false;
