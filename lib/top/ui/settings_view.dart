@@ -17,7 +17,10 @@ class SettingsView extends StatefulWidget {
   final DeviceApi api;
   final VoidCallback onUnpaired;
 
-  const SettingsView({super.key, required this.api, required this.onUnpaired});
+  /// to the software update's page
+  final VoidCallback? onUpdate;
+
+  const SettingsView({super.key, required this.api, required this.onUnpaired, this.onUpdate});
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -111,6 +114,8 @@ class _SettingsViewState extends State<SettingsView> {
           _title(T.reminders),
           ListenableBuilder(listenable: Reminders.instance, builder: (context, _) => _reminders()),
           _title(T.software),
+          if (widget.onUpdate != null)
+            ListTile(title: Text(T.update), trailing: const Icon(Icons.chevron_right), onTap: widget.onUpdate),
           ..._versions(),
         ],
       ),

@@ -24,6 +24,22 @@ import UIKit
       }
     }
 
+    // TOP: a page in the phone's browser (lib/top/services/links.dart)
+    let links = FlutterMethodChannel(
+      name: "com.ct921.topview/link",
+      binaryMessenger: controller.binaryMessenger)
+    links.setMethodCallHandler { (call, result) in
+      if call.method == "open" {
+        guard let link = call.arguments as? String, let url = URL(string: link) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     // start with screen on (matches Android FLAG_KEEP_SCREEN_ON in onCreate)
     UIApplication.shared.isIdleTimerDisabled = true
 

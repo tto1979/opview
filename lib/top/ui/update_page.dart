@@ -1,0 +1,282 @@
+// the software update: which TOP the device has, a newer one installed from here (the device downloads it and restarts), and then the
+// topview that goes with it
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:opview/services/wake_lock_service.dart' as wake_lock;
+import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/update_status.dart';
+import 'package:opview/top/l10n.dart';
+import 'package:opview/top/ui/update_prompt.dart';
+import 'package:opview/top/version.dart';
+
+const _busy = Duration(seconds: 2); // between two looks at the device: something happens there
+const _quiet = Duration(seconds: 15);
+
+class UpdatePage extends StatefulWidget {
+  final DeviceApi api;
+
+  /// the driver said yes to this one already
+  final TopUpdate? start;
+
+  /// the device has another TOP now
+  final VoidCallback? onUpdated;
+
+  final String app;
+
+  const UpdatePage({super.key, required this.api, this.start, this.onUpdated, this.app = appVersionNumber});
+
+  @override
+  State<UpdatePage> createState() => _UpdatePageState();
+}
+
+class _UpdatePageState extends State<UpdatePage> {
+  UpdateStatus? _status;
+  String? _error; // of the last look at the device, null when it answered
+  bool _missing = false; // 404: a TOP version before it
+  bool _sending = false;
+  Timer? _timer;
+  int _look = 0; // the last one asked for: an answer that comes after another's isn't the state any more
+
+  // an update that is under way, from here or found so
+  String? _before; // the commit the device had, null for none
+  bool _away = false; // it doesn't answer: it restarts
+  bool _same = false; // it came back with what it had
+  String? _done; // the version it came back with
+  bool _topviewAsked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    wake_lock.setKeepScreenOn(true);
+    final start = widget.start;
+    if (start == null) {
+      _refresh();
+    } else {
+      _start(start);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    wake_lock.setKeepScreenOn(false);
+    super.dispose();
+  }
+
+  void _next() {
+    _timer?.cancel();
+    if (!mounted || _missing) return;
+    final status = _status;
+    final busy = _before != null || status != null && (status.checking || status.working);
+    _timer = Timer(busy ? _busy : _quiet, _refresh);
+  }
+
+  Future<void> _refresh() => _ask(widget.api.updateStatus);
+
+  /// [action]'s answer is the state after it. Whether it worked
+  Future<bool> _ask(Future<UpdateStatus> Function() action) async {
+    final look = ++_look;
+    _timer?.cancel();
+    try {
+      final status = await action();
+      if (!mounted || look != _look) return true;
+      setState(() => _answered(status));
+      unawaited(_offerTopview(status));
+      return true;
+    } on ApiException catch (e) {
+      if (!mounted || look != _look) return false;
+      setState(() {
+        if (e.status == 404) {
+          _missing = true;
+        } else if (e.status == 0 && _before != null) {
+          _away = true;
+        } else {
+          _error = e.status == 0 ? T.networkError : (e.unpaired ? T.pairingWrong : (T.updateError(e.code) ?? e.message));
+        }
+      });
+      return false;
+    } finally {
+      if (look == _look) _next();
+    }
+  }
+
+  void _answered(UpdateStatus status) {
+    _status = status;
+    _error = null;
+    final before = _before;
+    if (before == null) {
+      if (status.working) _before = status.commit;
+    } else if (status.commit.isNotEmpty && status.commit != before) {
+      _before = null;
+      _done = status.version;
+      widget.onUpdated?.call();
+    } else if (!status.working) {
+      // failed, or it did restart and has what it had. What the device downloads by itself only gets ready
+      _same = _away && status.failed.isEmpty;
+      _before = null;
+    }
+    _away = false;
+  }
+
+  /// once the device has the new one, and has looked whether that topview is out
+  Future<void> _offerTopview(UpdateStatus status) async {
+    if (_done == null || _topviewAsked || status.checking) return;
+    _topviewAsked = true;
+    await offerTopview(context, status, app: widget.app);
+  }
+
+  /// what the driver asked for, one at a time
+  Future<void> _send(Future<UpdateStatus> Function() action) async {
+    if (_sending) return;
+    setState(() {
+      _sending = true;
+      _same = false;
+      _done = null;
+      _topviewAsked = false;
+    });
+    await _ask(action);
+    if (mounted) setState(() => _sending = false);
+  }
+
+  Future<void> _start(TopUpdate update) => _send(() => widget.api.startUpdate(update));
+
+  Future<void> _confirmAndStart(UpdateStatus status, TopUpdate update) async {
+    if (await confirmUpdate(context, status, update) && mounted) await _start(update);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(T.update), toolbarHeight: 48),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 24),
+                children: [
+                  _title(T.deviceTop),
+                  if (_missing) _note(Icons.info_outline, T.updateNeedsDevice) else ..._device(),
+                  _title(T.topviewPhone),
+                  ..._phone(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _title(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+
+  /// [button]: what to do about it, under the text (a phone's width has no room beside it)
+  Widget _note(IconData icon, String text, {String? hint, Color? color, Widget? button}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(leading: Icon(icon, color: color), title: Text(text), subtitle: hint == null ? null : Text(hint)),
+          if (button != null) Padding(padding: const EdgeInsets.fromLTRB(56, 0, 16, 8), child: button),
+        ],
+      );
+
+  List<Widget> _device() {
+    final status = _status, error = _error;
+    final colors = Theme.of(context).colorScheme;
+    if (_away) return [_progress(T.updateAway, T.updateAwayHint)];
+    if (status == null) {
+      return [
+        if (error == null)
+          const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+        else
+          _note(Icons.cloud_off, error, color: colors.error, button: OutlinedButton(onPressed: _refresh, child: Text(T.retry))),
+      ];
+    }
+    final done = _done;
+    final can = status.offroad && !status.disabled && !_sending;
+    final ready = status.readyVersion;
+    return [
+      ListTile(
+        title: Text(status.version.isEmpty ? status.branch : status.version),
+        subtitle: Text([status.branch, status.commit].where((s) => s.isNotEmpty).join(' · ')),
+      ),
+      if (error != null) _note(Icons.error_outline, error, color: colors.error),
+      if (done != null) _note(Icons.check_circle, T.updateDone('TOP ${shortVersion(done)}'), color: colors.primary),
+      if (status.working)
+        _progress(T.updateState(status.state), T.updateKeepOff)
+      else ...[
+        if (_same) _note(Icons.error_outline, T.updateSame, color: colors.error),
+        if (status.failed.isNotEmpty) _note(Icons.error_outline, T.updateFailed(status.failed, status.error), color: colors.error),
+        if (status.disabled)
+          _note(Icons.block, T.updateDisabled)
+        else if (!status.offroad)
+          _note(Icons.directions_car, T.updateOnroad),
+        for (final update in status.updates)
+          _note(Icons.system_update, update.name,
+              hint: update.detail,
+              color: colors.primary,
+              button: FilledButton(
+                onPressed: can ? () => _confirmAndStart(status, update) : null,
+                child: Text(status.isReady(update) ? T.updateRestart : T.updateNow),
+              )),
+        // downloaded by itself, or asked for on the device, and not one of those
+        if (ready != null && !status.updates.any(status.isReady))
+          _note(Icons.download_done, T.updateDownloaded('TOP ${shortVersion(ready)}'),
+              hint: '${status.readyBranch} · ${status.readyCommit}',
+              color: colors.primary,
+              button: FilledButton(onPressed: can ? () => _send(widget.api.installUpdate) : null, child: Text(T.updateRestart))),
+        _check(status),
+      ],
+    ];
+  }
+
+  Widget _check(UpdateStatus status) {
+    final ago = status.checkedAgo;
+    final again = OutlinedButton(onPressed: _sending ? null : () => _send(widget.api.checkUpdate), child: Text(T.updateCheck));
+    final checked = ago == null ? null : T.updateChecked(ago);
+    if (status.checking) {
+      return ListTile(
+        leading: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+        title: Text(T.updateChecking),
+      );
+    }
+    if (status.checkFailed) return _note(Icons.cloud_off, T.updateCheckFailed, hint: checked, button: again);
+    if (status.updates.isEmpty && ago != null) return _note(Icons.check, T.updateNone, hint: checked, button: again);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(56, 8, 16, 8),
+      child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [again, if (checked != null) Text(checked)]),
+    );
+  }
+
+  Widget _progress(String text, String hint) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(hint),
+          ],
+        ),
+      );
+
+  List<Widget> _phone() {
+    final status = _status;
+    // not while the device gets a new one, or restarts with it: that one says which topview it goes with
+    final settled = status != null && !status.working && !_away;
+    final needed = settled ? status.topviewFor(widget.app) : null;
+    final fits = settled && needed == null && status.topview.isNotEmpty && widget.app.isNotEmpty;
+    return [
+      ListTile(title: Text(appVersion), subtitle: fits ? Text(T.topviewFits) : null),
+      if (needed != null && status!.topviewDownload(android: true) != null)
+        _note(Icons.phone_android, status.topviewOut ? T.topviewOld : T.topviewNotOut(needed),
+            hint: status.topviewOut ? T.topviewWhy(shortVersion(status.version), needed, widget.app) : null,
+            color: Theme.of(context).colorScheme.primary,
+            button: status.topviewOut
+                ? FilledButton(onPressed: () => getTopview(context, status), child: Text(topviewButton(needed)))
+                : OutlinedButton(onPressed: () => getTopview(context, status), child: Text(T.topviewPage))),
+    ];
+  }
+}

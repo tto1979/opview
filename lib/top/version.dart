@@ -9,6 +9,9 @@ const _date = String.fromEnvironment('TOPVIEW_DATE');
 
 String get appVersion => describeVersion(_version, _commit, _date);
 
+/// "0.2.1", '' for a build without the script: to tell whether the device's TOP wants a newer one
+const appVersionNumber = _version;
+
 /// "0.2.1 (1a2b3c4, 2026-12-24)"
 String describeVersion(String version, String commit, String date) {
   if (version.isEmpty) return T.localBuild; // flutter run, or flutter build without the script

@@ -17,10 +17,13 @@ import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
+import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
+import 'package:opview/top/ui/update_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_connection.dart';
+import 'update_status_test.dart' show answer;
 
 const _host = 'comma.local';
 const _init = {
@@ -43,6 +46,7 @@ void main() {
       FakeTransport? transport,
       Map<String, Object> init = _init,
       Map<String, Object> prefs = const {},
+      Map<String, dynamic> Function(http.Request request)? update,
       void Function(UIState state)? onState}) {
     SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host, ...prefs});
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -63,6 +67,7 @@ void main() {
     final device = MockClient((req) async {
       await answered;
       if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200);
+      if (update != null && req.url.path.startsWith('/api/update')) return http.Response(jsonEncode(update(req)), 200);
       return http.Response(jsonEncode({'error': 'pairing code required', 'code': 'unpaired'}), 401);
     });
     return http.runWithClient(() async {
@@ -327,6 +332,79 @@ void main() {
         await _settle(tester);
         expect(transport.connects.length, 1);
         expect(state.isConnected, isTrue);
+      });
+    });
+  });
+
+  group('a newer TOP, with the car off', () {
+    const paired = {'opview_pairing_abc123': '123456'};
+    const open = {
+      'isOffroad': true,
+      'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
+    };
+    setUp(() => UpdatePrompts.instance.forgetLater());
+
+    testWidgets('asked about on the live view, and installed from its page', (tester) async {
+      final asked = <String>[];
+      var state = '';
+      final transport = FakeTransport();
+      await run(tester, transport: transport, init: open, prefs: paired, update: (req) {
+        asked.add('${req.method} ${req.url.path} ${req.headers['X-Opview-Token']}');
+        if (req.method == 'POST') state = 'starting';
+        return answer(more: {'state': state});
+      }, () async {
+        expect(find.text(T.updateFound), findsOneWidget);
+        expect(asked, ['GET /api/update 123456']);
+        await tester.tap(find.text(T.updateNow));
+        await _settle(tester);
+        expect(find.byType(UpdatePage), findsOneWidget);
+        expect(asked[1], 'POST /api/update/start 123456');
+        expect(find.text(T.updateState('starting')), findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await _settle(tester);
+        expect(find.byType(UpdatePage), findsNothing);
+        expect(transport.connects.length, 2); // the live view again
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+    });
+
+    testWidgets('later: not again while the app is open. The car started: gone, and asked again after the drive', (tester) async {
+      late UIState state;
+      final transport = FakeTransport();
+      Future<void> pass(int seconds) async {
+        for (var i = 0; i < seconds; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+
+      await run(tester, transport: transport, init: open, prefs: paired, onState: (s) => state = s, update: (_) => answer(), () async {
+        expect(find.text(T.updateFound), findsOneWidget);
+        state.applyDeviceState({'started': true});
+        transport.data.add(_drive);
+        await _settle(tester);
+        expect(find.text(T.updateFound), findsNothing);
+        await pass(11); // the device is looked at every 10 s. As if it were parked again, here
+        expect(find.text(T.updateFound), findsNothing); // the last picture is still there, or not yet
+        state
+          ..startFeed()
+          ..applyDeviceState({'started': false});
+        await pass(15);
+        expect(find.text(T.updateFound), findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await _settle(tester);
+        await pass(25);
+        expect(find.text(T.updateFound), findsNothing);
+      });
+    });
+
+    testWidgets('without its pairing code nothing is asked, nor for the code', (tester) async {
+      final asked = <String>[];
+      await run(tester, init: open, update: (req) {
+        asked.add(req.url.path);
+        return answer();
+      }, () async {
+        expect(asked, isEmpty);
+        expect(find.byType(AlertDialog), findsNothing);
       });
     });
   });

@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -515,6 +516,23 @@ class DeviceApi {
     final verified = data is Map ? data['verified'] : null;
     return verified is bool ? verified : null;
   }
+
+  // software updates: TOP only, 404 from TOP versions before it
+  bool get hasUpdateApi => flavor == ApiFlavor.top;
+
+  /// the device looks for a newer TOP by itself when this is asked, now and then: checking until it has
+  Future<UpdateStatus> updateStatus() async => UpdateStatus.fromJson(await _json('GET', '/api/update'));
+
+  Future<UpdateStatus> checkUpdate() async =>
+      UpdateStatus.fromJson(await _json('POST', '/api/update/check', body: const <String, dynamic>{}));
+
+  /// downloaded, then the device restarts with it
+  Future<UpdateStatus> startUpdate(TopUpdate update) async =>
+      UpdateStatus.fromJson(await _json('POST', '/api/update/start', body: {'branch': update.branch, 'commit': update.commit}));
+
+  /// what's downloaded already: the device restarts with it
+  Future<UpdateStatus> installUpdate() async =>
+      UpdateStatus.fromJson(await _json('POST', '/api/update/install', body: const <String, dynamic>{}));
 
   Uri routeManifest(String route) => _withToken('/api/manifest.m3u8', {'route': route});
   Uri fileManifest(String file) => _withToken('/api/manifest.m3u8', {'file': file});

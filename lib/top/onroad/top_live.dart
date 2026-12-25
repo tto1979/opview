@@ -52,6 +52,9 @@ class TopLive {
   /// before it, and other devices)
   bool cameraSwitch = false;
 
+  /// a TOP device answered with the car off, and its TOP's version: with every look at it
+  void Function(String host, String version)? onParked;
+
   TopLive(this.uiState, {http.Client? client}) : _client = client ?? http.Client();
 
   /// before connecting: TOP or not, which messages to ask for
@@ -97,7 +100,9 @@ class TopLive {
       if (r.statusCode != 200) return null;
       final data = jsonDecode(utf8.decode(r.bodyBytes));
       final top = data is Map ? data['top'] : null;
-      return top is Map ? top.cast<String, dynamic>() : null;
+      if (top is! Map) return null;
+      if (data['isOffroad'] == true) onParked?.call(host, '${top['version'] ?? ''}');
+      return top.cast<String, dynamic>();
     } catch (_) {
       return null;
     }

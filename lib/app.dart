@@ -9,6 +9,7 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/reminders.dart';
@@ -17,8 +18,14 @@ import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/share_destination.dart';
+import 'package:opview/top/ui/update_page.dart';
+import 'package:opview/top/ui/update_prompt.dart';
 
 const _menuButtonTime = Duration(seconds: 4);
+
+// between two questions to a parked device whether there's an update, and after one that didn't get an answer
+const _offerInterval = Duration(minutes: 30);
+const _offerRetry = Duration(minutes: 1);
 
 class OpviewApp extends StatefulWidget {
   /// the live view's connection (tests)
@@ -46,6 +53,11 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   bool _inBackground = false;
   bool _backgroundRefused = false; // by Android, or stopped in its notification: until the app is opened again
   bool _toldToStay = false;
+  // TOP: a newer TOP, or the topview for the one on the device, asked about with the car off
+  bool _offering = false;
+  String _offered = ''; // the device and its TOP
+  final _sinceOffer = Stopwatch();
+  Duration _offerAgain = Duration.zero;
 
   @override
   void initState() {
@@ -53,12 +65,16 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _uiState = UIState();
     _connectionManager = (widget.connection?.call(_uiState) ?? ConnectionManager(_uiState))..onPairingNeeded = _onPairingNeeded;
-    _connectionManager.onBackgroundIdle = _endBackground;
+    _connectionManager
+      ..onBackgroundIdle = _endBackground
+      ..onParked = _onParked;
     _uiState.onReminder = (reminder) {
       if (Reminders.instance.sounds) Reminders.instance.play(reminder);
     };
     _uiState.onFreewayNotice = Reminders.instance.tell;
-    _uiState.addListener(_tellToStay);
+    _uiState
+      ..addListener(_tellToStay)
+      ..addListener(_closeOffer);
     Reminders.instance
       ..addListener(_tellToStay)
       ..load();
@@ -95,6 +111,47 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     if (mounted && _connectionManager.pairingNeeded) _connectionManager.paired();
   }
 
+  /// a TOP device answers and its car is off. Asked after a while again, and at once when it comes back with another TOP. Not
+  /// without its pairing code, which isn't asked for because of this
+  Future<void> _onParked(String host, String version) async {
+    bool wanted() => mounted && !_inDevicePage && !_sharing && _pairing == null && !_left && !_driving;
+    if (_offering || !wanted()) return;
+    if (_offered == '$host $version' && _sinceOffer.elapsed < _offerAgain) return;
+    _offering = true;
+    _offered = '$host $version';
+    _sinceOffer
+      ..reset()
+      ..start();
+    _offerAgain = _offerRetry;
+    final api = DeviceApi(host, language: _language);
+    TopUpdate? update;
+    try {
+      await api.connect();
+      api.token = await PairingStore.load(api.deviceKey);
+      final context = _navigatorKey.currentContext;
+      if (api.token == null || context == null || !context.mounted || !wanted()) return;
+      if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted)) _offerAgain = _offerInterval;
+      if (update != null && mounted) await _openPage(() => UpdatePage(api: api, start: update));
+    } on ApiException {
+      // asked again later
+    } finally {
+      api.close();
+      _offering = false;
+    }
+  }
+
+  /// the live view shows a car that's on (just connected it counts as live too, before anything came)
+  bool get _driving => _uiState.isConnected && _uiState.stateReceived && _uiState.feed == Feed.live;
+
+  /// the car was started with the question open: not over the live view
+  void _closeOffer() {
+    if (!_offering || _inDevicePage || !_driving) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null || !navigator.canPop()) return;
+    _offered = ''; // asked again when it's parked
+    navigator.popUntil((route) => route.isFirst);
+  }
+
   /// the live view needs the device's pairing code (connection_manager.dart). Not with drives & settings or a share open:
   /// they ask for it themselves
   void _onPairingNeeded(String host) {
@@ -129,7 +186,9 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _shareReceiver.stop();
     reminderChannel.setMethodCallHandler(null);
     Reminders.instance.removeListener(_tellToStay);
-    _uiState.removeListener(_tellToStay);
+    _uiState
+      ..removeListener(_tellToStay)
+      ..removeListener(_closeOffer);
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();
     _uiState.dispose();
@@ -200,21 +259,21 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   /// drives & settings: the live view is paused meanwhile (bandwidth for videos and downloads). They also turn upright
   /// with the phone (portrait layouts), the live view is landscape again after them
-  Future<void> _openDevicePage(BuildContext context) async {
-    if (_inDevicePage) return; // tapped twice: the button is there until the page is
+  Future<void> _openDevicePage() => _openPage(() => DevicePage(
+        host: _connectionManager.knownHost,
+        language: _language,
+        onHostChanged: _connectionManager.setManualHost,
+      ));
+
+  Future<void> _openPage(Widget Function() page) async {
+    final navigator = _navigatorKey.currentState;
+    if (_inDevicePage || navigator == null) return; // tapped twice: the button is there until the page is
     _menuTimer?.cancel();
     setState(() => _menuVisible = false);
     _inDevicePage = true;
     _connectionManager.pause();
-    final navigator = Navigator.of(context);
     await allowPortrait();
-    await navigator.push(MaterialPageRoute(
-      builder: (_) => DevicePage(
-        host: _connectionManager.knownHost,
-        language: _language,
-        onHostChanged: _connectionManager.setManualHost,
-      ),
-    ));
+    await navigator.push(MaterialPageRoute<void>(builder: (_) => page()));
     await landscapeOnly();
     _inDevicePage = false;
     if (mounted) _connectionManager.reconnect();
@@ -286,7 +345,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
                                   label: Text(T.watchHere),
                                 ),
                               FilledButton.tonalIcon(
-                                onPressed: () => _openDevicePage(context),
+                                onPressed: _openDevicePage,
                                 icon: const Icon(Icons.video_library_outlined),
                                 label: Text(T.menu),
                               ),
