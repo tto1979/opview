@@ -1,0 +1,160 @@
+// TOP's software update as the device tells it (/api/update, top/system/opview_api/update.py), and which topview the TOP on the
+// device goes with. No widgets: see update_prompt.dart and update_page.dart
+
+/// "0.2.1", "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)": the numbers at its start, [] without any
+List<int> versionNumbers(String version) =>
+    [for (final n in (RegExp(r'^\d+(\.\d+)+').stringMatch(version.trim()) ?? '').split('.')) if (n.isNotEmpty) int.parse(n)];
+
+/// whether [version] is newer than [than]. false when one of them isn't known
+bool isNewer(String version, String than) {
+  final a = versionNumbers(version), b = versionNumbers(than);
+  if (a.isEmpty || b.isEmpty) return false;
+  for (var i = 0; i < a.length || i < b.length; i++) {
+    final x = i < a.length ? a[i] : 0, y = i < b.length ? b[i] : 0;
+    if (x != y) return x > y;
+  }
+  return false;
+}
+
+/// "1.0.0.1" of "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)"
+String shortVersion(String version) => versionNumbers(version).join('.');
+
+/// a TOP the device found
+class TopUpdate {
+  final String kind; // release: a newer version. branch: a newer commit of the branch the device is on
+  final String branch;
+  final String commit;
+  final String version; // '' for a development branch's
+  final String model;
+  final DateTime? date;
+  final String summary; // the commit's title
+  final bool release; // not a development branch
+
+  const TopUpdate({
+    this.kind = 'release',
+    required this.branch,
+    required this.commit,
+    this.version = '',
+    this.model = '',
+    this.date,
+    this.summary = '',
+    this.release = true,
+  });
+
+  factory TopUpdate.fromJson(Map<String, dynamic> j) {
+    final date = j['date'];
+    return TopUpdate(
+      kind: '${j['kind'] ?? ''}',
+      branch: '${j['branch'] ?? ''}',
+      commit: '${j['commit'] ?? ''}',
+      version: '${j['version'] ?? ''}',
+      model: '${j['model'] ?? ''}',
+      date: date is num ? DateTime.fromMillisecondsSinceEpoch(date.toInt() * 1000) : null,
+      summary: '${j['summary'] ?? ''}',
+      release: j['release'] == true,
+    );
+  }
+
+  /// what "skip this one" is kept under
+  String get id => 'top $branch $commit';
+
+  /// "TOP 1.0.0.2", the branch's name for a development one
+  String get name => version.isEmpty ? branch : 'TOP ${shortVersion(version)}';
+
+  /// "2026-12-30 · Scarab Model · TOP1002", what the commit is about for a development branch
+  String get detail => [
+        if (date != null) '${date!.year}-${'${date!.month}'.padLeft(2, '0')}-${'${date!.day}'.padLeft(2, '0')}',
+        if (version.isEmpty) summary else model,
+        if (version.isNotEmpty) branch else commit,
+      ].where((s) => s.isNotEmpty).join(' · ');
+}
+
+class UpdateStatus {
+  final bool offroad;
+  final bool disabled; // DisableUpdates on the device
+  final bool metered; // the device's connection
+  final String version; // installed
+  final String branch;
+  final String commit;
+  final String topview; // the one it goes with
+  final String topviewUrl;
+  final bool topviewOut; // it can be downloaded
+  final List<TopUpdate> updates; // the most important first
+  final bool checking;
+  final int? checkedAgo; // s, null: not since the device started
+  final bool checkFailed;
+  final String state; // '', starting, downloading, finalizing, restarting
+  final String? readyVersion; // downloaded: installed with the next boot
+  final String readyBranch;
+  final String readyCommit;
+  final String failed; // how the last update ended, a code
+  final String error;
+
+  const UpdateStatus({
+    this.offroad = true,
+    this.disabled = false,
+    this.metered = false,
+    this.version = '',
+    this.branch = '',
+    this.commit = '',
+    this.topview = '',
+    this.topviewUrl = '',
+    this.topviewOut = false,
+    this.updates = const [],
+    this.checking = false,
+    this.checkedAgo,
+    this.checkFailed = false,
+    this.state = '',
+    this.readyVersion,
+    this.readyBranch = '',
+    this.readyCommit = '',
+    this.failed = '',
+    this.error = '',
+  });
+
+  factory UpdateStatus.fromJson(dynamic j) {
+    final m = j is Map ? j : const {};
+    final installed = m['installed'] is Map ? m['installed'] as Map : const {};
+    final ready = m['ready'];
+    final updates = m['updates'];
+    return UpdateStatus(
+      offroad: m['offroad'] == true,
+      disabled: m['disabled'] == true,
+      metered: m['metered'] == true,
+      version: '${installed['version'] ?? ''}',
+      branch: '${installed['branch'] ?? ''}',
+      commit: '${installed['commit'] ?? ''}',
+      topview: '${installed['topview'] ?? ''}',
+      topviewUrl: '${installed['topview_url'] ?? ''}',
+      topviewOut: installed['topview_out'] == true,
+      updates: [if (updates is List) for (final u in updates.whereType<Map>()) TopUpdate.fromJson(u.cast<String, dynamic>())],
+      checking: m['checking'] == true,
+      checkedAgo: (m['checked_ago'] as num?)?.toInt(),
+      checkFailed: m['check_failed'] == true,
+      state: '${m['state'] ?? ''}',
+      readyVersion: ready is Map ? '${ready['version'] ?? ''}' : null,
+      readyBranch: ready is Map ? '${ready['branch'] ?? ''}' : '',
+      readyCommit: ready is Map ? '${ready['commit'] ?? ''}' : '',
+      failed: '${m['failed'] ?? ''}',
+      error: '${m['error'] ?? ''}',
+    );
+  }
+
+  bool get working => state.isNotEmpty;
+
+  /// what the driver is asked about: a release, and only with the car off
+  TopUpdate? get offer => offroad && !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;
+
+  /// downloaded already: the device only has to restart
+  bool isReady(TopUpdate update) => readyVersion != null && readyBranch == update.branch && readyCommit == update.commit;
+
+  /// the topview for the TOP that's on the device, when [app]'s version is an older one
+  String? topviewFor(String app) => isNewer(topview, app) ? topview : null;
+
+  /// where to get it: the APK itself once it's out, for Android. The page with all of them else
+  Uri? topviewDownload({required bool android}) {
+    final page = Uri.tryParse(topviewUrl);
+    if (page == null || page.scheme != 'https' || page.host != 'github.com') return null;
+    return Uri.parse(android && topviewOut ? '$page/releases/download/v$topview/topview-$topview.apk' : '$page/releases');
+  }
+}

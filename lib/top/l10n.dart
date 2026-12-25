@@ -57,6 +57,73 @@ class T {
   static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
   static String get software => _t('軟體', 'Software');
   static String get deviceTop => _t('裝置上的 TOP', 'TOP on the device');
+
+  // software updates (update_prompt.dart, update_page.dart)
+  static String get update => _t('軟體更新', 'Software update');
+  static String get updateFound => _t('有新版 TOP', 'A new TOP is out');
+  static String updateFrom(String version) => _t('車機目前是 $version', 'The device has $version');
+  static String get updateHow => _t('車機會下載新版，完成後自己重開機換上，通常要幾分鐘。期間請不要發動車子。',
+      'The device downloads it and restarts by itself, usually within minutes. Leave the car off meanwhile.');
+  static String get updateReadyHow => _t('車機已經下載好，重開機就會換上。', 'The device has downloaded it: it only has to restart.');
+  static String get updateMetered =>
+      _t('車機正在用計量網路（行動網路或手機熱點），下載可能超過 1 GB。', 'The device is on a metered connection, and the download can be over 1 GB.');
+  static String get updateNow => _t('現在更新', 'Update now');
+  static String get updateLater => _t('稍後', 'Later');
+  static String get updateSkip => _t('略過這一版', 'Skip this one');
+  static String get updateCheck => _t('檢查更新', 'Check for updates');
+  static String get updateChecking => _t('正在檢查有沒有新版…', 'Looking for a newer version…');
+  static String get updateNone => _t('已經是最新版', 'Up to date');
+  static String updateChecked(int seconds) {
+    if (seconds < 90) return _t('剛剛檢查過', 'Checked just now');
+    final minutes = (seconds / 60).round();
+    return minutes < 90 ? _t('$minutes 分鐘前檢查', 'Checked $minutes min ago') : _t('${(minutes / 60).round()} 小時前檢查', 'Checked ${(minutes / 60).round()} h ago');
+  }
+
+  static String get updateCheckFailed => _t('車機查不到有沒有新版（沒有網路？）', 'The device couldn\'t look for a newer version (no internet?)');
+  static String get updateOnroad => _t('行駛中不能更新，請停車熄火後再試。', 'Not while driving: turn the car off first.');
+  static String get updateDisabled => _t('這台車機關閉了更新（DisableUpdates）。', 'Updates are turned off on this device (DisableUpdates).');
+  static String get updateNeedsDevice => _t('車機上這版 TOP 還不能從手機更新。請在車機的「設定 → 軟體」更新一次，之後就可以在這裡更新。',
+      'The TOP on the device can\'t be updated from the phone yet. Update it once on the device (Settings, Software), from then on here.');
+  static String get updateRestart => _t('重開機換上', 'Restart and install');
+  static String updateDownloaded(String version) => _t('已下載 $version', '$version is downloaded');
+  static String updateState(String state) => switch (state) {
+        'starting' => _t('準備下載…', 'Getting ready…'),
+        'downloading' => _t('車機下載中…', 'The device is downloading…'),
+        'finalizing' => _t('下載好了，整理中…', 'Downloaded, getting it ready…'),
+        'restarting' => _t('車機即將重開機…', 'The device is about to restart…'),
+        _ => state,
+      };
+  static String get updateKeepOff => _t('請不要發動車子。離開這一頁沒關係，車機會自己做完。',
+      'Leave the car off. You can leave this page: the device goes on by itself.');
+  static String get updateAway => _t('車機重新開機中…', 'The device is restarting…');
+  static String get updateAwayHint => _t('通常 2 分鐘內回來。車機系統（AGNOS）也要更新、或用開發分支時會更久。',
+      'Usually back within 2 minutes. Longer when its system (AGNOS) is updated too, or with a development branch.');
+  static String updateDone(String version) => _t('已更新到 $version', 'Updated to $version');
+  static String get updateSame => _t('車機回來了，但還是原本的版本，沒有換成新版。請再試一次。', 'The device is back with the version it had. Try again.');
+  static String updateFailed(String code, String error) => switch (code) {
+        'update_onroad' => _t('車子發動了，更新停止。目前的版本不受影響，熄火後可以再試。', 'Stopped: the car was started. The version on it stays, try again with the car off.'),
+        'update_no_answer' => _t('車機的更新程式沒有回應。請確認車機有網路，重開機後再試。', 'The device\'s updater doesn\'t answer. Check its internet connection, restart it and try again.'),
+        _ => _t('更新失敗，目前的版本不受影響。', 'The update failed. The version on it stays.') + (error.isEmpty ? '' : '\n$error'),
+      };
+
+  /// a refusal of the device's, by its code (/api/update)
+  static String? updateError(String? code) => switch (code) {
+        'onroad' => updateOnroad,
+        'update_disabled' => updateDisabled,
+        'update_busy' => _t('車機已經在更新了。', 'The device is updating already.'),
+        'update_gone' => _t('這一版已經不是最新的，請再檢查一次。', 'That one isn\'t the newest any more, check again.'),
+        _ => null,
+      };
+  static String get topviewPhone => _t('topview（這支手機）', 'topview (this phone)');
+  static String get topviewOld => _t('請更新 topview', 'Update topview');
+  static String topviewWhy(String top, String needed, String app) => _t('車機已經是 TOP $top，搭配的 topview 是 $needed，這支手機是 $app。',
+      'The device has TOP $top now, which goes with topview $needed. This phone has $app.');
+  static String get topviewHow => _t('下載後點開安裝就好，設定和配對碼都會留著。', 'Open the download to install it. Settings and the pairing code stay.');
+  static String get topviewFits => _t('和車機的 TOP 相符', 'Goes with the TOP on the device');
+  static String topviewNotOut(String version) => _t('車機搭配的 topview $version 還沒發佈', 'topview $version for this TOP isn\'t out yet');
+  static String topviewGet(String version) => _t('下載 topview $version', 'Get topview $version');
+  static String get topviewPage => _t('看發佈頁', 'See the releases');
+  static String get linkCopied => _t('打不開瀏覽器，已複製連結', 'Couldn\'t open a browser, the link is copied');
   static String get localBuild => _t('自行編譯的版本', 'local build');
   static String get versionsCopied => _t('已複製版本資訊', 'Versions copied');
   static String get cancel => _t('取消', 'Cancel');

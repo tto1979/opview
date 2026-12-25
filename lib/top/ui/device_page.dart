@@ -1,14 +1,18 @@
 // drives & settings for the device (TOP's opview API, or dragonpilot's dashy); navigation on TOP
 // landscape: navigation rail on the left, drives / settings on the right; upright (orientation.dart): the tabs at the bottom
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/routes_view.dart';
 import 'package:opview/top/ui/settings_view.dart';
+import 'package:opview/top/ui/update_page.dart';
+import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
 
 enum _Phase { needHost, connecting, failed, ready }
@@ -77,6 +81,10 @@ class _DevicePageState extends State<DevicePage> {
       }
       if (!mounted || _api != api) return;
       setState(() => _phase = _Phase.ready);
+      unawaited(offerUpdate(context, api,
+          onUpdate: (update) => _openUpdate(api, start: update),
+          // not over a drive that's being watched, or anything else opened meanwhile
+          stillWanted: () => mounted && _api == api && _phase == _Phase.ready && ModalRoute.of(context)?.isCurrent == true));
     } on ApiException catch (e) {
       _fail(api, e.noApi ? _noApiMessage(e) : (e.status == 0 ? T.networkError : e.message));
     }
@@ -134,6 +142,15 @@ class _DevicePageState extends State<DevicePage> {
     setState(() => _phase = _Phase.connecting);
     await PairingStore.clear(api.deviceKey);
     if (mounted) _connect(api.host);
+  }
+
+  Future<void> _openUpdate(DeviceApi api, {TopUpdate? start}) async {
+    var updated = false;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => UpdatePage(api: api, start: start, onUpdated: () => updated = true)),
+    );
+    if (updated && mounted && _api == api) _connect(api.host); // its settings are the new one's
   }
 
   void _submitHost() {
@@ -226,7 +243,7 @@ class _DevicePageState extends State<DevicePage> {
       index: tab,
       children: [
         RoutesView(api: api, onUnpaired: _repair),
-        SettingsView(api: api, onUnpaired: _repair),
+        SettingsView(api: api, onUnpaired: _repair, onUpdate: api.hasUpdateApi ? () => _openUpdate(api) : null),
         if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
       ],
     );
@@ -290,17 +307,20 @@ class _DevicePageState extends State<DevicePage> {
     );
   }
 
-  /// pair again, another IP
+  /// the software update, pair again, another IP
   Widget _menu(DeviceApi api) => PopupMenuButton<String>(
         icon: const Icon(Icons.more_vert),
         onSelected: (action) {
-          if (action == 'pair') {
+          if (action == 'update') {
+            _openUpdate(api);
+          } else if (action == 'pair') {
             _repair();
           } else {
             setState(() => _phase = _Phase.needHost);
           }
         },
         itemBuilder: (context) => [
+          if (api.hasUpdateApi) PopupMenuItem(value: 'update', child: Text(T.update)),
           if (api.needsPairing) PopupMenuItem(value: 'pair', child: Text(T.pairAgain)),
           PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
         ],

@@ -80,6 +80,9 @@ class ConnectionManager {
   /// device's any more: ask for it, then paired(). Once until the next reconnect(), however often it's tried again
   void Function(String host)? onPairingNeeded;
 
+  /// a TOP device answers, with the car off (host, its TOP's version). Often: with every look at it
+  set onParked(void Function(String host, String version)? told) => _topLive.onParked = told;
+
   /// behind another app (background) with nothing to stay connected for any more
   void Function()? onBackgroundIdle;
 

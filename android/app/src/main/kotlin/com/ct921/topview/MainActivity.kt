@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -24,6 +25,7 @@ class MainActivity: FlutterActivity() {
     private val SHARE_CHANNEL = "com.ct921.topview/share"
     private val ORIENTATION_CHANNEL = "com.ct921.topview/orientation"
     private val REMINDER_CHANNEL = "com.ct921.topview/reminders"
+    private val LINK_CHANNEL = "com.ct921.topview/link"
 
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
@@ -204,6 +206,20 @@ class MainActivity: FlutterActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+        // TOP: a page or a download in the phone's browser (lib/top/services/links.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LINK_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "open") {
+                val opened = try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.arguments as? String ?: "")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (e: Exception) {
+                    false // no browser
+                }
+                result.success(opened)
+            } else {
+                result.notImplemented()
             }
         }
         // TOP: drives & settings turn upright with the phone by the sensor, also with auto-rotate off (SystemChrome's

@@ -1,0 +1,466 @@
+// the software update: what's asked by itself (lib/top/ui/update_prompt.dart), and its page (update_page.dart), against a device that
+// answers as top/system/opview_api/update.py does
+
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/update_status.dart';
+import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/links.dart';
+import 'package:opview/top/services/update_prompts.dart';
+import 'package:opview/top/ui/device_page.dart';
+import 'package:opview/top/ui/update_page.dart';
+import 'package:opview/top/ui/update_prompt.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'update_status_test.dart' show answer;
+
+const _headers = {'content-type': 'application/json; charset=utf-8'};
+const _init = {
+  'isOffroad': true,
+  'top': {'api': 1, 'pairing': true, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.'},
+};
+
+/// what the new one says once the device has restarted with it
+const _new = {'version': '1.0.0.2 DEV. - 2026.12.30 (Beetle Model)', 'branch': 'TOP1002', 'commit': '1a2b3c4', 'topview': '0.2.2'};
+const _nothing = {'updates': <Object>[]};
+
+class _Device {
+  Map<String, dynamic> says = answer();
+  int status = 200;
+  Map<String, dynamic>? refuses; // a POST, with 409
+  bool away = false;
+  final posts = <(String, Object?)>[];
+  int gets = 0;
+
+  /// after so many looks at it
+  final after = <int, void Function()>{};
+
+  late final client = MockClient((req) async {
+    if (away) throw http.ClientException('Connection refused');
+    if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200, headers: _headers);
+    if (!req.url.path.startsWith('/api/update')) return http.Response(jsonEncode({'settings': [], 'routes': []}), 200, headers: _headers);
+    if (status != 200) return http.Response(jsonEncode({'error': 'x', if (status == 401) 'code': 'unpaired'}), status, headers: _headers);
+    if (req.method == 'POST') {
+      posts.add((req.url.path, jsonDecode(req.body)));
+      final refused = refuses;
+      if (refused != null) return http.Response(jsonEncode(refused), 409, headers: _headers);
+    } else {
+      after[++gets]?.call();
+      if (away) throw http.ClientException('Connection refused');
+    }
+    return http.Response(jsonEncode(says), 200, headers: _headers);
+  });
+
+  DeviceApi api() => DeviceApi('10.0.0.2', client: client)
+    ..token = '123456'
+    ..info = DeviceInfo.fromInit(_init);
+}
+
+void main() {
+  late _Device device;
+  late List<String> opened; // links
+  var opens = true;
+
+  setUp(() {
+    T.zh = false;
+    SharedPreferences.setMockInitialValues({});
+    UpdatePrompts.instance.forgetLater();
+    device = _Device();
+    opened = [];
+    opens = true;
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(linkChannel, (call) async {
+      opened.add('${call.method} ${call.arguments}');
+      return opens;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('com.ct921.topview/wake_lock'), (_) async => null);
+  });
+
+  Future<void> settle(WidgetTester tester, [int seconds = 1]) async {
+    // not pumpAndSettle: a progress indicator never does
+    for (var i = 0; i < seconds * 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  group('asked by itself', () {
+    late List<String> wanted;
+    late bool still;
+    bool? result;
+
+    /// the device looked at, as when the app finds it
+    Future<void> offer(WidgetTester tester, {String app = '0.2.1'}) async {
+      result = null;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await offerUpdate(context, device.api(),
+                onUpdate: (u) => wanted.add(u.branch), stillWanted: () => still, app: app),
+            child: const Text('look'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('look'));
+      await settle(tester);
+    }
+
+    setUp(() {
+      wanted = [];
+      still = true;
+    });
+    final dialog = find.byType(AlertDialog);
+
+    testWidgets('a newer TOP: now, later, or skipped', (tester) async {
+      await offer(tester);
+      for (final text in [T.updateFound, 'TOP 1.0.0.2', '2026-12-30 · Beetle Model · TOP1002', T.updateFrom('TOP 1.0.0.1'), T.updateHow]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text(T.updateMetered), findsNothing);
+      await tester.tapAt(const Offset(5, 5)); // beside it: no answer
+      await settle(tester);
+      expect((dialog.evaluate().length, wanted.length, result), (0, 0, true));
+
+      await offer(tester);
+      await tester.tap(find.text(T.updateLater));
+      await settle(tester);
+      await offer(tester);
+      expect(dialog, findsNothing);
+      UpdatePrompts.instance.forgetLater(); // the app opened again
+      await offer(tester);
+      await tester.tap(find.text(T.updateSkip));
+      await settle(tester);
+      UpdatePrompts.instance.forgetLater();
+      await offer(tester);
+      expect(dialog, findsNothing);
+
+      (device.says['updates'] as List).first['commit'] = 'fffffff'; // the next one
+      await offer(tester);
+      await tester.tap(find.text(T.updateNow));
+      await settle(tester);
+      expect(wanted, ['TOP1002']);
+      expect((dialog.evaluate().length, opened.length), (0, 0));
+    });
+
+    testWidgets('waited for while the device looks', (tester) async {
+      device.says = answer(more: {'checking': true, ..._nothing});
+      device.after[3] = () => device.says = answer();
+      await offer(tester);
+      expect(dialog, findsNothing);
+      await settle(tester, 5);
+      expect(find.text(T.updateFound), findsOneWidget);
+    });
+
+    testWidgets('another page opened meanwhile: not over it', (tester) async {
+      device.says = answer(more: {'checking': true, ..._nothing});
+      device.after[2] = () => device.says = answer();
+      await offer(tester);
+      still = false;
+      await settle(tester, 5);
+      expect((dialog.evaluate().length, result), (0, false));
+    });
+
+    testWidgets('downloaded already, and a metered connection: said so', (tester) async {
+      device.says = answer(more: {'metered': true});
+      await offer(tester);
+      expect(find.text(T.updateMetered), findsOneWidget);
+      device.says = answer(more: {'metered': true, 'ready': {'version': '1.0.0.2', 'branch': 'TOP1002', 'commit': '1a2b3c4'}});
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      await offer(tester);
+      expect(find.text(T.updateReadyHow), findsOneWidget);
+      expect(find.text(T.updateMetered), findsNothing);
+      expect(find.text(T.updateRestart), findsOneWidget);
+    });
+
+    testWidgets('nothing to ask about', (tester) async {
+      for (final (status, says, ended) in [
+        (200, answer(more: {'offroad': false}), true),
+        (200, answer(more: _nothing), true),
+        (404, answer(), true), // a TOP version before it
+        (401, answer(), false),
+        (500, answer(), false),
+      ]) {
+        device
+          ..status = status
+          ..says = says;
+        await offer(tester);
+        expect((dialog.evaluate().length, result), (0, ended), reason: '$status');
+      }
+    });
+
+    testWidgets('the topview only once the device has its TOP', (tester) async {
+      // a newer TOP is out: asked about that, and nothing about the phone
+      device.says = answer(installed: {'topview': '0.2.2'});
+      await offer(tester);
+      expect(find.text(T.updateFound), findsOneWidget);
+      expect(find.textContaining('topview'), findsNothing);
+      await tester.tap(find.text(T.updateNow));
+      await settle(tester);
+
+      device.says = answer(installed: _new, more: _nothing);
+      await offer(tester, app: '0.2.2'); // it has it already
+      expect(dialog, findsNothing);
+      await offer(tester, app: ''); // a local build
+      expect(dialog, findsNothing);
+      await offer(tester);
+      expect(find.text(T.topviewOld), findsOneWidget);
+      expect(find.text(T.topviewWhy('1.0.0.2', '0.2.2', '0.2.1')), findsOneWidget);
+      await tester.tap(find.text(T.topviewGet('0.2.2')));
+      await settle(tester);
+      expect(opened, ['open https://github.com/CT921/opview/releases/download/v0.2.2/topview-0.2.2.apk']);
+      await offer(tester); // being installed
+      expect(dialog, findsNothing);
+
+      UpdatePrompts.instance.forgetLater();
+      device.says = answer(installed: {..._new, 'topview_out': false}, more: _nothing);
+      await offer(tester); // not to be had yet
+      expect(dialog, findsNothing);
+      device.says = answer(installed: _new, more: _nothing);
+      await offer(tester);
+      await tester.tap(find.text(T.updateSkip));
+      await settle(tester);
+      UpdatePrompts.instance.forgetLater();
+      await offer(tester);
+      expect(dialog, findsNothing);
+    });
+
+    testWidgets('no browser: the link copied', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      opens = false;
+      device.says = answer(installed: _new, more: _nothing);
+      await offer(tester);
+      await tester.tap(find.text(T.topviewGet('0.2.2')));
+      await settle(tester);
+      expect(copied, 'https://github.com/CT921/opview/releases/download/v0.2.2/topview-0.2.2.apk');
+    });
+  });
+
+  group('the page', () {
+    late int updated;
+
+    Future<void> show(WidgetTester tester, {bool start = false, String app = '0.2.1', Size? size}) async {
+      updated = 0;
+      tester.view
+        ..physicalSize = size ?? const Size(393, 873)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: UpdatePage(
+            key: UniqueKey(), api: device.api(), start: start ? UpdateStatus.fromJson(answer()).offer : null, onUpdated: () => updated++, app: app),
+      ));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    }
+
+    final now = find.widgetWithText(FilledButton, T.updateNow);
+    bool enabled(WidgetTester tester, Finder button) => tester.widget<ButtonStyleButton>(button).onPressed != null;
+
+    testWidgets('downloaded, restarted, and then the topview', (tester) async {
+      device.says = answer(more: {'state': 'starting'}, installed: {'topview': '0.2.2'});
+      await show(tester, start: true);
+      expect(device.posts, [('/api/update/start', {'branch': 'TOP1002', 'commit': '1a2b3c4'})]);
+      for (final state in ['starting', 'downloading', 'finalizing', 'restarting']) {
+        device.says = answer(more: {'state': state}, installed: {'topview': '0.2.2'});
+        await settle(tester, 3);
+        expect(find.text(T.updateState(state)), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(now, findsNothing);
+        expect(find.text(T.topviewOld), findsNothing); // not before it's done
+      }
+      device.away = true;
+      await settle(tester, 30);
+      expect(find.text(T.updateAway), findsOneWidget);
+      expect(find.text(T.topviewOld), findsNothing);
+      expect(updated, 0);
+      // back, and still looking whether that topview is out
+      device
+        ..away = false
+        ..says = answer(installed: {..._new, 'topview_out': false}, more: {'checking': true, ..._nothing});
+      await settle(tester, 3);
+      expect(find.text(T.updateDone('TOP 1.0.0.2')), findsOneWidget);
+      expect(updated, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+      device.says = answer(installed: _new, more: _nothing);
+      await settle(tester, 3);
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.topviewOld)), findsOneWidget);
+      await tester.tap(find.text(T.updateLater));
+      await settle(tester, 40);
+      expect(find.byType(AlertDialog), findsNothing); // once
+      expect(updated, 1);
+      await tester.tap(find.widgetWithText(FilledButton, T.topviewGet('0.2.2'))); // it stays on the page
+      await settle(tester);
+      expect(opened.single, endsWith('/releases/download/v0.2.2/topview-0.2.2.apk'));
+    });
+
+    testWidgets('back with what it had, or failed: said so, and nothing about the topview', (tester) async {
+      device.says = answer(more: {'state': 'restarting'});
+      await show(tester, start: true);
+      device.away = true;
+      await settle(tester, 5);
+      device
+        ..away = false
+        ..says = answer();
+      await settle(tester, 3);
+      expect(find.text(T.updateSame), findsOneWidget);
+      expect((updated, now.evaluate().length), (0, 1));
+
+      device.says = answer(more: {'state': 'downloading'});
+      await show(tester, start: true);
+      device.says = answer(more: {'failed': 'update_failed', 'error': 'fatal: no space left'});
+      await settle(tester, 3);
+      expect(find.text(T.updateFailed('update_failed', 'fatal: no space left')), findsOneWidget);
+      expect(find.text(T.updateSame), findsNothing);
+      expect(enabled(tester, now), isTrue); // again
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('chosen on the page: asked once, refused by the device', (tester) async {
+      await show(tester);
+      expect(find.text('2026-12-30 · Beetle Model · TOP1002'), findsOneWidget);
+      await tester.tap(now);
+      await settle(tester);
+      expect(find.text(T.updateSkip), findsNothing); // only to be sure
+      await tester.tap(find.text(T.cancel));
+      await settle(tester);
+      expect(device.posts, isEmpty);
+      device.refuses = {'error': 'x', 'code': 'update_gone'};
+      await tester.tap(now);
+      await settle(tester);
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.updateNow)));
+      await settle(tester);
+      expect(device.posts.length, 1);
+      expect(find.text(T.updateError('update_gone')!), findsOneWidget);
+      for (final code in ['onroad', 'update_disabled', 'update_busy', 'update_gone']) {
+        expect(T.updateError(code), isNotNull, reason: code); // all of update.py's
+      }
+    });
+
+    testWidgets('not while driving, turned off, a TOP before it, no answer', (tester) async {
+      device.says = answer(more: {'offroad': false});
+      await show(tester);
+      expect(find.text(T.updateOnroad), findsOneWidget);
+      expect(enabled(tester, now), isFalse);
+      device.says = answer(more: {'disabled': true});
+      await show(tester);
+      expect(find.text(T.updateDisabled), findsOneWidget);
+      expect(enabled(tester, now), isFalse);
+      device.status = 404;
+      await show(tester);
+      expect(find.text(T.updateNeedsDevice), findsOneWidget);
+      device
+        ..status = 200
+        ..away = true;
+      await show(tester);
+      expect(find.text(T.networkError), findsOneWidget);
+      device
+        ..away = false
+        ..says = answer();
+      await tester.tap(find.text(T.retry));
+      await settle(tester);
+      expect(now, findsOneWidget);
+    });
+
+    testWidgets('looked for again, up to date, and what the device downloaded by itself', (tester) async {
+      device.says = answer(more: _nothing);
+      await show(tester);
+      expect(find.text(T.updateNone), findsOneWidget);
+      expect(find.text(T.updateChecked(42)), findsOneWidget);
+      expect(find.text(T.topviewFits), findsOneWidget);
+      device.says = answer(more: {'checking': true, ..._nothing});
+      await tester.tap(find.text(T.updateCheck));
+      await settle(tester);
+      expect(device.posts.single.$1, '/api/update/check');
+      expect(find.text(T.updateChecking), findsOneWidget);
+      device.says = answer(more: {'check_failed': true, 'checked_ago': null, ..._nothing});
+      await settle(tester, 3);
+      expect(find.text(T.updateCheckFailed), findsOneWidget);
+
+      // another commit than the one found: installed as it is
+      device.says = answer(more: {..._nothing, 'ready': {'version': '1.0.0.2 DEV.', 'branch': 'TOP1002', 'commit': 'eeeeeee'}});
+      await show(tester);
+      expect(find.text(T.updateDownloaded('TOP 1.0.0.2')), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, T.updateRestart));
+      await settle(tester);
+      expect(device.posts.last.$1, '/api/update/install');
+    });
+
+    testWidgets('a topview that isn\'t out yet: the page with the others', (tester) async {
+      device.says = answer(installed: {..._new, 'topview_out': false}, more: _nothing);
+      await show(tester);
+      expect(find.text(T.topviewNotOut('0.2.2')), findsOneWidget);
+      await tester.tap(find.text(T.topviewPage));
+      await settle(tester);
+      expect(opened, ['open https://github.com/CT921/opview/releases']);
+    });
+
+    testWidgets('it fits: upright, turned, in both languages', (tester) async {
+      for (final zh in [true, false]) {
+        T.zh = zh;
+        for (final size in const [Size(320, 640), Size(393, 873), Size(873, 393), Size(1280, 800)]) {
+          for (final more in [
+            {'metered': true},
+            {'state': 'downloading'},
+            {'failed': 'update_failed', 'error': 'fatal: unable to access \'https://github.com/CT921/openpilot.git/\': Could not resolve host'},
+            {'failed': 'update_no_answer', ..._nothing},
+          ]) {
+            device.says = answer(more: more, installed: {'topview': '0.2.2'});
+            await show(tester, size: size);
+          }
+          device.says = answer(more: {'metered': true});
+          await show(tester, size: size);
+          await tester.tap(find.widgetWithText(FilledButton, T.updateNow));
+          await settle(tester);
+          expect(tester.takeException(), isNull, reason: '$size, $zh');
+        }
+      }
+    });
+  });
+
+  group('drives & settings', () {
+    testWidgets('asked about once connected, and there in the menu and the settings', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      tester.view
+        ..physicalSize = const Size(393, 873)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: DevicePage(host: '10.0.0.2', language: 'en')));
+        await settle(tester);
+        expect(find.text(T.updateFound), findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await settle(tester);
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await settle(tester);
+        await tester.tap(find.text(T.update));
+        await settle(tester);
+        expect(find.byType(UpdatePage), findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+        await tester.tap(find.text(T.settings).last);
+        await settle(tester);
+        await tester.scrollUntilVisible(find.widgetWithText(ListTile, T.update), 200, scrollable: find.byType(Scrollable).last);
+        await tester.tap(find.widgetWithText(ListTile, T.update));
+        await settle(tester);
+        expect(find.byType(UpdatePage), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+  });
+
+  test('a link only over https', () async {
+    expect(await openLink(Uri.parse('http://example.com')), isFalse);
+    expect(await openLink(Uri.parse('intent://x')), isFalse);
+    expect(opened, isEmpty);
+    expect(defaultTargetPlatform, TargetPlatform.android); // the APK's link is Android's
+  });
+}
