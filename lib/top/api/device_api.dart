@@ -191,7 +191,7 @@ class Segment {
 
 class RouteInfo {
   final String route;
-  final String start; // 'YYYY-MM-DD HH:MM', device local time
+  final String start; // 'YYYY-MM-DD HH:MM', in the phone's time zone; '' if the device didn't know the time
   final int duration; // seconds
   final int size; // bytes, 0 if unknown
   final List<Segment> segments;
@@ -218,12 +218,23 @@ class RouteInfo {
     ]..sort((a, b) => a.index.compareTo(b.index));
     return RouteInfo(
       route: '${j['route']}',
-      start: '${j['start'] ?? ''}',
+      start: phoneTime(j['start_time'], '${j['start'] ?? ''}'),
       duration: (j['duration'] as num?)?.toInt() ?? segments.length * 60,
       size: (j['size'] as num?)?.toInt() ?? 0,
       segments: segments,
     );
   }
+}
+
+/// a drive's time in the phone's time zone: [seconds] since 1970, or without them (dashy, older TOP) [text], the device's
+/// 'YYYY-MM-DD HH:MM', which is UTC
+String phoneTime(dynamic seconds, String text) {
+  final time = seconds is num
+      ? DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round())
+      : DateTime.tryParse('${text.replaceFirst(' ', 'T')}:00Z')?.toLocal();
+  if (time == null) return text;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${time.year}-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
 }
 
 const _rlogNames = ['rlog.zst', 'rlog.bz2', 'rlog'];
@@ -255,7 +266,7 @@ List<RouteInfo> routesFromFiles(dynamic data) {
     for (final e in byRoute.entries)
       RouteInfo(
         route: e.key,
-        start: starts[e.key] ?? '',
+        start: phoneTime(null, starts[e.key] ?? ''),
         duration: e.value.length * 60,
         size: 0,
         segments: e.value..sort((a, b) => a.index.compareTo(b.index)),

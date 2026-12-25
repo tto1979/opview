@@ -12,6 +12,13 @@ const _json = {'content-type': 'application/json; charset=utf-8'};
 http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
 http.Response _err(int status, Map<String, Object> body) => http.Response(jsonEncode(body), status, headers: _json);
 
+/// as the drives show it, whatever the time zone the tests run in
+String _local(DateTime utc) {
+  final t = utc.toLocal();
+  String two(int n) => '$n'.padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+}
+
 const _topInit = {
   'isOffroad': true,
   'top': {'api': 1, 'pairing': true, 'device_type': 'tici', 'version': '0.11.1', 'dongle_id': 'abc123'},
@@ -202,6 +209,16 @@ void main() {
     });
   });
 
+  test("a drive's time is in the phone's time zone", () {
+    final time = DateTime.utc(2026, 12, 24, 23, 30); // 07:30 the day after in Taiwan
+    String start(Map<String, dynamic> route) => RouteInfo.fromJson({'route': 'r', ...route}).start;
+    expect(start({'start': '2026-12-24 23:30', 'start_time': time.millisecondsSinceEpoch / 1000}), _local(time));
+    expect(start({'start': 'not used', 'start_time': time.millisecondsSinceEpoch ~/ 1000}), _local(time));
+    expect(start({'start': '2026-12-24 23:30'}), _local(time)); // older TOP: the device's text is UTC
+    expect(start({'start': '', 'start_time': null}), ''); // no GPS the whole drive
+    expect(start({}), '');
+  });
+
   test('dashy folders grouped into drives', () {
     final routes = routesFromFiles({
       'path': '',
@@ -215,7 +232,7 @@ void main() {
     });
     expect(routes.map((r) => r.route), ['b', 'a']);
     expect(routes[1].segments.map((s) => s.name), ['a--0', 'a--1']);
-    expect(routes[1].start, '2026-11-26 08:01');
+    expect(routes[1].start, _local(DateTime.utc(2026, 11, 26, 8, 1)));
     expect(routes[1].duration, 120);
     expect(routes[1].segments[0].files, isNull); // listed when needed
   });
