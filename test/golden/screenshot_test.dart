@@ -12,6 +12,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/freeway.dart';
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/theme.dart';
@@ -31,6 +33,8 @@ final _scenarios = {
   'engaged': () => MockDevice(),
   'disengaged': () => MockDevice(engaged: false),
   'freeway': () => MockDevice(freeway: true),
+  'speed_drop': () => MockDevice(
+      freeway: true, notice: const FreewayNotice(FreewayNoticeKind.drop, FreewayItem('jam', distance: 1200, length: 6100, speed: 25))),
   'parked': () => MockDevice(engaged: false, parked: true),
   // standing at a light: how long, then when to go
   'stopped': () => MockDevice(speed: 0, engaged: false, turning: true),

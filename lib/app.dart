@@ -42,7 +42,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   bool _sharing = false;
   Future<void>? _pairing; // the live view's pairing dialog, while it's open
   bool _left = false; // for another app, or with the screen off
-  // TOP: staying connected behind another app, for the stop-and-go reminders' sound (Android's ReminderService)
+  // TOP: staying connected behind another app, for the reminders to be heard (Android's ReminderService)
   bool _inBackground = false;
   bool _backgroundRefused = false; // by Android, or stopped in its notification: until the app is opened again
   bool _toldToStay = false;
@@ -57,6 +57,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _uiState.onReminder = (reminder) {
       if (Reminders.instance.sounds) Reminders.instance.play(reminder);
     };
+    _uiState.onFreewayNotice = Reminders.instance.tell;
     _uiState.addListener(_tellToStay);
     Reminders.instance
       ..addListener(_tellToStay)
@@ -139,7 +140,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// that ends, also while the connection comes back
   bool get _staysConnected =>
       !_backgroundRefused &&
-      (_inBackground || (Reminders.instance.inBackground && _uiState.isConnected && _uiState.feed != Feed.parked));
+      (_inBackground ||
+          (Reminders.instance.inBackground(freeway: _uiState.top.freewayComes()) && _uiState.isConnected && _uiState.feed != Feed.parked));
 
   /// with each of the view's updates: Android has to know before the app is left
   void _tellToStay() {

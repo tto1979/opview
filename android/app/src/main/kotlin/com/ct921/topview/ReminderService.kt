@@ -15,7 +15,7 @@ import android.os.PowerManager
 import android.util.Log
 
 /**
- * TOP: topview goes on behind another app (Google Maps), or with the screen off: the stop-and-go reminders still sound.
+ * TOP: topview goes on behind another app (Google Maps), or with the screen off: the reminders are still heard.
  * Without it Android stops an app a few seconds after it's left, its connection and all, and from Android 17 on it doesn't
  * play a sound of an app behind another either.
  *

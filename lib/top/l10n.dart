@@ -77,8 +77,8 @@ class T {
   static String get standing => _t('停等', 'Stopped');
   static String get leadMoved => _t('前車已起步', 'Car ahead moved');
   static String get greenLight => _t('可能綠燈了', 'Green light?');
-  static String get reminders => _t('起步提醒（只存在這支手機）', 'Stop-and-go reminders (kept on this phone)');
-  static String get remindersShown => _t('起步提醒', 'Reminders');
+  static String get reminders => _t('提醒（只存在這支手機）', 'Reminders (kept on this phone)');
+  static String get remindersShown => _t('起步提醒', 'Stop-and-go reminders');
   static String get remindersShownHint => _t(
       '停等時前車開走，或前方淨空（多半是轉綠燈）時，在即時畫面上提醒。openpilot 控制中不提醒。只是輔助，起步前請自己確認號誌和路況。',
       'On the live view while you wait: when the car ahead moves off, or the way ahead opens up (a green light, most '
@@ -93,12 +93,12 @@ class T {
           'speaker\'s media volume: try it first.');
   static String get reminderBackground => _t('背景執行', 'Behind other apps');
   static String get reminderBackgroundHint => _t(
-      '切到其他 App（例如 Google 地圖）或關螢幕時不中斷連線，提醒音照常響。比較耗電。熄火或收不到資料 3 分鐘後自動停止，也可以在通知列按「停止」。',
-      'Stays connected with another app in front (Google Maps) or the screen off, and the sound goes on. Uses more '
+      '切到其他 App（例如 Google 地圖）或關螢幕時不中斷連線，提醒音和路況語音照常播放。比較耗電。熄火或收不到資料 3 分鐘後自動停止，也可以在通知列按「停止」。',
+      'Stays connected with another app in front (Google Maps) or the screen off, and the reminders are still heard. Uses more '
           'battery. Stops by itself 3 minutes after the car is off or its data stops, or with the notification\'s "Stop".');
   static String get backgroundChannel => _t('背景執行', 'Behind other apps');
   static String get backgroundTitle => _t('topview 背景執行中', 'topview is running');
-  static String get backgroundText => _t('起步提醒音會照常響', 'The stop-and-go reminders still sound');
+  static String get backgroundText => _t('提醒音和語音會照常播放', 'The reminders are still heard');
   static String get backgroundStop => _t('停止', 'Stop');
 
   // onroad HUD (same words as the device's TOP HUD)
@@ -261,6 +261,75 @@ class T {
   static String get freewayShoulder => _t('路肩', 'shoulder');
   static String freewayMore(String distance) => _t('還有$distance', '$distance more');
   static String freewayLong(String distance) => _t('長$distance', '$distance long');
+
+  // told once (freeway_notices.dart): on the screen, and spoken
+  static String get freewayDrop => _t('前方車速驟降', 'Speed drops ahead');
+  static String freewayDropTo(String distance, String speed) => _t('$distance　$speed', '$distance  $speed');
+  static String freewayEntered(String kind) =>
+      kind == 'jam' ? _t('已進入壅塞路段', 'In a traffic jam') : _t('已進入車多路段', 'In slow traffic');
+  static String freewayAverage(String speed) => _t('平均 $speed', '$speed on average');
+
+  static String spokenDistance(double m, {required bool metric}) {
+    String tenths(double x) => x.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+    if (metric) {
+      final rounded = (m / 100).round() * 100;
+      if (rounded < 1000) return _t('$rounded公尺', '$rounded meters');
+      final km = tenths(m / 1000);
+      return _t('$km公里', '$km ${km == '1' ? 'kilometer' : 'kilometers'}');
+    }
+    final miles = tenths(m * 0.000621371);
+    if (miles == '0') return _t('${(m * 3.28084 / 100).round() * 100}英尺', '${(m * 3.28084 / 100).round() * 100} feet');
+    return _t('$miles英里', '$miles ${miles == '1' ? 'mile' : 'miles'}');
+  }
+
+  static String spokenSpeed(int speed, {required bool metric}) =>
+      metric ? _t('時速$speed公里', '$speed kilometers per hour') : _t('時速$speed英里', '$speed miles per hour');
+  static String spokenDrop(String distance, String speed) =>
+      _t('注意，前方$distance車速驟降到$speed，請提早減速', 'Caution: in $distance, traffic slows to $speed. Slow down early.');
+  static String spokenEntered(String kind, String speed) => _t('已進入${kind == 'jam' ? '壅塞' : '車多'}路段，平均$speed，請注意前車',
+      'You are in ${kind == 'jam' ? 'a traffic jam' : 'slow traffic'}, $speed on average. Watch the car ahead.');
+  static String spokenAhead(String kind, String distance, {String speed = '', String length = '', String lanes = ''}) {
+    final what = switch (kind) {
+      'closed' => _t('封閉，請留意改道', 'the road is closed. Look out for a detour'),
+      'accident' => _t('有事故', 'there is an accident'),
+      'disaster' => _t('有災變', 'there is a disaster on the road'),
+      'obstacle' => _t('有散落物', 'there is debris on the road'),
+      'breakdown' => _t('有故障車', 'there is a broken-down car'),
+      'roadwork' => _t('施工', 'there are roadworks'),
+      'control' => _t('交通管制', 'there are traffic restrictions'),
+      'weather' => _t('天候不良', 'the weather is bad'),
+      _ => _t('開始壅塞', 'there is a traffic jam'),
+    };
+    final said = [
+      _t('前方$distance$what', 'In $distance, $what'),
+      if (length.isNotEmpty) _t('長約$length', 'about $length long'),
+      if (speed.isNotEmpty) _t('平均$speed', '$speed on average'),
+      if (lanes.isNotEmpty) _t('占用${lanes.replaceAll(',', '、')}', '${lanes.replaceAll(',', ' and ')} blocked'),
+    ];
+    return said.join(_t('，', ', '));
+  }
+
+  // their settings, on this phone (freeway_reminders.dart)
+  static String get dropReminder => _t('前方車速驟降提醒（這支手機）', 'Speed drop ahead (this phone)');
+  static String get dropReminderHint => _t(
+      '前方 2 公里內的平均車速比你現在低 30 km/h 以上時，在即時畫面上提醒並發出提示音；已經開進去、車速還是快很多時再提醒一次。車速是整個路段的平均，實際車尾可能更遠或更近，請自己看前車。',
+      'On the live view and with a sound, when traffic within 2 km ahead is at least 30 km/h slower than you drive, and '
+          'once more when you are in it and still much faster. The speeds are averages of a whole stretch: the queue may '
+          'begin sooner or later than it says. Watch the car ahead yourself.');
+  static String get dropReminderHintSilent => _t(
+      '前方 2 公里內的平均車速比你現在低 30 km/h 以上時，在即時畫面上提醒；已經開進去、車速還是快很多時再提醒一次。車速是整個路段的平均，實際車尾可能更遠或更近，請自己看前車。',
+      'On the live view, when traffic within 2 km ahead is at least 30 km/h slower than you drive, and once more when you are '
+          'in it and still much faster. The speeds are averages of a whole stretch: the queue may begin sooner or later than '
+          'it says. Watch the car ahead yourself.');
+  static String get freewayVoice => _t('路況語音播報（這支手機）', 'Traffic spoken (this phone)');
+  static String get freewayVoiceHint => _t(
+      '唸出前方的壅塞（5 公里前）、事故和散落物（3 公里和 800 公尺前）、封閉（10 公里和 2 公里前），以及占用車道的施工、故障車、管制（2 公里前）。車速驟降也改用語音。用手機的文字轉語音，從手機喇叭播放。',
+      'Says what is ahead: jams (from 5 km), accidents and debris (from 3 km and 800 m), closures (from 10 and 2 km), and '
+          'roadworks that block a lane, broken-down cars and restrictions (from 2 km). A drop in speed is spoken too. With '
+          'the phone\'s text-to-speech, from its own speaker.');
+  static String get tryIt => _t('試聽', 'Listen');
+  static String get voiceMissing => _t('這支手機現在不能唸中文，提醒會改用提示音。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',
+      'This phone can\'t speak English now, a sound is used instead. Install a voice for it in the phone\'s text-to-speech settings.');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
 
   static String fileLabel(String name) {

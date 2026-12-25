@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/ui/freeway_reminders.dart';
 
 class NavView extends StatefulWidget {
   final DeviceApi api;
@@ -263,13 +264,15 @@ class _NavViewState extends State<NavView> {
                   value: status.freewayEnabled,
                   onChanged: _busy ? null : _setFreeway,
                 ),
-                if (status.freewayEnabled)
+                if (status.freewayEnabled) ...[
                   ListTile(
                     leading: const Icon(Icons.key),
                     title: Text(status.hasTdxKey ? T.tdxSet : T.tdxNone),
                     subtitle: Text(T.tdxHint),
                     trailing: TextButton(onPressed: _busy ? null : () => _editTdxKey(status), child: Text(T.navSetToken)),
                   ),
+                  const FreewayReminders(),
+                ],
               ],
               _header(T.navOfflineMap),
               ListTile(

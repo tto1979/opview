@@ -6,8 +6,10 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_state.dart';
+import 'package:opview/top/services/reminders.dart';
 
 // -- constants --
 
@@ -108,6 +110,10 @@ class UIState extends ChangeNotifier {
   // TOP: standing at a light or in a jam, and when to go. onReminder: once for each
   StopGo stopGo = StopGo();
   void Function(Reminder reminder)? onReminder;
+
+  // TOP: what's ahead on the freeway, told. onFreewayNotice: once for each
+  FreewayNotices freewayNotices = FreewayNotices();
+  void Function(FreewayNotice notice)? onFreewayNotice;
 
   // connection state — drives "Connecting..." overlay + screen wake lock
   bool isConnected = false;
@@ -261,6 +267,19 @@ class UIState extends ChangeNotifier {
       speedAhead: speedIn6s(pathX),
     );
     if (reminder != null) onReminder?.call(reminder);
+  }
+
+  void applyFreewayTraffic(Map<String, dynamic> data, {bool valid = true, double? now}) {
+    final at = now ?? topNow();
+    top.applyFreewayTrafficTOP(data, valid: valid, now: at);
+    if (!stateReceived || feed != Feed.live) return; // its speed may be the last connection's
+    final notice = freewayNotices.update(at, top.freewayPlace, top.freewayItems,
+        speed: vEgo * 3.6,
+        voice: Reminders.instance.speaks,
+        drops: Reminders.instance.drops,
+        busy: alertSize != 0,
+        metric: isMetric);
+    if (notice != null) onFreewayNotice?.call(notice);
   }
 
   void applyLiveCalibration(Map<String, dynamic> data) {

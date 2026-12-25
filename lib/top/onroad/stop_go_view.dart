@@ -1,5 +1,6 @@
 // The stop-and-go reminders on the live view (stop_go.dart): how long it's standing, under the speed's unit, and for a few
-// seconds that the car ahead moved off or that the light likely turned green
+// seconds that the car ahead moved off or that the light likely turned green. In the same place, driving: that the speed drops
+// ahead on the freeway (freeway_notices.dart)
 //
 // 1080 px tall reference, scaled to the screen like the rest of the HUD
 
@@ -11,6 +12,7 @@ import 'package:opview/top/onroad/top_state.dart';
 import 'package:opview/top/services/reminders.dart';
 
 const _green = Color(0xFF4CD97B);
+const _red = Color(0xFFFF5C52);
 const _timerBox = (top: 297.0, height: 46.0); // between the speed's unit and TOP's turn signal
 const _toldHeight = 150.0;
 const _toldTop = 346.0; // over the turn signal, all of it: waiting to turn it's on (and on the border)
@@ -30,7 +32,8 @@ class StopGoView extends StatelessWidget {
     final now = topNow();
     final standing = settings.timer ? uiState.stopGo.standing(now) : null;
     final told = settings.shown ? uiState.stopGo.showing(now) : null;
-    if (standing == null && told == null) return const SizedBox.shrink();
+    final drop = settings.drops && told == null ? uiState.freewayNotices.showing(now) : null;
+    if (standing == null && told == null && drop == null) return const SizedBox.shrink();
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth / scale;
       final narrow = width < _narrow;
@@ -48,6 +51,22 @@ class StopGoView extends StatelessWidget {
               _text(told == Reminder.leadMoved ? T.leadMoved : T.greenLight, 72, Colors.white),
             ]),
             border: _green,
+          ),
+        if (drop != null)
+          _box(
+            narrow ? _toldTopNarrow : _toldTop,
+            _toldHeight,
+            narrow ? 60 : _besides,
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              CustomPaint(size: Size(104 * scale, 96 * scale), painter: const SpeedDropIcon()),
+              SizedBox(width: 28 * scale),
+              Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _text(drop.title, 60, Colors.white),
+                SizedBox(height: 12 * scale),
+                _text(drop.detail(uiState.top.distanceText), 44, const Color(0xFFFFD2CE)),
+              ]),
+            ]),
+            border: _red,
           ),
       ]);
     });
@@ -162,4 +181,35 @@ class ReminderIcon extends CustomPainter {
 
   @override
   bool shouldRepaint(ReminderIcon oldDelegate) => oldDelegate.reminder != reminder;
+}
+
+/// a warning triangle
+class SpeedDropIcon extends CustomPainter {
+  const SpeedDropIcon();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 104, size.height / 96);
+    final triangle = Path()
+      ..moveTo(52, 8)
+      ..lineTo(96, 86)
+      ..lineTo(8, 86)
+      ..close();
+    canvas.drawPath(triangle, Paint()..color = _red);
+    canvas.drawPath(
+        triangle,
+        Paint()
+          ..color = _red
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 12
+          ..strokeJoin = StrokeJoin.round);
+    final white = Paint()..color = Colors.white;
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(46.5, 32, 11, 30), const Radius.circular(5.5)), white);
+    canvas.drawCircle(const Offset(52, 75), 6.5, white);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(SpeedDropIcon oldDelegate) => false;
 }

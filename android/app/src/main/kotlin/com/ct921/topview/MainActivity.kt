@@ -31,9 +31,10 @@ class MainActivity: FlutterActivity() {
         const val EXTRA_SHARED_TEXT = "text"
     }
 
-    // TOP: the stop-and-go reminders. backgroundTexts: the app stays connected when it's left (its notification's texts)
+    // TOP: the reminders. backgroundTexts: the app stays connected when it's left (its notification's texts)
     private var reminderChannel: MethodChannel? = null
     private val reminderSound by lazy { ReminderSound(this) }
+    private var reminderVoice: ReminderVoice? = null
     private var backgroundTexts: Map<String, String>? = null
 
     private var shareChannel: MethodChannel? = null
@@ -116,6 +117,8 @@ class MainActivity: FlutterActivity() {
         ReminderService.onEnded = null
         ReminderService.stop()
         reminderSound.stop()
+        reminderVoice?.close()
+        reminderVoice = null
         super.onDestroy()
     }
 
@@ -138,7 +141,7 @@ class MainActivity: FlutterActivity() {
                 }
             }
         }
-        // TOP: the stop-and-go reminders' sound, and behind another app (lib/top/services/reminders.dart)
+        // TOP: the reminders' sound and voice, and behind another app (lib/top/services/reminders.dart)
         ReminderService.onEnded = ::backgroundEnded
         reminderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REMINDER_CHANNEL).also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -146,6 +149,10 @@ class MainActivity: FlutterActivity() {
                     "play" -> {
                         reminderSound.play(call.arguments as? String ?: "")
                         result.success(null)
+                    }
+                    "speak" -> {
+                        val voice = reminderVoice ?: ReminderVoice(this).also { reminderVoice = it }
+                        voice.speak(call.argument<String>("text") ?: "", call.argument<Boolean>("chinese") == true) { result.success(it) }
                     }
                     "background" -> {
                         if (call.argument<Boolean>("on") == true) {

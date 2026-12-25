@@ -1,9 +1,11 @@
-// The stop-and-go reminders on this phone: topview's own settings for them (kept here, the device has none of it), their
-// sound, and topview staying connected behind another app for it (Android: ReminderSound.kt, ReminderService.kt)
+// The reminders on this phone, stop-and-go (stop_go.dart) and the freeway's (freeway_notices.dart): topview's own settings for them
+// (kept here, the device has none of it), their sound and voice, and topview staying connected behind another app for them (Android:
+// ReminderSound.kt, ReminderVoice.kt, ReminderService.kt)
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,6 +17,8 @@ class Reminders extends ChangeNotifier {
   bool _shown = true;
   bool _timer = true;
   bool _sound = true;
+  bool _drops = true;
+  bool _voice = true;
   bool _background = false; // it costs battery, and changes what leaving topview does
 
   /// that the car ahead moved off, or the light likely turned
@@ -24,6 +28,12 @@ class Reminders extends ChangeNotifier {
   bool get timer => _timer;
 
   bool get sound => _sound;
+
+  /// that the speed drops ahead on the freeway
+  bool get drops => _drops;
+
+  /// what's ahead on the freeway, spoken
+  bool get voice => _voice;
   bool get background => _background;
 
   /// neither the sound nor the background on iOS
@@ -31,14 +41,21 @@ class Reminders extends ChangeNotifier {
 
   bool get sounds => canSound && _shown && _sound;
 
-  /// worth staying connected for behind another app: only heard there
-  bool get inBackground => sounds && _background;
+  bool get speaks => canSound && _voice;
+
+  /// with the device's freeway traffic on
+  bool get freewaySounds => canSound && (_drops || _voice);
+
+  /// worth staying connected for behind another app: only heard there. [freeway]: the device has its traffic on
+  bool inBackground({required bool freeway}) => _background && (sounds || freeway && freewaySounds);
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _shown = prefs.getBool('reminders') ?? true;
     _timer = prefs.getBool('reminder_timer') ?? true;
     _sound = prefs.getBool('reminder_sound') ?? true;
+    _drops = prefs.getBool('reminder_speed_drop') ?? true;
+    _voice = prefs.getBool('reminder_freeway_voice') ?? true;
     _background = prefs.getBool('reminder_background') ?? false;
     notifyListeners();
   }
@@ -46,6 +63,8 @@ class Reminders extends ChangeNotifier {
   set shown(bool on) => _set('reminders', _shown = on);
   set timer(bool on) => _set('reminder_timer', _timer = on);
   set sound(bool on) => _set('reminder_sound', _sound = on);
+  set drops(bool on) => _set('reminder_speed_drop', _drops = on);
+  set voice(bool on) => _set('reminder_freeway_voice', _voice = on);
 
   set background(bool on) {
     _set('reminder_background', _background = on);
@@ -60,6 +79,16 @@ class Reminders extends ChangeNotifier {
 
   void play(Reminder reminder) => _call('play', reminder.name);
 
+  /// the freeway's: spoken with the voice on, else a sound for a drop in speed, also when the phone can't speak. False then
+  Future<bool> tell(FreewayNotice notice) async {
+    if (speaks) {
+      final spoken = await _call('speak', {'text': notice.spoken, 'chinese': T.zh});
+      if (spoken == true) return true;
+    }
+    if (notice.isDrop) await _call('play', 'speedDrop');
+    return !speaks;
+  }
+
   /// whether to stay connected when the app is left from now on. Said before it is: Android starts the service for it
   /// only while the app is still on the screen
   void stayInBackground(bool on) => _call('background', {
@@ -70,14 +99,15 @@ class Reminders extends ChangeNotifier {
         'stop': T.backgroundStop,
       });
 
-  Future<void> _call(String method, [Object? arguments]) async {
-    if (!canSound) return;
+  Future<Object?> _call(String method, [Object? arguments]) async {
+    if (!canSound) return null;
     try {
-      await reminderChannel.invokeMethod(method, arguments);
+      return await reminderChannel.invokeMethod(method, arguments);
     } on MissingPluginException {
       // tests
     } on PlatformException catch (e) {
       debugPrint('[opview] reminders: $method: ${e.message}');
     }
+    return null;
   }
 }

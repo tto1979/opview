@@ -214,6 +214,7 @@ class TopState {
 
   // freewayTrafficTOP (TOP devices with the freeway traffic on, while driving)
   List<FreewayItem> _freeway = const [];
+  FreewayPlace freewayPlace = const FreewayPlace('', false, 0);
   double freewayReceivedAt = -100;
 
   // tapped on the live view
@@ -339,13 +340,19 @@ class TopState {
   void applyFreewayTrafficTOP(Map<String, dynamic> data, {bool valid = true, double? now}) {
     freewayReceivedAt = now ?? topNow();
     final items = data['items'];
+    freewayPlace = FreewayPlace.fromJson(data);
     _freeway = valid && items is List ? [for (final i in items) if (i is Map) FreewayItem.fromJson(i.cast<String, dynamic>())] : const [];
   }
 
   // -- for drawing (speeds in km/h or mph) --
 
+  /// the device has the freeway traffic turned on, and is driving
+  bool freewayComes([double? now]) => (now ?? topNow()) - freewayReceivedAt < _freewayStaleSeconds;
+
+  List<FreewayItem> get freewayItems => _freeway;
+
   /// what's ahead on the freeway, none once it stops coming (the setting turned off)
-  List<FreewayLine> shownFreeway([double? now]) => _freeway.isEmpty || (now ?? topNow()) - freewayReceivedAt >= _freewayStaleSeconds
+  List<FreewayLine> shownFreeway([double? now]) => _freeway.isEmpty || !freewayComes(now)
       ? const []
       : freewayLines(_freeway, metric: isMetric, distanceText: distanceText);
 
