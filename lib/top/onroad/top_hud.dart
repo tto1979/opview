@@ -5,6 +5,8 @@
 // - road name, brake light tint on the header
 // - speed limit sign (round in metric, US style in imperial) with offset bubble, the upcoming limit
 //   and the speed limit assist +/- arrows; set speed colors for speed limit assist
+// - where the speed cameras are known (Taiwan): the sign with the limit of the one ahead and how far it is, until it's passed, and no
+//   sign without one (the device's setting); the average speed in 區間測速; the limit the assist drives at in the set speed's box
 // - Smart Cruise Control V-TSC / M-TSC / N-TSC badges, right of the current speed
 // - driving personality icon, the acceleration personality's gauge left of it, turn signal / blind spot animation
 // - the TOP logo in the experimental mode button's place (the experimental icon in experimental mode)
@@ -40,6 +42,7 @@ class TopColors {
   static const green = Color(0xFF00FF00);
   static const overrideGrey = Color(0xF1919B95);
   static const red = Color(0xFFFF0000);
+  static const stretchRed = Color(0xFFFF5C5C); // on a dark box
   static const black = Color(0xFF000000);
   static const white = Color(0xFFFFFFFF);
   static const offsetBorder = Color(0xFF4D4D4D);
@@ -79,6 +82,14 @@ Color? topHeaderGradientStart(UIState s) => s.top.isTop && s.top.brakeLights ? T
     }
   }
   return (max: maxColor, speed: speedColor);
+}
+
+/// what's in TOP's set speed box, null for stock: while there's no sign for it, the limit the assist drives at, up to the set speed
+({String max, String speed})? topSetSpeedTexts(UIState s) {
+  final limit = s.top.isTop && s.isCruiseSet ? s.top.assistLimit() : null;
+  if (limit == null) return null;
+  final setSpeed = s.setSpeed.round();
+  return (max: '${T.max} $setSpeed', speed: '${min(limit, setSpeed)}');
 }
 
 /// border additions: ALKA color, blinker / blind spot on the left and right fifth of the border
@@ -164,8 +175,8 @@ class TopHudLayer extends StatelessWidget {
       _roadName(out);
       if (uiState.isCruiseAvailable) {
         _sccBadges(out, Size(w, h), speedWidth);
-        _speedLimit(out);
       }
+      if (uiState.isCruiseAvailable || top.cameraSignShown() || (top.stretchShown() && !top.roadSignShown)) _speedLimit(out, context);
       _expButton(out, w);
       if (top.personalityWheel && uiState.alertSize == 0) {
         _personality(out, w, h);
@@ -285,9 +296,11 @@ class TopHudLayer extends StatelessWidget {
   }
 
   /// width of the widest current speed, three digits, as HudRenderer draws it
-  double _widestSpeed(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style.merge(_style(fontCurrentSpeed, TopColors.white, FontWeight.bold));
-    final painter = TextPainter(text: TextSpan(text: '000', style: style), textDirection: TextDirection.ltr)..layout();
+  double _widestSpeed(BuildContext context) => _widthOf(context, '000', fontCurrentSpeed, FontWeight.bold);
+
+  double _widthOf(BuildContext context, String text, double size, FontWeight weight) {
+    final style = DefaultTextStyle.of(context).style.merge(_style(size, TopColors.white, weight));
+    final painter = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout();
     final width = painter.width / scale;
     painter.dispose();
     return width;
@@ -306,7 +319,7 @@ class TopHudLayer extends StatelessWidget {
     return Rect.fromLTWH(metric ? 280 : 272, _signY, metric ? 200 : 172, _signHeight);
   }
 
-  void _speedLimit(List<Widget> out) {
+  void _speedLimit(List<Widget> out, BuildContext context) {
     final top = uiState.top;
     final sign = _sign;
     final preActive = top.assistState == 'preActive';
@@ -315,16 +328,30 @@ class TopHudLayer extends StatelessWidget {
       show = topPulse(top.preActiveSince);
       _preActiveArrow(out, sign);
     } else {
-      show = top.speedLimitMode != speedLimitModeOff;
+      if (top.cameraSignShown()) {
+        final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
+        _signOf(out, sign, top.cameraLimitText, color, '');
+        _signBox(out, context, sign, top.cameraAverage ? T.averageCamera : T.speedCamera, top.distanceText(top.cameraDistance));
+        return;
+      }
+      if (top.stretchShown() && !top.roadSignShown) {
+        _stretch(out, sign);
+        return;
+      }
+      show = top.roadSignShown;
     }
     if (!show) return;
-    if (uiState.isMetric) {
-      _roundSign(out, sign);
-    } else {
-      _usSign(out, sign);
+    _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
+    if (preActive) return;
+    if (top.stretchShown()) {
+      _stretch(out, sign.shift(Offset(0, sign.height + 10)));
+    } else if (top.showSpeedLimitAhead) {
+      _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', top.aheadDistanceText);
     }
-    if (!preActive) _upcomingSpeedLimit(out, sign);
   }
+
+  void _signOf(List<Widget> out, Rect sign, String text, Color color, String sub) =>
+      uiState.isMetric ? _roundSign(out, sign, text, color, sub) : _usSign(out, sign, text, color, sub);
 
   Color _limitColor() {
     final top = uiState.top;
@@ -336,8 +363,7 @@ class TopHudLayer extends StatelessWidget {
   double _subFactor(String sub) => sub.length >= 3 ? 0.475 : (uiState.isMetric ? 0.5 : 0.6);
 
   /// EU Vienna Convention style round sign
-  void _roundSign(List<Widget> out, Rect sign) {
-    final top = uiState.top;
+  void _roundSign(List<Widget> out, Rect sign, String text, Color color, String sub) {
     final size = min(sign.width, sign.height);
     final cx = sign.left + sign.width / 2;
     final cy = sign.top + sign.height / 2;
@@ -345,11 +371,9 @@ class TopHudLayer extends StatelessWidget {
     final ring = size * 0.12;
     out.add(_circle(cx, cy, radius, TopColors.red));
     out.add(_circle(cx, cy, radius - ring, TopColors.white));
-    final text = top.speedLimitText;
     final inner = _r(cx - radius + ring, cy - radius + ring, size - 2 * ring, size - 2 * ring);
-    out.add(_textIn(inner, text, text.length >= 3 ? 70 : 85, _limitColor(), FontWeight.w700));
+    out.add(_textIn(inner, text, text.length >= 3 ? 70 : 85, color, FontWeight.w700));
 
-    final sub = top.speedLimitOffsetText;
     if (sub.isEmpty) return;
     final off = size * 0.4;
     final overlap = off * 0.25;
@@ -361,17 +385,15 @@ class TopHudLayer extends StatelessWidget {
   }
 
   /// US / Canada MUTCD style sign
-  void _usSign(List<Widget> out, Rect sign) {
-    final top = uiState.top;
+  void _usSign(List<Widget> out, Rect sign, String text, Color color, String sub) {
     out.add(_box(_r(sign.left, sign.top, sign.width, sign.height), color: TopColors.white, radius: 32));
     final inner = Rect.fromLTWH(sign.left + 10, sign.top + 10, sign.width - 20, sign.height - 20);
     out.add(_box(_r(inner.left, inner.top, inner.width, inner.height), radius: 22, border: TopColors.black, borderWidth: 4));
     final cx = inner.left + inner.width / 2;
     out.add(_textAt(T.speedSign, cx, inner.top + 10, 40, TopColors.black, FontWeight.w600));
     out.add(_textAt(T.limitSign, cx, inner.top + 50, 40, TopColors.black, FontWeight.w600));
-    out.add(_textAt(top.speedLimitText, cx, inner.top + 80, 90, _limitColor(), FontWeight.w700));
+    out.add(_textAt(text, cx, inner.top + 80, 90, color, FontWeight.w700));
 
-    final sub = top.speedLimitOffsetText;
     if (sub.isEmpty) return;
     final box = sign.width * 0.4;
     final overlap = box * 0.25;
@@ -380,18 +402,31 @@ class TopHudLayer extends StatelessWidget {
     out.add(_textIn(r, sub, box * _subFactor(sub), TopColors.white, FontWeight.w700));
   }
 
-  void _upcomingSpeedLimit(List<Widget> out, Rect sign) {
-    final top = uiState.top;
-    if (!top.showSpeedLimitAhead) return;
-    const w = 170.0;
-    const h = 160.0;
+  /// a box below the sign: a title, and a number with a line below it, or a distance
+  void _signBox(List<Widget> out, BuildContext context, Rect sign, String title, String value, [String note = '']) {
+    final small = note.isEmpty;
+    final size = small ? 54.0 : 70.0;
+    final widest = max(_widthOf(context, title, 40, FontWeight.w600), _widthOf(context, value, size, FontWeight.w700));
+    final w = max(170.0, widest + 32);
+    final h = small ? 124.0 : 160.0;
     final x = sign.left + (sign.width - w) / 2;
     final y = sign.top + sign.height + 10;
     out.add(_box(_r(x, y, w, h), color: const Color(0xB4000000), radius: 16, border: const Color(0x64FFFFFF), borderWidth: 3));
     final cx = x + w / 2;
-    out.add(_textAt(T.ahead, cx, y + 4, 40, const Color(0xFFC8C8C8), FontWeight.w600));
-    out.add(_textAt('${top.speedLimitAheadDisplay}', cx, y + 38, 70, TopColors.white, FontWeight.w700));
-    out.add(_textAt(top.aheadDistanceText, cx, y + 110, 40, const Color(0xFFB4B4B4), FontWeight.w400));
+    out.add(_textAt(title, cx, y + (small ? 12 : 4), 40, const Color(0xFFC8C8C8), FontWeight.w600));
+    out.add(_textAt(value, cx, y + (small ? 58 : 38), size, TopColors.white, FontWeight.w700));
+    if (!small) out.add(_textAt(note, cx, y + 110, 40, const Color(0xFFB4B4B4), FontWeight.w400));
+  }
+
+  /// 區間測速: the average speed since its start, and what's left of it, in the sign's place or below it
+  void _stretch(List<Widget> out, Rect sign) {
+    final top = uiState.top;
+    out.add(_box(_r(sign.left - 8, sign.top, sign.width + 16, sign.height),
+        color: const Color(0xA6000000), radius: 20, border: const Color(0x4BFFFFFF), borderWidth: 3));
+    final cx = sign.center.dx;
+    out.add(_textAt(T.averageSpeed, cx, sign.top + 18, 38, const Color(0xFFC8C8C8), FontWeight.w600));
+    out.add(_textAt(top.stretchAverageText, cx, sign.top + 62, 84, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
+    out.add(_textAt(T.left(top.distanceText(top.stretchLeft)), cx, sign.top + 154, 36, const Color(0xFFBEBEBE), FontWeight.w400));
   }
 
   /// speed limit assist waiting for the driver: +/- arrow towards the limit, bouncing

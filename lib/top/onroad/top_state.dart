@@ -146,6 +146,7 @@ class TopState {
   // the device's display settings (/api/init top.hud)
   bool isMetric = true;
   int speedLimitMode = 1;
+  bool speedLimitSignAlways = true; // else only before a speed camera, where the cameras are known; TOP versions before it: always
   bool timSignals = true;
   bool personalityWheel = true;
   bool longControl = true; // openpilot has the gas and brake; taken as so from TOP versions that don't say
@@ -199,6 +200,18 @@ class TopState {
   String roadLevel = roadLevelNone;
   bool roadLevelChosen = false; // by the driver, on the device or here
   double mapReceivedAt = -100;
+
+  // liveMapDataTOP.speedCamera: the fixed speed camera ahead (Taiwan), until it's passed. None of it from TOP versions before it
+  bool camerasKnown = false; // the device knows this place's: none ahead is none
+  bool _cameraAhead = false;
+  bool cameraAverage = false; // the start of 區間測速
+  double cameraLimit = 0; // m/s
+  double cameraDistance = 0; // m
+  bool _stretch = false; // in 區間測速, from its start
+  double stretchLimit = 0; // m/s
+  double stretchAverage = 0; // m/s, 0 not known yet
+  double stretchLeft = 0; // m
+
   double _aheadDistancePrev = 0;
   int _aheadValidFrame = 0;
 
@@ -317,6 +330,16 @@ class TopState {
     speedLimitAheadValid = _b(data['speedLimitAheadValid']);
     speedLimitAhead = _d(data['speedLimitAhead']);
     speedLimitAheadDistance = _d(data['speedLimitAheadDistance']);
+    final camera = _m(data['speedCamera']);
+    camerasKnown = _b(camera['known']);
+    _cameraAhead = _b(camera['ahead']);
+    cameraAverage = _b(camera['average']);
+    cameraLimit = _d(camera['limit']);
+    cameraDistance = _d(camera['distance']);
+    _stretch = _b(camera['inStretch']);
+    stretchLimit = _d(camera['stretchLimit']);
+    stretchAverage = _d(camera['stretchAverage']);
+    stretchLeft = _d(camera['stretchLeft']);
     // only show the upcoming limit while getting closer to it
     if (speedLimitAheadDistance < _aheadDistancePrev && _aheadValidFrame < _speedLimitAheadValidFrameThreshold) {
       _aheadValidFrame++;
@@ -413,6 +436,32 @@ class TopState {
 
   /// showing the last known limit, the current one isn't valid
   bool get speedLimitStale => !speedLimitValid && speedLimitLastValid;
+
+  /// the road's limit on the sign: always, or not where the speed cameras are known: the sign comes with one ahead and goes when
+  /// it's passed
+  bool get roadSignShown => speedLimitMode != speedLimitModeOff && (speedLimitSignAlways || !camerasKnown);
+
+  /// the limit of the camera ahead, in the sign's place; not one from a device that stopped sending
+  bool cameraSignShown([double? now]) => speedLimitMode != speedLimitModeOff && _cameraAhead && _mapComes(now);
+
+  /// in 區間測速: the average so far
+  bool stretchShown([double? now]) => speedLimitMode != speedLimitModeOff && _stretch && !_cameraAhead && _mapComes(now);
+
+  bool _mapComes(double? now) => (now ?? topNow()) - mapReceivedAt < _mapStaleSeconds;
+
+  /// the speed the assist drives at while the sign doesn't show it, for the set speed's box
+  int? assistLimit([double? now]) =>
+      assistActive && hasSpeedLimit && !(roadSignShown && !cameraSignShown(now)) ? speedLimitFinalLastDisplay : null;
+
+  String get cameraLimitText => '${roundHalfEven(cameraLimit * _conv)}';
+
+  /// faster than the camera's limit, with the offset set for limits
+  bool cameraOverspeed(double speed) =>
+      roundHalfEven((cameraLimit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv) < roundHalfEven(speed);
+
+  String get stretchAverageText => stretchAverage > 0 ? '${roundHalfEven(stretchAverage * _conv)}' : '--';
+
+  bool get stretchOverspeed => roundHalfEven(stretchAverage * _conv) > roundHalfEven(stretchLimit * _conv);
 
   int get speedLimitFinalLastDisplay => roundHalfEven(speedLimitFinalLast * _conv);
 

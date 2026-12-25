@@ -94,7 +94,10 @@ class HudRenderer extends StatelessWidget {
       speedColor = topColors.speed;
     }
 
-    final speedText = uiState.isCruiseSet ? '${uiState.setSpeed.round()}' : '\u2013';
+    // TOP: the limit the assist drives at, while there's no sign for it
+    final topTexts = topSetSpeedTexts(uiState);
+    final maxText = topTexts?.max ?? (uiState.top.isTop ? T.max : 'MAX');
+    final speedText = topTexts?.speed ?? (uiState.isCruiseSet ? '${uiState.setSpeed.round()}' : '\u2013');
 
     return Positioned(
       left: xOffset,
@@ -110,12 +113,15 @@ class HudRenderer extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(uiState.top.isTop ? T.max : 'MAX',
-              style: TextStyle(
-                color: maxColor,
-                fontSize: _fontMaxSpeed * scale,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(maxText,
+                style: TextStyle(
+                  color: maxColor,
+                  fontSize: _fontMaxSpeed * scale,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                ),
               ),
             ),
             // three digits are wider than the narrower box (mph)

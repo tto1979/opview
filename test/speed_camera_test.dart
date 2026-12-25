@@ -1,0 +1,217 @@
+// the speed camera ahead (Taiwan) on a TOP device's live view: the sign comes with it and goes when it's passed, the average speed in
+// 區間測速, and the limit the assist drives at in the set speed's box while there's no sign
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
+import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/top_hud.dart';
+import 'package:opview/top/onroad/top_live.dart';
+import 'package:opview/top/onroad/top_state.dart';
+import 'package:opview/top/theme.dart';
+import 'app_fonts.dart';
+
+const _kph = 1 / 3.6;
+const _known = {'known': true};
+const _ahead = {'known': true, 'ahead': true, 'id': 3, 'average': false, 'limit': 60 * _kph, 'distance': 480.0};
+const _stretch = {'known': true, 'inStretch': true, 'stretchLimit': 70 * _kph, 'stretchLeft': 1800.0, 'stretchAverage': 66 * _kph};
+
+Map<String, dynamic> _plan({double limit = 70, double offset = 0, bool active = true, String state = 'active', bool scc = false}) => {
+      'speedLimit': {
+        'resolver': {
+          'speedLimit': limit * _kph,
+          'speedLimitLast': limit * _kph,
+          'speedLimitOffset': offset * _kph,
+          'speedLimitFinalLast': (limit + offset) * _kph,
+          'speedLimitValid': true,
+          'speedLimitLastValid': true,
+          'source': 'map',
+        },
+        'assist': {'state': state, 'active': active},
+      },
+      'smartCruiseControl': {for (final name in ['vision', 'map', 'nav']) name: {'enabled': scc, 'active': false}},
+    };
+
+void main() {
+  setUpAll(loadAppFonts);
+  setUp(() => T.zh = false);
+
+  group('state', () {
+    // (the road's sign, the camera's, the average, the assist's limit in the set speed's box)
+    (bool, bool, bool, int?) shown(Map<String, Object> camera, {bool always = false, int mode = 3, bool active = true}) {
+      final s = TopState()
+        ..speedLimitMode = mode
+        ..speedLimitSignAlways = always;
+      s.applyLongitudinalPlanTOP(_plan(active: active));
+      s.applyLiveMapDataTOP({'speedCamera': camera}, now: 100);
+      return (s.roadSignShown, s.cameraSignShown(100), s.stretchShown(100), s.assistLimit(100));
+    }
+
+    test('when', () {
+      expect(shown(_known), (false, false, false, 70));
+      expect(shown(_ahead), (false, true, false, 70));
+      expect(shown(_stretch), (false, false, true, 70));
+      expect(shown({..._stretch, ..._ahead}), (false, true, false, 70));
+      expect(shown(_known, active: false), (false, false, false, null));
+      // the setting: always
+      expect(shown(_known, always: true), (true, false, false, null));
+      expect(shown(_ahead, always: true), (true, true, false, 70));
+      expect(shown(_stretch, always: true), (true, false, true, null));
+      // cameras not known here, or a TOP version before them: as before
+      expect(shown({}), (true, false, false, null));
+      expect(shown({'known': false}), (true, false, false, null));
+      // the speed limits off
+      for (final camera in [_known, _ahead, _stretch]) {
+        expect(shown(camera, mode: 0, active: false), (false, false, false, null));
+      }
+    });
+
+    test('not one from a device that stopped sending', () {
+      final s = TopState()..speedLimitSignAlways = false;
+      for (final (camera, there) in [(_ahead, s.cameraSignShown), (_stretch, s.stretchShown)]) {
+        s.applyLiveMapDataTOP({'speedCamera': camera}, now: 100);
+        expect(there(102.9), isTrue);
+        expect(there(103.1), isFalse);
+        expect(s.roadSignShown, isFalse); // nor the road's in its place
+      }
+      s.applyLiveMapDataTOP({'speedCamera': _known}, now: 104);
+      expect(s.cameraSignShown(104) || s.stretchShown(104), isFalse);
+    });
+
+    test('too fast', () {
+      final s = TopState();
+      s.applyLiveMapDataTOP({'speedCamera': _ahead});
+      expect(s.cameraLimitText, '60');
+      expect([59.0, 60.4, 61.0].map(s.cameraOverspeed).toList(), [false, false, true]);
+      s.applyLongitudinalPlanTOP(_plan(offset: 5));
+      expect([64.0, 66.0].map(s.cameraOverspeed).toList(), [false, true]);
+      s.applyLongitudinalPlanTOP(_plan(offset: -5)); // drives slower, isn't too fast at the limit
+      expect([59.0, 61.0].map(s.cameraOverspeed).toList(), [false, true]);
+      for (final (average, over, text) in [(0.0, false, '--'), (70.0, false, '70'), (71.0, true, '71')]) {
+        s.applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchAverage': average * _kph}});
+        expect((s.stretchOverspeed, s.stretchAverageText), (over, text));
+      }
+      s.isMetric = false;
+      s.applyLiveMapDataTOP({'speedCamera': _ahead});
+      expect(s.cameraLimitText, '37');
+    });
+
+    test('the device\'s setting', () {
+      final s = UIState();
+      applyTopHud(s, {'speed_limit_sign': 'cameras'});
+      expect(s.top.speedLimitSignAlways, isFalse);
+      for (final hud in [{'speed_limit_sign': 'always'}, <String, dynamic>{}]) { // {}: a TOP version before it
+        s.top.speedLimitSignAlways = false;
+        applyTopHud(s, hud);
+        expect(s.top.speedLimitSignAlways, isTrue);
+      }
+      s.dispose();
+    });
+  });
+
+  group('drawing', () {
+    Future<UIState> pump(WidgetTester tester, Map<String, Object> camera,
+        {Map<String, dynamic> hud = const {'speed_limit_sign': 'cameras'}, Map<String, dynamic>? plan, double setSpeed = 120, double speed = 65,
+        Size size = const Size(1860, 1020)}) async {
+      final s = UIState();
+      applyTopHud(s, {'is_metric': true, 'speed_limit_mode': 3, 'personality_wheel': false, ...hud});
+      s.applyCarState({'vEgo': speed * _kph, 'vEgoCluster': speed * _kph, 'vCruiseCluster': setSpeed});
+      s.top.applyLongitudinalPlanTOP(plan ?? _plan());
+      s.top.applyLiveMapDataTOP({'speedCamera': camera});
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(s.dispose);
+      await tester.binding.setSurfaceSize(size);
+      final scale = size.height / 1020;
+      await tester.pumpWidget(MaterialApp(
+        theme: topTheme(),
+        home: Material(
+          child: Stack(fit: StackFit.expand, children: [HudRenderer(uiState: s, scale: scale), TopHudLayer(uiState: s, scale: scale)]),
+        ),
+      ));
+      expect(tester.takeException(), isNull);
+      return s;
+    }
+
+    Color? color(WidgetTester tester, String text) => tester.widget<Text>(find.text(text)).style?.color;
+
+    testWidgets('nothing without a camera ahead: the limit held is in the set speed\'s box', (tester) async {
+      await pump(tester, _known);
+      for (final text in ['MAX 120', '70']) {
+        expect(find.text(text), findsOneWidget);
+      }
+      expect(find.text('120'), findsNothing);
+      expect(tester.getRect(find.text('MAX 120')).width, lessThanOrEqualTo(200 - 12 + 0.5));
+      await pump(tester, _known, setSpeed: 50); // up to the set speed
+      expect(find.text('MAX 50'), findsOneWidget);
+      expect(find.text('50'), findsOneWidget);
+      await pump(tester, _known, plan: _plan(active: false, state: 'inactive'));
+      expect(find.text('MAX'), findsOneWidget);
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('70'), findsNothing);
+    });
+
+    testWidgets('a camera ahead: its limit, what it is and how far', (tester) async {
+      await pump(tester, _ahead);
+      expect(tester.getCenter(find.text('60')).dx, closeTo(280 + 100, 2));
+      expect(color(tester, '60'), TopColors.red);
+      expect(find.text('CAMERA'), findsOneWidget);
+      expect(find.text('500m'), findsOneWidget);
+      expect(find.text('70'), findsOneWidget); // in the box
+      await pump(tester, {..._ahead, 'average': true}, speed: 55);
+      expect(color(tester, '60'), TopColors.black);
+      expect(find.text('AVG CAMERA'), findsOneWidget);
+      // the assist to be confirmed: its own sign
+      await pump(tester, _ahead, plan: _plan(active: false, state: 'preActive'));
+      expect(find.text('CAMERA'), findsNothing);
+    });
+
+    testWidgets('區間測速: the average and what\'s left', (tester) async {
+      await pump(tester, _stretch);
+      expect(find.text('AVG SPEED'), findsOneWidget);
+      expect(color(tester, '66'), TopColors.white);
+      expect(find.text('1.8km left'), findsOneWidget);
+      await pump(tester, {..._stretch, 'stretchAverage': 75 * _kph});
+      expect(color(tester, '75'), TopColors.stretchRed);
+      await pump(tester, _stretch, hud: {'speed_limit_sign': 'always'}); // below the road's sign
+      expect(tester.getCenter(find.text('70')).dy, closeTo(45 + 102, 2));
+      expect(tester.getTopLeft(find.text('AVG SPEED')).dy, greaterThan(45 + 204));
+      expect(find.text('120'), findsOneWidget);
+    });
+
+    testWidgets('a car whose cruise control is off: the camera all the same', (tester) async {
+      await pump(tester, _ahead, setSpeed: -1);
+      expect(find.text('60'), findsOneWidget);
+      expect(find.text('CAMERA'), findsOneWidget);
+      await pump(tester, _stretch, setSpeed: -1);
+      expect(find.text('AVG SPEED'), findsOneWidget);
+      await pump(tester, _known, setSpeed: -1, hud: {'speed_limit_sign': 'always'});
+      expect(find.text('70'), findsNothing);
+    });
+
+    testWidgets('in Chinese, clear of the rest on any screen', (tester) async {
+      T.zh = true;
+      for (final size in const [Size(844, 390), Size(1280, 480), Size(1860, 1020), Size(1024, 768)]) {
+        final scale = size.height / 1020;
+        for (final (camera, texts) in [
+          ({..._ahead, 'average': true, 'distance': 1180.0}, ['區間測速', '1.2公里']),
+          (_ahead, ['測速照相', '500公尺']),
+          ({..._stretch, 'stretchLeft': 12400.0}, ['平均車速', '66', '剩 12.4公里']),
+        ]) {
+          await pump(tester, camera, size: size, plan: _plan(scc: true), speed: 120);
+          final max = tester.getRect(find.text('最大 120'));
+          final speed = tester.getRect(find.text('120'));
+          for (final text in texts) {
+            // centered in more room than it takes: the words themselves
+            final words = find.descendant(of: find.text(text), matching: find.byType(RichText));
+            final width = tester.renderObject<RenderParagraph>(words).getMaxIntrinsicWidth(double.infinity);
+            final shown = Rect.fromCenter(center: tester.getCenter(words), width: width, height: tester.getSize(words).height);
+            expect(shown.left, greaterThan(max.right), reason: '$text, $size');
+            expect(shown.overlaps(speed), isFalse, reason: '$text, $size');
+          }
+        }
+      }
+    });
+  });
+}

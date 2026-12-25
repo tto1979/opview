@@ -177,6 +177,10 @@ class T {
   static String get mile => _t('英里', 'mi');
   static String get foot => _t('英尺', 'ft');
   static String get ahead => _t('前方', 'AHEAD');
+  static String get speedCamera => _t('測速照相', 'CAMERA');
+  static String get averageCamera => _t('區間測速', 'AVG CAMERA');
+  static String get averageSpeed => _t('平均車速', 'AVG SPEED');
+  static String left(String distance) => _t('剩 $distance', '$distance left');
   static String get speedSign => _t('時速', 'SPEED');
   static String get limitSign => _t('速限', 'LIMIT');
   static String get max => _t('最大', 'MAX');

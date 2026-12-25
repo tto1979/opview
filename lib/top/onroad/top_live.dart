@@ -33,6 +33,7 @@ void applyTopHud(UIState state, Map<String, dynamic>? hud) {
   if (metric is bool) state.isMetric = metric;
   top.isMetric = state.isMetric;
   top.speedLimitMode = (hud['speed_limit_mode'] as num?)?.toInt() ?? top.speedLimitMode;
+  top.speedLimitSignAlways = hud['speed_limit_sign'] != 'cameras';
   top.timSignals = hud['tim_signals'] as bool? ?? top.timSignals;
   top.personalityWheel = hud['personality_wheel'] as bool? ?? top.personalityWheel;
   top.longControl = hud['long_control'] as bool? ?? true;
