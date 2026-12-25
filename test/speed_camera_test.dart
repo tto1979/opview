@@ -193,7 +193,6 @@ void main() {
     testWidgets('in Chinese, clear of the rest on any screen', (tester) async {
       T.zh = true;
       for (final size in const [Size(844, 390), Size(1280, 480), Size(1860, 1020), Size(1024, 768)]) {
-        final scale = size.height / 1020;
         for (final (camera, texts) in [
           ({..._ahead, 'average': true, 'distance': 1180.0}, ['區間測速', '1.2公里']),
           (_ahead, ['測速照相', '500公尺']),
