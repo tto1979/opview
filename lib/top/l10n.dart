@@ -433,10 +433,14 @@ class T {
       };
   static String get phoneVoices => _t('這支手機的台灣語音', 'This phone\'s Taiwanese voices');
   static String phoneVoice(int number) => _t('手機語音 $number', 'Phone voice $number');
+  static String get phoneVoiceDefault => _t('預設的台灣語音', 'The default Taiwanese voice');
   static String get phoneVoiceOnly => _t('手機的台灣語音', 'The phone\'s Taiwanese voice');
   static String get phoneVoiceAndroid => _t('目前只有 Android 手機可以把聲音傳進車機。', 'Only Android phones can send their voice to the device for now.');
-  static String get phoneVoiceMissing => _t('這支手機沒有台灣中文語音。請到手機設定的「文字轉語音」選 Google 的引擎，下載「中文（台灣）」，再回來按重試。',
-      'This phone has no Taiwanese Chinese voice. In its text-to-speech settings pick Google\'s engine, download "Chinese (Taiwan)", then retry.');
+  static String get phoneVoiceMissing => _t('這支手機還沒有台灣中文語音。按「下載語音」，選「中文（台灣）」下載，再回來按重試。',
+      'This phone has no Taiwanese Chinese voice yet. Tap "Get voices", download "Chinese (Taiwan)", then come back and retry.');
+  static String get phoneVoiceGet => _t('下載語音', 'Get voices');
+  static String get phoneVoiceGetHow => _t('打不開下載畫面。請先到 Play 商店安裝「Google 語音服務」，再回來按重試。',
+      'It couldn\'t be opened. Install "Speech Services by Google" from the Play Store, then come back and retry.');
   static String get phoneVoiceFailed => _t('手機唸不出來，請再試一次或換一個聲音。車機還是用原來的聲音。',
       'The phone couldn\'t speak it: try again, or another voice. The device keeps the voice it had.');
   static String get voiceMissing => _t('這支手機現在不能唸中文，提醒會改用提示音。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',

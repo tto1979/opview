@@ -1,6 +1,8 @@
 package com.ct921.topview
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
@@ -17,12 +19,15 @@ import java.util.Locale
 /**
  * TOP: sentences in this phone's own voice, for the device to say itself (lib/top/services/phone_voice.dart): the phone's voices
  * with Taiwan's accent, and a sentence spoken by one of them into a file, handed over or played here. One at a time: another one ends
- * the one before.
+ * the one before. Google's engine, whichever the phone's own is: it's the one people know from Google Maps, and the phone makers' own
+ * often have no Taiwan's accent.
  */
 class PhoneVoice(context: Context) {
     companion object {
         private const val TAG = "topview"
         private const val LONGEST = 20000L // ms for one sentence: a voice from the internet takes its time
+        private const val GOOGLE = "com.google.android.tts"
+        private const val DEFAULT = "-language" // how its voice for a language ends that follows the engine's settings
 
         /** engines call Taiwan's Mandarin by either */
         private val TAIWAN = listOf(Locale("zh", "TW"), Locale("cmn", "TW"))
@@ -58,6 +63,16 @@ class PhoneVoice(context: Context) {
 
     /** on the phone's own speaker. Whether it's heard */
     fun listen(text: String, voice: String, answer: (Boolean) -> Unit) = speak(text, voice) { made -> answer(made != null && play(made)) }
+
+    /** the screen where the engine gets its voices. False when there's none */
+    fun getVoices(from: Activity): Boolean = listOf(GOOGLE, null).any { engine ->
+        try {
+            from.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(engine))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     fun close() {
         stop()
@@ -110,7 +125,8 @@ class PhoneVoice(context: Context) {
         try {
             // it may answer before the constructor is through
             var made: TextToSpeech? = null
-            made = TextToSpeech(app) { status -> handler.post { if (made != null && engine === made) onEngine(status) } }
+            // without Google's, Android takes the phone's own
+            made = TextToSpeech(app, { status -> handler.post { if (made != null && engine === made) onEngine(status) } }, GOOGLE)
             engine = made
         } catch (e: Exception) {
             Log.w(TAG, "phone voice", e)
@@ -161,9 +177,8 @@ class PhoneVoice(context: Context) {
             it.locale.country.uppercase(Locale.ROOT) in COUNTRY && it.locale.language.lowercase(Locale.ROOT) in MANDARIN &&
                 it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
         }
-        // "zh-TW-language" is one of the others, whichever is chosen in the phone's settings
-        val named = there.filterNot { it.name.endsWith("-language") }.ifEmpty { there }
-        return named.filterNot { it.isNetworkConnectionRequired }.ifEmpty { named }.sortedBy { it.name }
+        // the default first: other apps speak with it
+        return there.filterNot { it.isNetworkConnectionRequired }.ifEmpty { there }.sortedWith(compareBy({ !it.name.endsWith(DEFAULT) }, { it.name }))
     }
 
     private fun setTaiwan(e: TextToSpeech): Boolean = TAIWAN.any { e.setLanguage(it) >= TextToSpeech.LANG_COUNTRY_AVAILABLE }

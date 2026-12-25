@@ -189,6 +189,7 @@ class MainActivity: FlutterActivity() {
                 "voices" -> voice().voices { result.success(it) }
                 "synthesize" -> voice().synthesize(text, name) { result.success(it) }
                 "listen" -> voice().listen(text, name) { result.success(it) }
+                "getVoices" -> result.success(voice().getVoices(this))
                 "close" -> {
                     phoneVoice?.close()
                     phoneVoice = null

@@ -84,13 +84,15 @@ void main() {
   late List<String> phone; // what it was asked
   List<String>? voices;
   var fails = 0; // sentences it doesn't speak
+  var gets = true; // it has a screen for more voices
 
   setUp(() {
     T.zh = false;
     SharedPreferences.setMockInitialValues({});
     device = _Device();
     phone = [];
-    voices = ['cmn-tw-x-ctc-local', 'cmn-tw-x-ctd-local'];
+    voices = ['zh-TW-language', 'cmn-tw-x-ctc-local', 'cmn-tw-x-ctd-local'];
+    gets = true;
     fails = 0;
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(const MethodChannel('com.ct921.topview/wake_lock'), (_) async => null);
@@ -99,6 +101,7 @@ void main() {
       if (call.method != 'voices') phone.add('${call.method} ${arguments['voice'] ?? ''} ${arguments['text'] ?? ''}'.trim());
       if (call.method == 'voices') return voices;
       if (call.method == 'close') return null;
+      if (call.method == 'getVoices') return gets;
       if (fails > 0) {
         fails--;
         return call.method == 'listen' ? false : null;
@@ -129,6 +132,12 @@ void main() {
     expect(find.text('TOP\'s own'), findsOneWidget);
     expect(find.text('Use TOP\'s own'), findsNothing);
     expect(find.text('Phone voice 1'), findsOneWidget);
+    // the default one first, and chosen until another is
+    expect(tester.getTopLeft(find.text('The default Taiwanese voice')).dy, lessThan(tester.getTopLeft(find.text('Phone voice 1')).dy));
+    await tester.tap(find.text('Listen').first);
+    await settle(tester);
+    expect(phone, ['listen zh-TW-language 前方五百公尺，測速照相，限速七十公里。']);
+    phone.clear();
     await tester.tap(find.text('Listen').last);
     await settle(tester);
     expect(phone, ['listen cmn-tw-x-ctd-local 前方五百公尺，測速照相，限速七十公里。']);
@@ -202,6 +211,14 @@ void main() {
     await open(tester);
     expect(find.textContaining('no Taiwanese Chinese voice'), findsOneWidget);
     expect(find.text('Use this voice'), findsNothing);
+    await tester.tap(find.text('Get voices'));
+    await settle(tester);
+    expect(phone, ['getVoices']);
+    expect(find.textContaining('Speech Services'), findsNothing);
+    gets = false;
+    await tester.tap(find.text('Get voices'));
+    await settle(tester);
+    expect(find.textContaining('Speech Services'), findsOneWidget);
     voices = [''];
     await tester.tap(find.text('Retry'));
     await settle(tester);

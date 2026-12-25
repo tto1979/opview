@@ -18,6 +18,12 @@ class PhoneVoice {
   /// here, on this phone. Whether it's heard
   static Future<bool> listen(String text, String voice) async => await _call<bool>('listen', {'text': text, 'voice': voice}) ?? false;
 
+  /// opens the screen where the phone gets more voices. Whether there is one
+  static Future<bool> getVoices() async => await _call<bool>('getVoices') ?? false;
+
+  /// the one other apps speak with, as set in the phone's text-to-speech settings
+  static bool isDefault(String voice) => voice.endsWith('-language');
+
   /// the phone's engine isn't needed any more
   static Future<void> close() => _call<void>('close');
 

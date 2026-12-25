@@ -75,6 +75,10 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
     if (!voices.contains(_chosen)) _chosen = voices.contains(used) ? used : voices.first;
   }
 
+  Future<void> _getVoices() async {
+    if (!await PhoneVoice.getVoices() && mounted) _say(T.phoneVoiceGetHow);
+  }
+
   Future<void> _listen(String voice) async {
     setState(() => _chosen = voice);
     final heard = await PhoneVoice.listen(_status!.sample, voice);
@@ -184,7 +188,9 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
 
   String _nameOf(String voice) {
     final voices = _voices ?? const [];
-    return voices.length > 1 && voices.contains(voice) ? T.phoneVoice(voices.indexOf(voice) + 1) : T.phoneVoiceOnly;
+    if (PhoneVoice.isDefault(voice)) return T.phoneVoiceDefault;
+    final others = voices.where((v) => !PhoneVoice.isDefault(v)).toList();
+    return voices.length > 1 && others.contains(voice) ? T.phoneVoice(others.indexOf(voice) + 1) : T.phoneVoiceOnly;
   }
 
   List<Widget> _phone(CameraVoiceStatus status) {
@@ -192,7 +198,13 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
     if (!PhoneVoice.available) return [_note(Icons.info_outline, T.phoneVoiceAndroid)];
     if (voices == null) return [const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))];
     if (voices.isEmpty) {
-      return [_note(Icons.info_outline, T.phoneVoiceMissing, button: OutlinedButton(onPressed: _look, child: Text(T.retry)))];
+      return [
+        _note(Icons.info_outline, T.phoneVoiceMissing,
+            button: Wrap(spacing: 12, children: [
+              FilledButton(onPressed: _getVoices, child: Text(T.phoneVoiceGet)),
+              OutlinedButton(onPressed: _look, child: Text(T.retry)),
+            ])),
+      ];
     }
     return [
       for (final voice in voices)
