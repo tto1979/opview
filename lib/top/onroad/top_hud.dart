@@ -331,7 +331,7 @@ class TopHudLayer extends StatelessWidget {
       if (top.cameraSignShown()) {
         final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
         _signOf(out, sign, top.cameraLimitText, color, '');
-        _signBox(out, context, sign, top.cameraAverage ? T.averageCamera : T.speedCamera, top.countdownText(top.cameraDistance));
+        _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
         return;
       }
       if (top.stretchShown() && !top.roadSignShown) {

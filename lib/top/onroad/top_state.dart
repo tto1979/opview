@@ -205,6 +205,7 @@ class TopState {
   bool camerasKnown = false; // the device knows this place's: none ahead is none
   bool _cameraAhead = false;
   bool cameraAverage = false; // the start of 區間測速
+  bool cameraMobile = false; // only a place where the police often put a mobile one: its limit may be 0, not known
   double cameraLimit = 0; // m/s
   double cameraDistance = 0; // m
   static const _stretchEnd = 100.0; // m: a camera at the end of a stretch isn't before it
@@ -335,6 +336,7 @@ class TopState {
     camerasKnown = _b(camera['known']);
     _cameraAhead = _b(camera['ahead']);
     cameraAverage = _b(camera['average']);
+    cameraMobile = _b(camera['mobile']);
     cameraLimit = _d(camera['limit']);
     cameraDistance = _d(camera['distance']);
     _stretch = _b(camera['inStretch']);
@@ -459,11 +461,15 @@ class TopState {
 
   double get _signLimit => _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
 
-  /// on the sign: the limit of the camera ahead, or the stretch's
-  String get cameraLimitText => '${roundHalfEven(_signLimit * _conv)}';
+  /// on the sign: the limit of the camera ahead, or the stretch's. A mobile one's may not be known
+  String get cameraLimitText => _signLimit > 0 ? '${roundHalfEven(_signLimit * _conv)}' : '---';
+
+  /// what's ahead
+  String get cameraText => cameraMobile ? T.mobileCamera : (cameraAverage ? T.averageCamera : T.speedCamera);
 
   /// faster than that, with the offset set for limits
   bool cameraOverspeed(double speed) =>
+      _signLimit > 0 &&
       roundHalfEven((_signLimit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv) < roundHalfEven(speed);
 
   String get stretchAverageText => stretchAverage > 0 ? '${roundHalfEven(stretchAverage * _conv)}' : '--';

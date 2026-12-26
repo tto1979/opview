@@ -204,6 +204,11 @@ void main() {
     await open(tester);
     expect(find.text('TOP\'s own'), findsOneWidget);
     expect(find.textContaining('send your phone\'s voice again'), findsOneWidget);
+    // one sent before there was a sentence: still used, and how to have it
+    device.says = {...device.says, 'incomplete': false, 'voice': 'another', 'missing': ['常有移動測速，']};
+    await open(tester);
+    expect(find.text('TOP\'s own'), findsNothing);
+    expect(find.textContaining('TOP says 「常有移動測速」 since'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('a phone without such a voice, or with one it doesn\'t name', (tester) async {

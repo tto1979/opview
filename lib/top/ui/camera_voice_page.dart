@@ -172,7 +172,11 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
       _title(T.cameraVoiceNow),
       ListTile(
         title: Text(own == null || status.incomplete ? T.cameraVoiceBuiltIn : _nameOf(own)),
-        subtitle: status.incomplete ? Text(T.cameraVoiceIncomplete) : null,
+        subtitle: status.incomplete
+            ? Text(T.cameraVoiceIncomplete)
+            : status.missing.isEmpty
+                ? null
+                : Text(T.cameraVoiceMissing(status.missing)),
         trailing: own == null || sent != null
             ? null
             : OutlinedButton(onPressed: status.offroad && !_busy ? _reset : null, child: Text(T.cameraVoiceReset)),

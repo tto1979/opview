@@ -204,6 +204,7 @@ class T {
   static String get ahead => _t('前方', 'AHEAD');
   static String get speedCamera => _t('測速照相', 'CAMERA');
   static String get averageCamera => _t('區間測速', 'AVG CAMERA');
+  static String get mobileCamera => _t('移動測速', 'MOBILE CAM');
   static String get averageSpeed => _t('平均車速', 'AVG SPEED');
   static String left(String distance) => _t('剩 $distance', '$distance left');
   static String get speedSign => _t('時速', 'SPEED');
@@ -445,6 +446,11 @@ class T {
   static String get cameraVoiceReset => _t('改回內建', 'Use TOP\'s own');
   static String get cameraVoiceIncomplete => _t('TOP 更新後多了新的句子，請再傳一次；傳好之前先用內建的聲音。',
       'This TOP version says more than before: send your phone\'s voice again. TOP\'s own is used until then.');
+  static String cameraVoiceMissing(List<String> sentences) {
+    final said = sentences.map((s) => '「${s.replaceAll(RegExp('[，。]'), '')}」').join();
+    return _t('TOP 更新後多了$said，這個聲音還沒有，先用「測速照相」代替。再傳一次就有。', 'TOP says $said since: send this voice again to have it. It says 測速照相 until then.');
+  }
+
   static String get cameraVoiceDone => _t('換好了，下次發動就用這個聲音。', 'Done. The device speaks with it from the next drive on.');
   static String get cameraVoiceOff => _t('車機的「測速點語音」沒有打開，或車機語言不是中文，所以現在不會唸出來。',
       'The device doesn\'t say anything now: its "Speed Camera Voice" is off, or its language isn\'t Chinese.');

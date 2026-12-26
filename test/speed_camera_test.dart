@@ -107,6 +107,21 @@ void main() {
       expect(s.cameraLimitText, '37');
     });
 
+    test('a place of mobile ones', () {
+      final s = TopState();
+      s.applyLiveMapDataTOP({'speedCamera': {..._ahead, 'mobile': true}});
+      expect((s.cameraText, s.cameraLimitText, s.cameraOverspeed(61)), ('MOBILE CAM', '60', true));
+      // the limit there isn't always known: nobody is too fast for it
+      s.applyLiveMapDataTOP({'speedCamera': {..._ahead, 'mobile': true, 'limit': 0.0}});
+      expect((s.cameraLimitText, s.cameraOverspeed(120)), ('---', false));
+      T.zh = true;
+      expect(s.cameraText, '移動測速');
+      for (final (average, text) in [(false, '測速照相'), (true, '區間測速')]) {
+        s.applyLiveMapDataTOP({'speedCamera': {..._ahead, 'average': average}}); // from a TOP version before them too
+        expect(s.cameraText, text);
+      }
+    });
+
     test('counted down, every 10 m from 1 km on', () {
       final s = TopState();
       final metres = {1999.0: '1.9km', 1200.0: '1.2km', 1000.0: '1.0km', 999.0: '990m', 640.0: '640m', 45.0: '40m', 9.0: '0m'};
