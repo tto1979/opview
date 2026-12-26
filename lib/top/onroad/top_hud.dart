@@ -178,7 +178,7 @@ class TopHudLayer extends StatelessWidget {
       if (uiState.isCruiseAvailable) {
         _sccBadges(out, Size(w, h), speedWidth);
       }
-      final signShown = uiState.isCruiseAvailable || top.cameraSignShown() || (top.stretchShown() && !top.roadSignShown);
+      final signShown = uiState.isCruiseAvailable || top.cameraSignShown() || top.stretchShown();
       final signBottom = signShown ? _speedLimit(out, context) : null;
       if (top.ticketShown()) _ticket(out, context, signBottom);
       _expButton(out, w);
@@ -327,27 +327,26 @@ class TopHudLayer extends StatelessWidget {
   double? _speedLimit(List<Widget> out, BuildContext context) {
     final top = uiState.top;
     final sign = _sign;
-    final preActive = top.assistState == 'preActive';
-    bool show;
-    if (preActive) {
-      show = topPulse(top.preActiveSince);
+    if (top.assistState == 'preActive') {
       _preActiveArrow(out, sign);
-    } else {
+      if (topPulse(top.preActiveSince)) _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
+      // what's ahead all the same, and doesn't blink with it
       if (top.cameraSignShown()) {
-        final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
-        _signOf(out, sign, top.cameraLimitText, color, '');
-        return _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
+        return _signBox(out, context, sign, top.cameraTextAndLimit, top.countdownText(top.cameraDistance));
       }
-      if (top.stretchShown() && !top.roadSignShown) {
-        final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
-        _signOf(out, sign, top.cameraLimitText, color, '');
-        return _stretch(out, context, sign);
-      }
-      show = top.roadSignShown;
+      return top.stretchShown() ? _stretch(out, context, sign) : sign.bottom;
     }
-    if (!show) return preActive ? sign.bottom : null; // it blinks there: what's below it stays where it is
+    final overCamera = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
+    if (top.cameraSignShown()) {
+      _signOf(out, sign, top.cameraLimitText, overCamera, '');
+      return _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
+    }
+    if (top.stretchShown() && !(top.roadSignShown() && uiState.isCruiseAvailable)) {
+      _signOf(out, sign, top.cameraLimitText, overCamera, '');
+      return _stretch(out, context, sign);
+    }
+    if (!top.roadSignShown()) return null;
     _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
-    if (preActive) return sign.bottom;
     if (top.stretchShown()) return _stretch(out, context, sign);
     if (top.showSpeedLimitAhead) {
       return _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', note: top.aheadDistanceText);

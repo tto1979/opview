@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_live.dart';
@@ -47,7 +48,7 @@ void main() {
         ..speedLimitSignAlways = always;
       s.applyLongitudinalPlanTOP(_plan(active: active));
       s.applyLiveMapDataTOP({'speedCamera': camera}, now: 100);
-      return (s.roadSignShown, s.cameraSignShown(100), s.stretchShown(100), s.assistLimit(100));
+      return (s.roadSignShown(100), s.cameraSignShown(100), s.stretchShown(100), s.assistLimit(100));
     }
 
     test('when', () {
@@ -79,10 +80,19 @@ void main() {
         s.applyLiveMapDataTOP({'speedCamera': camera}, now: 100);
         expect(there(102.9), isTrue);
         expect(there(103.1), isFalse);
-        expect(s.roadSignShown, isFalse); // nor the road's in its place
+        // the road's again: nobody tells of the next one
+        expect((s.roadSignShown(102.9), s.roadSignShown(103.1)), (false, true));
       }
       s.applyLiveMapDataTOP({'speedCamera': _known}, now: 104);
       expect(s.cameraSignShown(104) || s.stretchShown(104), isFalse);
+    });
+
+    test('in a tunnel', () {
+      // the message isn't valid without a position, and the device goes on with the camera by the distance driven: as on its own screen
+      final s = UIState();
+      CerealAdapter().apply(s, '{"type": "liveMapDataTOP", "valid": false, "data": {"speedCamera": {"known": true, "ahead": true}}}');
+      expect(s.top.cameraSignShown(), isTrue);
+      s.dispose();
     });
 
     test('too fast', () {
@@ -115,6 +125,9 @@ void main() {
       // the limit there isn't always known: nobody is too fast for it
       s.applyLiveMapDataTOP({'speedCamera': {..._ahead, 'mobile': true, 'limit': 0.0}});
       expect((s.cameraLimitText, s.cameraOverspeed(120)), ('---', false));
+      // the road's, where that is
+      s.applyLongitudinalPlanTOP(_plan(limit: 50));
+      expect((s.cameraLimitText, s.cameraOverspeed(50), s.cameraOverspeed(51)), ('50', false, true));
       T.zh = true;
       expect(s.cameraText, '移動測速');
       for (final (average, text) in [(false, '測速照相'), (true, '區間測速')]) {
@@ -223,8 +236,18 @@ void main() {
       expect(color(tester, '60'), TopColors.black);
       expect(find.text('AVG CAMERA'), findsOneWidget);
       // the assist to be confirmed: its own sign
-      await pump(tester, _ahead, plan: _plan(active: false, state: 'preActive'));
-      expect(find.text('CAMERA'), findsNothing);
+      for (final (camera, title) in [
+        (_ahead, 'CAMERA 60'), // the sign's is 70
+        ({..._ahead, 'limit': 70 * _kph}, 'CAMERA'),
+        ({..._ahead, 'limit': 0.0, 'mobile': true}, 'MOBILE CAM'),
+      ]) {
+        await pump(tester, camera, plan: _plan(active: false, state: 'preActive'));
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('480m'), findsOneWidget);
+        expect(find.text('60'), findsNothing);
+      }
+      await pump(tester, _stretch, plan: _plan(active: false, state: 'preActive'));
+      expect(find.text('AVG SPEED'), findsOneWidget);
     });
 
     testWidgets('區間測速: the sign stays, with the average and what\'s left', (tester) async {
@@ -262,6 +285,8 @@ void main() {
         expect(find.text('CAMERA'), camera == _ahead ? findsOneWidget : findsNothing);
       }
       await pump(tester, _ahead, ticket: ticket, plan: _plan(active: false, state: 'preActive')); // the sign blinks: it stays below
+      expect(tester.getTopLeft(find.text('RED LIGHT')).dy, inInclusiveRange(signBottom + 134, signBottom + 174));
+      await pump(tester, _known, ticket: ticket, plan: _plan(active: false, state: 'preActive'));
       expect(tester.getTopLeft(find.text('RED LIGHT')).dy, inInclusiveRange(signBottom, signBottom + 40));
       await pump(tester, _ahead);
       expect(find.text('RED LIGHT'), findsNothing);
@@ -276,6 +301,11 @@ void main() {
       expect(find.text('70'), findsOneWidget);
       await pump(tester, _known, setSpeed: -1, hud: {'speed_limit_sign': 'always'});
       expect(find.text('70'), findsNothing);
+      // the stretch's limit, whatever the road's
+      await pump(tester, _stretch, setSpeed: -1, hud: {'speed_limit_sign': 'always'}, plan: _plan(limit: 90, active: false));
+      expect(find.text('AVG SPEED'), findsOneWidget);
+      expect(find.text('70'), findsOneWidget);
+      expect(find.text('90'), findsNothing);
     });
 
     testWidgets('in Chinese, clear of the rest on any screen', (tester) async {

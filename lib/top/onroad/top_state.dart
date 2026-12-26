@@ -452,8 +452,9 @@ class TopState {
   bool get speedLimitStale => !speedLimitValid && speedLimitLastValid;
 
   /// the road's limit on the sign: always, or not where the speed cameras are known: the sign comes with one ahead and goes when
-  /// it's passed
-  bool get roadSignShown => speedLimitMode != speedLimitModeOff && (speedLimitSignAlways || !camerasKnown);
+  /// it's passed. A device that stopped sending doesn't tell of the next one: the road's again
+  bool roadSignShown([double? now]) =>
+      speedLimitMode != speedLimitModeOff && (speedLimitSignAlways || !camerasKnown || !_mapComes(now));
 
   /// the limit of the camera ahead, in the sign's place; not one from a device that stopped sending. In 區間測速 only of one before
   /// its end: its own stays till then
@@ -468,15 +469,25 @@ class TopState {
 
   /// the speed the assist drives at while the sign doesn't show it, for the set speed's box
   int? assistLimit([double? now]) =>
-      assistActive && hasSpeedLimit && !(roadSignShown && !cameraSignShown(now)) ? speedLimitFinalLastDisplay : null;
+      assistActive && hasSpeedLimit && !(roadSignShown(now) && !cameraSignShown(now)) ? speedLimitFinalLastDisplay : null;
 
-  double get _signLimit => _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
+  /// one that isn't known (a mobile one's place): the road's, for as long as it's ahead, up to a minute
+  double get _signLimit {
+    final limit = _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
+    return limit > 0 || !hasSpeedLimit ? limit : speedLimitLast;
+  }
 
-  /// on the sign: the limit of the camera ahead, or the stretch's. A mobile one's may not be known
+  /// on the sign: the limit of the camera ahead, or the stretch's
   String get cameraLimitText => _signLimit > 0 ? '${roundHalfEven(_signLimit * _conv)}' : '---';
 
   /// what's ahead
   String get cameraText => cameraMobile ? T.mobileCamera : (cameraAverage ? T.averageCamera : T.speedCamera);
+
+  /// the same below the road's sign, that asks to confirm the assist: with its limit when that's another
+  String get cameraTextAndLimit {
+    final limit = roundHalfEven(cameraLimit * _conv);
+    return limit > 0 && '$limit' != speedLimitText ? '$cameraText $limit' : cameraText;
+  }
 
   bool ticketShown([double? now]) => _ticketAhead && _mapComes(now);
 

@@ -103,7 +103,7 @@ class CerealAdapter implements TelemetryAdapter {
       case 'longitudinalPlanTOP':
         state.top.applyLongitudinalPlanTOP(data);
         return false;
-      case 'liveMapDataTOP':
+      case 'liveMapDataTOP': // invalid without a position, as in a tunnel, where the speed camera ahead goes on: each field says if it's there
         state.top.applyLiveMapDataTOP(data);
         return false;
       case 'topControlsState':
