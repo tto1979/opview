@@ -14,7 +14,7 @@ dependencies:
   bonsoir: ^6.0.2
   http: ^1.2.0
   crypto: ^3.0.0
-  connectivity_plus: ^7.0.0
+  connectivity_plus: ^7.3.1
   shared_preferences: ^2.3.0
   video_player: ^2.9.0
 
