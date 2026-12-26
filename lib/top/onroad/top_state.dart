@@ -214,6 +214,12 @@ class TopState {
   double stretchAverage = 0; // m/s, 0 not known yet
   double stretchLeft = 0; // m
 
+  // liveMapDataTOP.enforcement: the place ahead where cameras fine for something else than the speed (闖紅燈, 車距...)
+  bool _ticketAhead = false;
+  List<String> ticketKinds = const [];
+  double ticketDistance = 0; // m
+  static const _ticketTurn = 1.5; // s each of several is there
+
   double _aheadDistancePrev = 0;
   int _aheadValidFrame = 0;
 
@@ -343,6 +349,11 @@ class TopState {
     stretchLimit = _d(camera['stretchLimit']);
     stretchAverage = _d(camera['stretchAverage']);
     stretchLeft = _d(camera['stretchLeft']);
+    final enforcement = _m(data['enforcement']); // none from TOP versions before it
+    _ticketAhead = _b(enforcement['ahead']);
+    final kinds = enforcement['kinds'];
+    ticketKinds = kinds is List ? [for (final kind in kinds) '$kind'] : const [];
+    ticketDistance = _d(enforcement['distance']);
     // only show the upcoming limit while getting closer to it
     if (speedLimitAheadDistance < _aheadDistancePrev && _aheadValidFrame < _speedLimitAheadValidFrameThreshold) {
       _aheadValidFrame++;
@@ -466,6 +477,15 @@ class TopState {
 
   /// what's ahead
   String get cameraText => cameraMobile ? T.mobileCamera : (cameraAverage ? T.averageCamera : T.speedCamera);
+
+  bool ticketShown([double? now]) => _ticketAhead && _mapComes(now);
+
+  /// what's fined for at the place ahead, each of it in turn
+  String ticketText([double? now]) {
+    final names = [for (final kind in ticketKinds) if (T.ticket(kind) case final String name) name];
+    if (names.isEmpty) return T.ticket('other')!;
+    return names[(now ?? topNow()) ~/ _ticketTurn % names.length];
+  }
 
   /// faster than that, with the offset set for limits
   bool cameraOverspeed(double speed) =>

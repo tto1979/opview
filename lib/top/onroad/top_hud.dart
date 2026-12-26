@@ -24,6 +24,7 @@ import 'package:opview/top/onroad/top_state.dart';
 
 const _signY = 45.0;
 const _signHeight = 204.0;
+const _ticketTitleWidth = 206.0; // at most: what is fined for, in its box
 const _turnSignalSize = 142.0;
 const _turnSignalFrameTime = 0.4; // s per animation frame
 const _sccBadgeSize = Size(160, 52);
@@ -43,6 +44,7 @@ class TopColors {
   static const overrideGrey = Color(0xF1919B95);
   static const red = Color(0xFFFF0000);
   static const stretchRed = Color(0xFFFF5C5C); // on a dark box
+  static const ticketAmber = Color(0xFFFFC83C); // the box of what else than the speed is fined for
   static const black = Color(0xFF000000);
   static const white = Color(0xFFFFFFFF);
   static const offsetBorder = Color(0xFF4D4D4D);
@@ -176,7 +178,9 @@ class TopHudLayer extends StatelessWidget {
       if (uiState.isCruiseAvailable) {
         _sccBadges(out, Size(w, h), speedWidth);
       }
-      if (uiState.isCruiseAvailable || top.cameraSignShown() || (top.stretchShown() && !top.roadSignShown)) _speedLimit(out, context);
+      final signShown = uiState.isCruiseAvailable || top.cameraSignShown() || (top.stretchShown() && !top.roadSignShown);
+      final signBottom = signShown ? _speedLimit(out, context) : null;
+      if (top.ticketShown()) _ticket(out, context, signBottom);
       _expButton(out, w);
       if (top.personalityWheel && uiState.alertSize == 0) {
         _personality(out, w, h);
@@ -319,7 +323,8 @@ class TopHudLayer extends StatelessWidget {
     return Rect.fromLTWH(metric ? 280 : 272, _signY, metric ? 200 : 172, _signHeight);
   }
 
-  void _speedLimit(List<Widget> out, BuildContext context) {
+  /// where the sign and the box below it end, null without
+  double? _speedLimit(List<Widget> out, BuildContext context) {
     final top = uiState.top;
     final sign = _sign;
     final preActive = top.assistState == 'preActive';
@@ -331,25 +336,30 @@ class TopHudLayer extends StatelessWidget {
       if (top.cameraSignShown()) {
         final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
         _signOf(out, sign, top.cameraLimitText, color, '');
-        _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
-        return;
+        return _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
       }
       if (top.stretchShown() && !top.roadSignShown) {
         final color = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
         _signOf(out, sign, top.cameraLimitText, color, '');
-        _stretch(out, context, sign);
-        return;
+        return _stretch(out, context, sign);
       }
       show = top.roadSignShown;
     }
-    if (!show) return;
+    if (!show) return preActive ? sign.bottom : null; // it blinks there: what's below it stays where it is
     _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
-    if (preActive) return;
-    if (top.stretchShown()) {
-      _stretch(out, context, sign);
-    } else if (top.showSpeedLimitAhead) {
-      _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', top.aheadDistanceText);
+    if (preActive) return sign.bottom;
+    if (top.stretchShown()) return _stretch(out, context, sign);
+    if (top.showSpeedLimitAhead) {
+      return _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', note: top.aheadDistanceText);
     }
+    return sign.bottom;
+  }
+
+  /// what else than the speed is fined for ahead, and how far that is: a box of its own below the sign and its box, or in its place
+  void _ticket(List<Widget> out, BuildContext context, double? signBottom) {
+    final top = uiState.top;
+    _signBox(out, context, _sign, top.ticketText(), top.countdownText(top.ticketDistance),
+        color: TopColors.ticketAmber, top: signBottom == null ? _sign.top : signBottom + 10);
   }
 
   void _signOf(List<Widget> out, Rect sign, String text, Color color, String sub) =>
@@ -404,24 +414,31 @@ class TopHudLayer extends StatelessWidget {
     out.add(_textIn(r, sub, box * _subFactor(sub), TopColors.white, FontWeight.w700));
   }
 
-  /// a box below the sign: a title, and a number with a line below it, or a distance
-  void _signBox(List<Widget> out, BuildContext context, Rect sign, String title, String value, [String note = '']) {
+  /// a box below the sign (or from top on): a title, and a number with a line below it, or a distance. color: the title's and the
+  /// frame's. Its bottom
+  double _signBox(List<Widget> out, BuildContext context, Rect sign, String title, String value,
+      {String note = '', Color? color, double? top}) {
     final small = note.isEmpty;
     final size = small ? 54.0 : 70.0;
-    final widest = max(_widthOf(context, title, 40, FontWeight.w600), _widthOf(context, value, size, FontWeight.w700));
+    var titleSize = 40.0;
+    while (top != null && titleSize > 26 && _widthOf(context, title, titleSize, FontWeight.w600) > _ticketTitleWidth) {
+      titleSize--; // beside the set speed when there's no sign
+    }
+    final widest = max(_widthOf(context, title, titleSize, FontWeight.w600), _widthOf(context, value, size, FontWeight.w700));
     final w = max(170.0, widest + 32);
     final h = small ? 124.0 : 160.0;
     final x = sign.left + (sign.width - w) / 2;
-    final y = sign.top + sign.height + 10;
-    out.add(_box(_r(x, y, w, h), color: const Color(0xB4000000), radius: 16, border: const Color(0x64FFFFFF), borderWidth: 3));
+    final y = top ?? sign.bottom + 10;
+    out.add(_box(_r(x, y, w, h), color: const Color(0xB4000000), radius: 16, border: color ?? const Color(0x64FFFFFF), borderWidth: 3));
     final cx = x + w / 2;
-    out.add(_textAt(title, cx, y + (small ? 12 : 4), 40, const Color(0xFFC8C8C8), FontWeight.w600));
+    out.add(_textAt(title, cx, y + (small ? 12 : 4) + (40 - titleSize) / 2, titleSize, color ?? const Color(0xFFC8C8C8), FontWeight.w600));
     out.add(_textAt(value, cx, y + (small ? 58 : 38), size, TopColors.white, FontWeight.w700));
     if (!small) out.add(_textAt(note, cx, y + 110, 40, const Color(0xFFB4B4B4), FontWeight.w400));
+    return y + h;
   }
 
   /// 區間測速, below the sign: the average speed since its start, and what's left of it, counted down to its end
-  void _stretch(List<Widget> out, BuildContext context, Rect sign) {
+  double _stretch(List<Widget> out, BuildContext context, Rect sign) {
     final top = uiState.top;
     final left = T.left(top.countdownText(top.stretchLeft));
     final widest = max(_widthOf(context, T.averageSpeed, 40, FontWeight.w600), _widthOf(context, left, 46, FontWeight.w700));
@@ -433,6 +450,7 @@ class TopHudLayer extends StatelessWidget {
     out.add(_textAt(T.averageSpeed, cx, y + 8, 40, const Color(0xFFC8C8C8), FontWeight.w600));
     out.add(_textAt(top.stretchAverageText, cx, y + 50, 76, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
     out.add(_textAt(left, cx, y + 128, 46, TopColors.white, FontWeight.w700));
+    return y + 184;
   }
 
   /// speed limit assist waiting for the driver: +/- arrow towards the limit, bouncing

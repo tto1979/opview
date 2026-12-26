@@ -209,6 +209,12 @@ void main() {
     await open(tester);
     expect(find.text('TOP\'s own'), findsNothing);
     expect(find.textContaining('TOP says 「常有移動測速」 since'), findsOneWidget);
+    // those that no other sentence of that voice stands for
+    expect(T.cameraVoiceMissing(['闖紅燈，', '科技執法。']), contains('「闖紅燈」「科技執法」 since'));
+    expect(T.cameraVoiceMissing(['闖紅燈，', '車距，', '安全帶，', '科技執法。']), allOf(contains('「闖紅燈」「車距」「安全帶」 and 1 more'), contains('Its own voice')));
+    T.zh = true;
+    expect(T.cameraVoiceMissing([for (var i = 0; i < 12; i++) '闖紅燈，']), contains('等 12 句，這個聲音還沒有，那些先用內建的聲音說'));
+    T.zh = false;
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('a phone without such a voice, or with one it doesn\'t name', (tester) async {

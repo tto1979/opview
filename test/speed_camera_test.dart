@@ -16,6 +16,7 @@ import 'app_fonts.dart';
 const _kph = 1 / 3.6;
 const _known = {'known': true};
 const _ahead = {'known': true, 'ahead': true, 'id': 3, 'average': false, 'limit': 60 * _kph, 'distance': 480.0};
+const _ticket = {'ahead': true, 'id': 7, 'distance': 312.0, 'kinds': ['redLight', 'pedestrian']};
 const _stretch = {'known': true, 'inStretch': true, 'stretchLimit': 70 * _kph, 'stretchLeft': 1800.0, 'stretchAverage': 66 * _kph};
 
 Map<String, dynamic> _plan({double limit = 70, double offset = 0, bool active = true, String state = 'active', bool scc = false}) => {
@@ -122,6 +123,30 @@ void main() {
       }
     });
 
+    test('what else is fined for', () {
+      final s = TopState();
+      s.applyLiveMapDataTOP({'enforcement': _ticket}, now: 100);
+      expect(s.ticketShown(102.9), isTrue);
+      expect(s.ticketShown(103.1), isFalse); // a device that stopped sending
+      expect([0.0, 1.4, 1.5, 2.9, 3.0].map(s.ticketText), ['RED LIGHT', 'RED LIGHT', 'CROSSWALK', 'CROSSWALK', 'RED LIGHT']); // in turn
+      // one this app doesn't know yet beside one it does, alone, or none said: something all the same
+      for (final (kinds, text) in [(['sonic', 'distance'], 'TAILGATING'), (['sonic'], 'ENFORCEMENT'), (<String>[], 'ENFORCEMENT')]) {
+        s.applyLiveMapDataTOP({'enforcement': {..._ticket, 'kinds': kinds}}, now: 100);
+        expect([s.ticketText(0), s.ticketText(1.5)], [text, text]);
+      }
+      T.zh = true;
+      const kinds = {
+        'redLight': '闖紅燈', 'distance': '車距', 'laneChange': '變換車道', 'pedestrian': '禮讓行人', 'turn': '違規轉彎', 'signs': '標誌標線',
+        'junction': '路口淨空', 'parking': '違規停車', 'banned': '禁行車種', 'seatbelt': '安全帶', 'tooSlow': '車速過慢', 'other': '科技執法',
+      };
+      for (final MapEntry(key: kind, value: name) in kinds.entries) {
+        s.applyLiveMapDataTOP({'enforcement': {..._ticket, 'kinds': [kind]}}, now: 100);
+        expect(s.ticketText(0), name);
+      }
+      s.applyLiveMapDataTOP({'speedCamera': _known}, now: 104); // passed, or a TOP version before it
+      expect(s.ticketShown(104), isFalse);
+    });
+
     test('counted down, every 10 m from 1 km on', () {
       final s = TopState();
       final metres = {1999.0: '1.9km', 1200.0: '1.2km', 1000.0: '1.0km', 999.0: '990m', 640.0: '640m', 45.0: '40m', 9.0: '0m'};
@@ -147,13 +172,14 @@ void main() {
 
   group('drawing', () {
     Future<UIState> pump(WidgetTester tester, Map<String, Object> camera,
-        {Map<String, dynamic> hud = const {'speed_limit_sign': 'cameras'}, Map<String, dynamic>? plan, double setSpeed = 120, double speed = 65,
+        {Map<String, Object> ticket = const {}, Map<String, dynamic> hud = const {'speed_limit_sign': 'cameras'},
+        Map<String, dynamic>? plan, double setSpeed = 120, double speed = 65,
         Size size = const Size(1860, 1020)}) async {
       final s = UIState();
       applyTopHud(s, {'is_metric': true, 'speed_limit_mode': 3, 'personality_wheel': false, ...hud});
       s.applyCarState({'vEgo': speed * _kph, 'vEgoCluster': speed * _kph, 'vCruiseCluster': setSpeed});
       s.top.applyLongitudinalPlanTOP(plan ?? _plan());
-      s.top.applyLiveMapDataTOP({'speedCamera': camera});
+      s.top.applyLiveMapDataTOP({'speedCamera': camera, 'enforcement': ticket});
       addTearDown(() => tester.binding.setSurfaceSize(null));
       addTearDown(s.dispose);
       await tester.binding.setSurfaceSize(size);
@@ -216,6 +242,31 @@ void main() {
       expect(find.text('120'), findsOneWidget);
     });
 
+    testWidgets('what else is fined for: below what is there, in its place when nothing is', (tester) async {
+      final ticket = {..._ticket, 'kinds': ['redLight']};
+      const signBottom = 45.0 + 204;
+      for (final (camera, hud, setSpeed, above) in <(Map<String, Object>, Map<String, dynamic>, double, double)>[
+        (_known, {'speed_limit_sign': 'cameras'}, 120, 45),
+        (_known, {'speed_limit_sign': 'always'}, 120, signBottom),
+        (_ahead, {'speed_limit_sign': 'cameras'}, 120, signBottom + 10 + 124),
+        (_stretch, {'speed_limit_sign': 'cameras'}, 120, signBottom + 10 + 184),
+        (_known, {'speed_limit_mode': 0}, 120, 45),
+        (_known, {'speed_limit_sign': 'cameras'}, -1, 45), // cruise control off
+        (_ahead, {'speed_limit_sign': 'cameras'}, -1, signBottom + 10 + 124),
+      ]) {
+        await pump(tester, camera, hud: hud, setSpeed: setSpeed, ticket: ticket);
+        final title = tester.getTopLeft(find.text('RED LIGHT')).dy;
+        expect(title, inInclusiveRange(above, above + 40), reason: '$camera, $hud, $setSpeed');
+        expect(find.text('310m'), findsOneWidget);
+        expect(color(tester, 'RED LIGHT'), TopColors.ticketAmber);
+        expect(find.text('CAMERA'), camera == _ahead ? findsOneWidget : findsNothing);
+      }
+      await pump(tester, _ahead, ticket: ticket, plan: _plan(active: false, state: 'preActive')); // the sign blinks: it stays below
+      expect(tester.getTopLeft(find.text('RED LIGHT')).dy, inInclusiveRange(signBottom, signBottom + 40));
+      await pump(tester, _ahead);
+      expect(find.text('RED LIGHT'), findsNothing);
+    });
+
     testWidgets('a car whose cruise control is off: the camera all the same', (tester) async {
       await pump(tester, _ahead, setSpeed: -1);
       expect(find.text('60'), findsOneWidget);
@@ -234,8 +285,10 @@ void main() {
           ({..._ahead, 'average': true, 'distance': 1280.0}, ['區間測速', '1.2公里']),
           (_ahead, ['測速照相', '480公尺']),
           ({..._stretch, 'stretchLeft': 12400.0}, ['平均車速', '66', '剩 12.4公里']),
+          (_known, ['科技執法', '310公尺']), // in the sign's place
+          (_ahead, ['科技執法', '310公尺']),
         ]) {
-          await pump(tester, camera, size: size, plan: _plan(scc: true), speed: 120);
+          await pump(tester, camera, size: size, plan: _plan(scc: true), speed: 120, ticket: {..._ticket, 'kinds': ['other']});
           final max = tester.getRect(find.text('最大 120'));
           final scale = size.height / 1020; // three digits, as wide as OpFont's
           final speed = Rect.fromCenter(center: tester.getCenter(find.text('120')), width: 3 * 0.625 * 176 * scale, height: 176 * scale);

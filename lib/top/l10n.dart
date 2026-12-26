@@ -205,6 +205,23 @@ class T {
   static String get speedCamera => _t('測速照相', 'CAMERA');
   static String get averageCamera => _t('區間測速', 'AVG CAMERA');
   static String get mobileCamera => _t('移動測速', 'MOBILE CAM');
+
+  /// what a place's cameras fine for (liveMapDataTOP.enforcement), null for one this app doesn't know yet
+  static String? ticket(String kind) => switch (kind) {
+        'redLight' => _t('闖紅燈', 'RED LIGHT'),
+        'distance' => _t('車距', 'TAILGATING'),
+        'laneChange' => _t('變換車道', 'LANE CHANGE'),
+        'pedestrian' => _t('禮讓行人', 'CROSSWALK'),
+        'turn' => _t('違規轉彎', 'TURNS'),
+        'signs' => _t('標誌標線', 'ROAD SIGNS'),
+        'junction' => _t('路口淨空', 'KEEP CLEAR'),
+        'parking' => _t('違規停車', 'NO PARKING'),
+        'banned' => _t('禁行車種', 'NO ENTRY'),
+        'seatbelt' => _t('安全帶', 'SEAT BELT'),
+        'tooSlow' => _t('車速過慢', 'TOO SLOW'),
+        'other' => _t('科技執法', 'ENFORCEMENT'),
+        _ => null,
+      };
   static String get averageSpeed => _t('平均車速', 'AVG SPEED');
   static String left(String distance) => _t('剩 $distance', '$distance left');
   static String get speedSign => _t('時速', 'SPEED');
@@ -447,8 +464,15 @@ class T {
   static String get cameraVoiceIncomplete => _t('TOP 更新後多了新的句子，請再傳一次；傳好之前先用內建的聲音。',
       'This TOP version says more than before: send your phone\'s voice again. TOP\'s own is used until then.');
   static String cameraVoiceMissing(List<String> sentences) {
-    final said = sentences.map((s) => '「${s.replaceAll(RegExp('[，。]'), '')}」').join();
-    return _t('TOP 更新後多了$said，這個聲音還沒有，先用「測速照相」代替。再傳一次就有。', 'TOP says $said since: send this voice again to have it. It says 測速照相 until then.');
+    final names = [for (final s in sentences) '「${s.replaceAll(RegExp('[，。]'), '')}」'];
+    if (names.length == 1 && names.first == '「常有移動測速」') {
+      return _t('TOP 更新後多了${names.first}，這個聲音還沒有，先用「測速照相」代替。再傳一次就有。',
+          'TOP says ${names.first} since: send this voice again to have it. It says 測速照相 until then.');
+    }
+    final some = names.take(3).join();
+    final more = names.length > 3;
+    return _t('TOP 更新後多了$some${more ? '等 ${names.length} 句' : ''}，這個聲音還沒有，那些先用內建的聲音說。再傳一次就有。',
+        'TOP says $some${more ? ' and ${names.length - 3} more' : ''} since: send this voice again to have them. Its own voice says them until then.');
   }
 
   static String get cameraVoiceDone => _t('換好了，下次發動就用這個聲音。', 'Done. The device speaks with it from the next drive on.');
