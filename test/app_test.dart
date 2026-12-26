@@ -129,6 +129,22 @@ void main() {
     });
   });
 
+  testWidgets('the code not needed any more while it is asked for: the question goes', (tester) async {
+    final transport = FakeTransport();
+    late UIState state;
+    await run(tester, transport: transport, onState: (s) => state = s, () async {
+      expect(dialog, findsOneWidget);
+      state
+        ..isConnected = true // as the connection says it, without the code or to another device
+        ..notifyNow();
+      await _settle(tester);
+      expect(dialog, findsNothing);
+      state
+        ..isConnected = false
+        ..notifyNow();
+    });
+  });
+
   testWidgets('another phone has the live view: said so, and a button takes it back', (tester) async {
     final transport = FakeTransport();
     final watch = find.widgetWithText(FilledButton, T.watchHere);
@@ -155,6 +171,7 @@ void main() {
     late FakeTransport transport;
     late UIState state;
     late List<MethodCall> calls; // to Android
+    var notifies = true; // topview's notifications show
 
     /// the live view, connected to a car that drives
     Future<void> watch(WidgetTester tester, Future<void> Function() body, {bool background = true, Map<String, Object> prefs = const {}}) {
@@ -163,7 +180,7 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(reminderChannel, (call) async {
         calls.add(call);
-        return null;
+        return call.method == 'canNotify' ? notifies : null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(reminderChannel, null));
       return run(tester,
@@ -222,6 +239,23 @@ void main() {
         expect(transport.video, isTrue);
         expect(transport.connects.length, 1);
         expect(told(), [true]);
+      });
+    });
+
+    testWidgets('its notifications turned off: nothing runs that nobody could see or stop', (tester) async {
+      notifies = false;
+      addTearDown(() => notifies = true);
+      await watch(tester, () async {
+        expect(told(), isEmpty);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isFalse);
+        notifies = true; // in Android's settings meanwhile
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(told(), [true]);
+        await lifecycle(tester, leave);
+        expect(state.isConnected, isTrue);
+        await lifecycle(tester, back);
       });
     });
 
@@ -303,7 +337,7 @@ void main() {
         await watch(tester, prefs: {off: false}, () async {
           expect(told(), isEmpty, reason: off);
           state.onReminder!(Reminder.leadMoved);
-          expect(calls, isEmpty, reason: off);
+          expect(calls.where((c) => c.method != 'canNotify'), isEmpty, reason: off);
           await lifecycle(tester, leave);
           expect(state.isConnected, isFalse, reason: off);
           await lifecycle(tester, back);

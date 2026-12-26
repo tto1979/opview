@@ -39,11 +39,27 @@ class T {
       '裝置上的 TOP 版本沒有 opview API，請把 TOP 更新到最新版。',
       'The TOP version on the device has no opview API: update TOP to the latest version.');
   static String get networkError => _t('連不到裝置', 'Can\'t reach the device');
+  static String get badAnswer => _t('裝置的回應看不懂，請更新 TOP 或 topview 後再試', 'The device\'s answer makes no sense here: update TOP or topview and try again');
+  static String get notLocal => _t('只能連同一個網路裡的裝置（內容沒有加密，不經過網際網路）。請輸入裝置在 Wi-Fi 或熱點上的 IP。',
+      'Only a device on the same network can be used: nothing is encrypted, so not over the internet. Enter its IP on the Wi-Fi or the hotspot.');
   static String get pairingTitle => _t('輸入配對碼', 'Enter the pairing code');
   static String get pairingHint => _t(
       'C3／C3X：TOP 設定「啟用 opview」說明最後一行的 6 位數字；C4：「opview pairing code」卡片上的數字。',
       'C3/C3X: the 6 digits at the end of "Enable opview" in the TOP settings; '
           'C4: the number on the "opview pairing code" card.');
+  static String get pairingWho => _t('確定是你的裝置再輸入。不確定時，跟車上「裝置」頁的 Dongle ID 比對。',
+      'Only for your own device. If in doubt, compare the Dongle ID with the one on its Device page.');
+  static String get unprovenDevice => _t('無法確認是你的裝置', 'It may not be your device');
+  static String get unprovenWhy => _t('它說自己是你配對過的裝置，但沒有通過驗證，所以沒有把配對碼給它。剛在車上重設過配對碼，或裝回較舊的 TOP，才會這樣：請輸入車上現在的配對碼。都沒有的話請按取消，可能是別的裝置冒充。',
+      'It says it\'s the device you paired with, but couldn\'t prove it, so it wasn\'t sent the pairing code. That\'s expected if the code was '
+          'reset or an older TOP was installed: enter the code the device shows now. Otherwise cancel: another device may be posing as it.');
+  static String get dashyTitle => _t('這台裝置沒有配對保護', 'This device has no pairing');
+  static String dashyWhy(String host) => _t(
+      '$host 是 dragonpilot 的 dashy，不用配對碼：同一個網路的人都能看行程、改設定，也無法確認它是不是你的裝置。\n\n如果你的裝置裝的是 TOP，請按取消，確認 IP 和 TOP 設定裡的 opview 有打開。',
+      '$host is dragonpilot\'s dashy, which asks for no pairing code: anyone on the network can see its drives and change its settings, and there\'s '
+          'no telling whether it\'s your device.\n\nIf yours runs TOP, cancel, and check the IP and that opview is on in its TOP settings.');
+  static String get dashyGo => _t('繼續', 'Go on');
+  static String get onlyOnDevice => _t('為了安全，只能在裝置上關閉。', 'For security, this can only be turned off on the device.');
   static String get pairingWrong => _t('配對碼不對', 'Wrong pairing code');
   static String get pairAgain => _t('重新配對', 'Pair again');
   static String pairingLocked(int seconds) {
@@ -170,6 +186,10 @@ class T {
       '切到其他 App（例如 Google 地圖）或關螢幕時不中斷連線，提醒音和路況語音照常播放。比較耗電。熄火或收不到資料 3 分鐘後自動停止，也可以在通知列按「停止」。',
       'Stays connected with another app in front (Google Maps) or the screen off, and the reminders are still heard. Uses more '
           'battery. Stops by itself 3 minutes after the car is off or its data stops, or with the notification\'s "Stop".');
+  static String get reminderBackgroundOff => _t(
+      '沒有執行：手機關閉了 topview 的通知。背景執行時一定要有通知，才看得到它在執行、也才能停止。',
+      'Not running: topview\'s notifications are off on this phone. Running behind other apps needs its notification, to be seen and stopped.');
+  static String get notificationSettings => _t('打開通知設定', 'Notification settings');
   static String get backgroundChannel => _t('背景執行', 'Behind other apps');
   static String get backgroundTitle => _t('topview 背景執行中', 'topview is running');
   static String get backgroundText => _t('提醒音和語音會照常播放', 'The reminders are still heard');
@@ -223,8 +243,10 @@ class T {
         404 => _t('裝置上找不到這個檔案', 'the file isn\'t on the device'),
         409 => _t('行駛中無法下載', 'not available while driving'),
         429 => _t('配對碼猜錯太多次，請稍後再試', 'too many wrong pairing codes, try again later'),
+        503 => _t('裝置正在傳其他檔案，請稍後再試', 'the device is busy sending other files, try again later'),
         _ => 'HTTP $reason',
       };
+  static String get downloadTooBig => _t('檔案太大（超過 2 GB）', 'the file is too big (over 2 GB)');
   static String downloadFailed(String e) => _t('下載失敗：$e', 'Download failed: $e');
 
   // navigation (TOP: /api/nav), same words as the device's /nav page
@@ -299,6 +321,7 @@ class T {
   // a place shared from Google Maps (share_destination.dart)
   static String get navShareLooking => _t('正在讀取分享的地點…', 'Reading the shared place…');
   static String get navShareTitle => _t('導航到這裡？', 'Navigate here?');
+  static String get navShareAsk => _t('把分享的地點設為目的地？', 'Navigate to the shared place?');
   static String get navShareGo => _t('導航', 'Navigate');
   static String get navShareChoose => _t('選擇目的地', 'Pick the destination');
   static String get navShareNoDevice =>
@@ -407,10 +430,11 @@ class T {
           'it says. Watch the car ahead yourself.');
   static String get freewayVoice => _t('路況語音播報（這支手機）', 'Traffic spoken (this phone)');
   static String get freewayVoiceHint => _t(
-      '唸出前方的壅塞（5 公里前）、事故和散落物（3 公里和 800 公尺前）、封閉（10 公里和 2 公里前），以及占用車道的施工、故障車、管制（2 公里前）。車速驟降也改用語音。用手機的文字轉語音，從手機喇叭播放。',
+      '唸出前方的壅塞（5 公里前）、事故和散落物（3 公里和 800 公尺前）、封閉（10 公里和 2 公里前），以及占用車道的施工、故障車、管制（2 公里前）。車速驟降也改用語音。用手機的文字轉語音，從手機喇叭播放；手機裡沒有離線語音時，由手機的語音服務上網合成，播報的文字（路段和路況）會傳給它。',
       'Says what is ahead: jams (from 5 km), accidents and debris (from 3 km and 800 m), closures (from 10 and 2 km), and '
           'roadworks that block a lane, broken-down cars and restrictions (from 2 km). A drop in speed is spoken too. With '
-          'the phone\'s text-to-speech, from its own speaker.');
+          'the phone\'s text-to-speech, from its own speaker. Without an offline voice on the phone, its speech service makes it '
+          'online, and is sent the words (the stretch of road and what is there).');
   static String get tryIt => _t('試聽', 'Listen');
 
   // the speed camera's words on the device in this phone's voice (camera_voice_page.dart)

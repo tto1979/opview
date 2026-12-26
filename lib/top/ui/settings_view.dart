@@ -164,6 +164,14 @@ class _SettingsViewState extends State<SettingsView> {
         toggle(T.reminderTimer, T.reminderTimerHint, settings.timer, (on) => settings.timer = on),
         if (settings.sounds || _freewayOn && settings.freewaySounds)
           toggle(T.reminderBackground, T.reminderBackgroundHint, settings.background, (on) => settings.background = on),
+        if (settings.backgroundBlocked)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Text(T.reminderBackgroundOff, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              OutlinedButton(onPressed: settings.openNotificationSettings, child: Text(T.notificationSettings)),
+            ]),
+          ),
       ],
     );
   }
@@ -227,7 +235,9 @@ class _SettingsViewState extends State<SettingsView> {
         );
       case 'spin_button_item':
       case 'double_spin_button_item':
-        if (item.slider && item.maxVal > item.minVal) {
+        if (!item.hasRange) {
+          trailing = _valueText(item.value);
+        } else if (item.slider) {
           subtitle.insert(0, _SettingSlider(item: item, onChanged: canChange ? (v) => _set(item, v) : null));
         } else {
           trailing = _spinner(item, canChange);
@@ -477,7 +487,7 @@ class _SettingSliderState extends State<_SettingSlider> {
             value: shown,
             min: item.minVal.toDouble(),
             max: item.maxVal.toDouble(),
-            divisions: (item.maxVal - item.minVal).round(),
+            divisions: max(1, (item.maxVal - item.minVal).round()),
             label: text,
             onChanged: onChanged == null ? null : (v) => setState(() => _moved = v),
             onChangeEnd: onChanged == null ? null : (v) => onChanged(v.round()),

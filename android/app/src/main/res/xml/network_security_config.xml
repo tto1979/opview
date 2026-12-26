@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- allow cleartext HTTP for LAN communication with webrtcd -->
+<!-- cleartext HTTP: the device's web server on the phone's own network, which has no certificate. It's reached by its address, which
+     isn't known here, and there's no way to name a network's addresses in this file: the app itself only takes addresses and names of local
+     networks (isLocalHost, lib/top/api/device_identity.dart), and uses nothing on the internet (links open in the browser) -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

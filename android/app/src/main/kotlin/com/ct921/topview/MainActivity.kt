@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -31,7 +32,11 @@ class MainActivity: FlutterActivity() {
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
         const val ACTION_SHARED_TEXT = "com.ct921.topview.SHARED_TEXT"
-        const val EXTRA_SHARED_TEXT = "text"
+
+        /** the text itself: not in the intent, which any other app can send here as well (the launcher needs this activity open to all) */
+        var sharedText: String? = null
+
+        private const val ASK_NOTIFICATION = 1
     }
 
     // TOP: the reminders. backgroundTexts: the app stays connected when it's left (its notification's texts)
@@ -39,16 +44,18 @@ class MainActivity: FlutterActivity() {
     private val reminderSound by lazy { ReminderSound(this) }
     private var reminderVoice: ReminderVoice? = null
     private var backgroundTexts: Map<String, String>? = null
+    private var notificationAsked: MethodChannel.Result? = null // the app waits for the answer
     private var phoneVoice: PhoneVoice? = null // while the page that uses it is open
 
     private var shareChannel: MethodChannel? = null
     private var pendingShare: String? = null  // the share topview was opened with, until the app asks for it
 
-    /** a share in this intent, once: not again when the activity comes back with it */
+    /** the share this intent is for, once: not again when the activity comes back with it */
     private fun takeShare(intent: Intent?): String? {
         if (intent == null || intent.action != ACTION_SHARED_TEXT) return null
-        val text = intent.getStringExtra(EXTRA_SHARED_TEXT)
         intent.action = null
+        val text = sharedText
+        sharedText = null
         return text?.takeIf { it.isNotBlank() }
     }
 
@@ -109,7 +116,32 @@ class MainActivity: FlutterActivity() {
     override fun onPause() {
         super.onPause()
         val texts = backgroundTexts
-        if (texts != null && !isFinishing && !ReminderService.start(this, texts)) backgroundEnded()
+        // not without its notification: nobody would see that it runs, nor could stop it
+        if (texts != null && !isFinishing && !(ReminderService.isSeen(this) && ReminderService.start(this, texts))) backgroundEnded()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ASK_NOTIFICATION) answerNotificationAsked()
+    }
+
+    private fun answerNotificationAsked() {
+        val asked = notificationAsked ?: return
+        notificationAsked = null
+        asked.success(ReminderService.isSeen(this))
+    }
+
+    private fun openNotificationSettings() {
+        val app = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        }
+        try {
+            startActivity(app)
+        } catch (e: Exception) {
+            // a phone without that screen
+        }
     }
 
     override fun onResume() {
@@ -123,6 +155,7 @@ class MainActivity: FlutterActivity() {
         reminderSound.stop()
         reminderVoice?.close()
         reminderVoice = null
+        notificationAsked = null
         phoneVoice?.close()
         phoneVoice = null
         super.onDestroy()
@@ -169,11 +202,20 @@ class MainActivity: FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    // both: whether the notification of what runs behind another app is seen
+                    "canNotify" -> result.success(ReminderService.isSeen(this))
                     "askNotification" -> {
                         val permission = Manifest.permission.POST_NOTIFICATIONS
+                        answerNotificationAsked() // one that's still open
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(arrayOf(permission), 1)
+                            notificationAsked = result
+                            requestPermissions(arrayOf(permission), ASK_NOTIFICATION)
+                        } else {
+                            result.success(ReminderService.isSeen(this))
                         }
+                    }
+                    "notificationSettings" -> {
+                        openNotificationSettings()
                         result.success(null)
                     }
                     else -> result.notImplemented()

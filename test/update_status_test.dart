@@ -132,4 +132,33 @@ void main() {
       expect((status.topview, status.topviewFor('0.2.1'), status.topviewDownload(android: true)), ('', null, null), reason: version);
     }
   });
+
+  test('an older version is no update, whatever the device says', () {
+    UpdateStatus offered(String version, {String installed = '1.0.0.1 DEV. - 2026.12.24'}) => UpdateStatus.fromJson(answer(installed: {
+          'version': installed,
+        }, more: {
+          'updates': [{'kind': 'release', 'branch': 'TOP1', 'commit': '1a2b3c4', 'version': version, 'release': true}],
+        }));
+    for (final version in ['1.0.0.2 DEV.', '1.0.0.1 DEV.', '1.0.0.1.1', '2.0', '']) {
+      expect(offered(version).offer?.branch, 'TOP1', reason: version);
+    }
+    for (final version in ['1.0.0.0 DEV. - 2027.1.1', '0.11.3', '0.99']) {
+      expect(offered(version).updates, isEmpty, reason: version);
+      expect(offered(version).offer, isNull);
+    }
+    expect(offered('0.11.3', installed: '').updates.length, 1); // nothing to compare it with
+  });
+
+  test('installed with the next boot: the one asked for, not another of its branch', () {
+    UpdateStatus after({String? asked, String ready = '1a2b3c4', String branch = 'TOP1002', String failed = 'update_onroad'}) =>
+        UpdateStatus.fromJson(answer(more: {
+          'failed': failed, 'target': 'TOP1002', if (asked != null) 'target_commit': asked,
+          'ready': {'version': '1.0.0.2 DEV.', 'branch': branch, 'commit': ready},
+        }));
+    expect(after(asked: '1a2b3c4').withNextBoot, isTrue);
+    expect(after().withNextBoot, isTrue); // a TOP version that doesn't say
+    expect(after(asked: '1a2b3c4', ready: 'fffffff').withNextBoot, isFalse);
+    expect(after(asked: '1a2b3c4', branch: 'TOP814').withNextBoot, isFalse);
+    expect(after(asked: '1a2b3c4', failed: 'update_failed').withNextBoot, isFalse);
+  });
 }

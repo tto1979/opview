@@ -5,11 +5,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/device_identity.dart' show isLocalHost;
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/camera_voice_page.dart';
 import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
+import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/routes_view.dart';
 import 'package:opview/top/ui/settings_view.dart';
 import 'package:opview/top/ui/update_page.dart';
@@ -72,13 +74,16 @@ class _DevicePageState extends State<DevicePage> {
     });
     try {
       await api.connect();
+      if (!mounted || _api != api) return;
+      final bool ok;
       if (api.needsPairing) {
-        api.token = await PairingStore.load(api.deviceKey);
-        final paired = api.token != null && await _pairingWorks(api);
-        if (!paired && !await _pair(api)) {
-          _fail(api, T.pairingTitle);
-          return;
-        }
+        ok = await ensurePaired(context, api, stillWanted: () => mounted && _api == api);
+      } else {
+        ok = await acceptDashy(context, api);
+      }
+      if (!ok) {
+        _fail(api, api.needsPairing ? T.pairingTitle : T.dashyTitle);
+        return;
       }
       if (!mounted || _api != api) return;
       setState(() => _phase = _Phase.ready);
@@ -110,32 +115,6 @@ class _DevicePageState extends State<DevicePage> {
     });
   }
 
-  Future<bool> _pairingWorks(DeviceApi api) async {
-    try {
-      await api.checkPairing();
-      return true;
-    } on ApiException catch (e) {
-      if (e.unpaired) return false;
-      rethrow;
-    }
-  }
-
-  /// ask for the code until it works or the user gives up
-  Future<bool> _pair(DeviceApi api) async {
-    String? error;
-    while (true) {
-      if (!mounted) return false;
-      final code = await showPairingDialog(context, error: error);
-      if (code == null || code.isEmpty) return false;
-      api.token = code;
-      if (await _pairingWorks(api)) {
-        await PairingStore.save(api.deviceKey, code);
-        return true;
-      }
-      error = T.pairingWrong;
-    }
-  }
-
   /// the device's code changed (or was reset): forget ours and pair again
   Future<void> _repair() async {
     final api = _api;
@@ -157,7 +136,7 @@ class _DevicePageState extends State<DevicePage> {
   void _submitHost() {
     final host = _ipController.text.trim();
     if (host.isEmpty) return;
-    widget.onHostChanged?.call(host);
+    if (isLocalHost(host)) widget.onHostChanged?.call(host); // else _connect() says why not
     _connect(host);
   }
 
@@ -333,37 +312,4 @@ class _DevicePageState extends State<DevicePage> {
           PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
         ],
       );
-}
-
-Future<String?> showPairingDialog(BuildContext context, {String? error}) {
-  final controller = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      scrollable: true,
-      title: Text(T.pairingTitle),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(T.pairingHint),
-          const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            style: const TextStyle(fontSize: 28, letterSpacing: 8),
-            decoration: InputDecoration(errorText: error, border: const OutlineInputBorder(), counterText: ''),
-            onSubmitted: (v) => Navigator.pop(context, v.trim()),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(T.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: Text(T.ok)),
-      ],
-    ),
-  );
 }

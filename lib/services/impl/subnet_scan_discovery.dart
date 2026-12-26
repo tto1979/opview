@@ -8,12 +8,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/services/discovery.dart';
+import 'package:opview/top/api/answers.dart';
 
 const _delay = Duration(seconds: 3); // the last address and mDNS come first
 const _interval = Duration(seconds: 15); // between two scans
 const _connectTimeout = Duration(milliseconds: 500);
 const _answerTimeout = Duration(seconds: 2);
 const _atOnce = 64;
+const _longestAnswer = 1024 * 1024; // the schema is some kB
 
 // the cellular networks and VPNs: no device there, and their addresses are other people's
 final _notLocal = RegExp(r'^(rmnet|ccmni|pdp_ip|v4-|clat|dummy|tun|utun|ppp|ipsec|wg|tap)');
@@ -52,13 +54,15 @@ Future<bool> isDevice(String host, {int port = 5001}) async {
   } catch (_) {
     return false;
   }
+  final client = http.Client();
   try {
-    final r = await http
-        .get(Uri(scheme: 'http', host: host, port: port, path: '/schema', queryParameters: {'services': 'carState'}))
-        .timeout(_answerTimeout);
+    final url = Uri(scheme: 'http', host: host, port: port, path: '/schema', queryParameters: {'services': 'carState'});
+    final r = await client.getUpTo(_longestAnswer, url).timeout(_answerTimeout);
     return r.statusCode == 200 && r.body.contains('"carState"');
   } catch (_) {
     return false;
+  } finally {
+    client.close();
   }
 }
 

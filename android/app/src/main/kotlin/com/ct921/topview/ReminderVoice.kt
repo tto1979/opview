@@ -134,7 +134,24 @@ class ReminderVoice(context: Context) {
         val e = engine ?: return
         val s = sentence ?: return
         if (s.languages.none { e.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }) return fail("no ${s.languages.first()}")
+        preferOffline(e)
         if (e.synthesizeToFile(s.text, Bundle(), file, "$count") != TextToSpeech.SUCCESS) fail("synthesis refused")
+    }
+
+    /** when the engine would have the words spoken on the internet: a voice of the same language that's on the phone, if there's one. They say
+     *  where the car is */
+    private fun preferOffline(e: TextToSpeech) {
+        try {
+            val own = e.voice ?: return
+            if (!own.isNetworkConnectionRequired) return
+            val there = e.voices.orEmpty().filter {
+                !it.isNetworkConnectionRequired && it.locale.language == own.locale.language && it.locale.country == own.locale.country &&
+                    it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+            }
+            there.minByOrNull { it.name }?.let { e.setVoice(it) }
+        } catch (x: Exception) {
+            Log.w(TAG, "voice", x) // some engines don't list them
+        }
     }
 
     private fun play() {

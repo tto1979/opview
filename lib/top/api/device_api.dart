@@ -8,7 +8,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/camera_voice_status.dart';
+import 'package:opview/top/api/device_identity.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,14 @@ const _probeTimeout = Duration(seconds: 4);
 const _settingsTimeout = Duration(seconds: 40);
 // a short link is followed (up to 5 redirects), or Mapbox asked, by the device
 const _navSearchTimeout = Duration(seconds: 25);
+
+/// the longest answer that's read: the drives of a full disk are some hundred kB
+const _longestAnswer = 16 * 1024 * 1024;
+const _longestInit = 256 * 1024;
+
+/// turned off on the device only, whatever it says about them here: whoever has the pairing code could open the live view and the drives to
+/// the whole network. (An older TOP lets them be turned off from here.)
+const onlyOnDevice = {'OpviewStreamPairing', 'FleetManagerPairing'};
 
 final _segmentRe = RegExp(r'^(.+)--(\d+)$');
 
@@ -58,6 +68,9 @@ class ApiException implements Exception {
   bool get onroad => code == 'onroad';
   bool get noApi => code == 'no_api';
 
+  /// not something of the device's API: malformed, or longer than any of its answers
+  factory ApiException.badAnswer() => ApiException(502, T.badAnswer, code: 'bad_answer');
+
   @override
   String toString() => message;
 }
@@ -69,11 +82,13 @@ class DeviceInfo {
   final String version;
   final String deviceType;
   final bool cameraVoice; // it takes this phone's voice for the speed camera's words
+  final String? proof; // that it's the device the app was paired with (device_identity.dart)
 
   const DeviceInfo({
     required this.flavor,
     required this.isOffroad,
     this.cameraVoice = false,
+    this.proof,
     this.dongleId = '',
     this.version = '',
     this.deviceType = '',
@@ -89,10 +104,17 @@ class DeviceInfo {
         version: '${top['version'] ?? ''}',
         deviceType: '${top['device_type'] ?? ''}',
         cameraVoice: top['camera_voice'] == true,
+        proof: proofOf(top),
       );
     }
     return DeviceInfo(flavor: ApiFlavor.dashy, isOffroad: j['isOffroad'] != false);
   }
+}
+
+/// top.proof of /api/init, null without one
+String? proofOf(Map<Object?, Object?> top) {
+  final proof = top['proof'];
+  return proof is String ? proof : null;
 }
 
 // -- settings --
@@ -135,22 +157,32 @@ class SettingItem {
     this.confirmButton = '',
   });
 
+  /// a number between two others: without a range that makes sense it's only shown
+  bool get hasRange => maxVal > minVal;
+
   factory SettingItem.fromJson(Map<String, dynamic> j) {
-    final reason = j['disabled_reason'];
+    final reason = j['disabled_reason'], enabled = j['enabled'], step = numberOf(j['step']);
+    final value = j.containsKey('current_value') ? j['current_value'] : j['default'];
+    final locked = onlyOnDevice.contains(j['key']) && value == true;
+    // one like 1e300 to 1e301 can't be drawn. Not a number at all: no range
+    num? bound(String name) => j[name] == null ? 0 : numberOf(j[name])?.clamp(-1e9, 1e9);
+    final minVal = bound('min_val'), maxVal = bound('max_val');
+    final range = minVal != null && maxVal != null;
     return SettingItem(
       key: '${j['key']}',
       type: '${j['type']}',
       title: '${j['title'] ?? j['key']}',
       description: '${j['description'] ?? ''}',
-      value: j.containsKey('current_value') ? j['current_value'] : j['default'],
-      options: (j['options'] as List?)?.map((o) => '$o').toList() ?? const [],
-      minVal: (j['min_val'] as num?) ?? 0,
-      maxVal: (j['max_val'] as num?) ?? 0,
-      step: (j['step'] as num?) ?? 1,
+      value: value is num ? numberOf(value) : value,
+      options: [for (final o in listOf(j['options'])) '$o'],
+      minVal: range ? minVal : 0,
+      maxVal: range ? maxVal : 0,
+      step: step != null && step > 0 ? step : 1,
       suffix: '${j['suffix'] ?? ''}',
       slider: j['slider'] == true,
-      enabled: j['enabled'] != false,
-      disabledReason: reason is String && reason.isNotEmpty ? reason : null,
+      // dashy doesn't say it. Anything else than true or nothing isn't a yes
+      enabled: !locked && (enabled == null || enabled == true),
+      disabledReason: reason is String && reason.isNotEmpty ? reason : (locked ? T.onlyOnDevice : null),
       button: '${j['button'] ?? ''}',
       confirm: '${j['confirm'] ?? ''}',
       confirmButton: '${j['confirm_button'] ?? ''}',
@@ -164,19 +196,10 @@ class SettingSection {
 
   const SettingSection(this.title, this.items);
 
-  static List<SettingSection> listFromJson(dynamic data) {
-    final sections = (data is Map ? data['settings'] : null) as List? ?? const [];
-    return [
-      for (final s in sections.whereType<Map>())
-        SettingSection(
-          '${s['title'] ?? ''}',
-          [
-            for (final i in (s['settings'] as List? ?? const []).whereType<Map>())
-              SettingItem.fromJson(i.cast<String, dynamic>()),
-          ],
-        ),
-    ];
-  }
+  static List<SettingSection> listFromJson(dynamic data) => [
+        for (final s in mapsOf(data is Map ? data['settings'] : null))
+          SettingSection('${s['title'] ?? ''}', [for (final i in mapsOf(s['settings'])) SettingItem.fromJson(i)]),
+      ];
 }
 
 // -- drives --
@@ -210,20 +233,16 @@ class RouteInfo {
   bool get playable => segments.any((s) => s.playable);
 
   factory RouteInfo.fromJson(Map<String, dynamic> j) {
+    Map<String, int>? sizes(Object? files) => files is Map ? {for (final f in files.entries) '${f.key}': intOf(f.value) ?? 0} : null;
     final segments = [
-      for (final s in (j['segments'] as List? ?? const []).whereType<Map>())
-        Segment(
-          name: '${s['name']}',
-          index: (s['index'] as num?)?.toInt() ?? 0,
-          files: (s['files'] as Map?)?.map((k, v) => MapEntry('$k', (v as num).toInt())),
-          size: (s['size'] as num?)?.toInt() ?? 0,
-        ),
+      for (final s in mapsOf(j['segments']))
+        Segment(name: '${s['name']}', index: intOf(s['index']) ?? 0, files: sizes(s['files']), size: intOf(s['size']) ?? 0),
     ]..sort((a, b) => a.index.compareTo(b.index));
     return RouteInfo(
       route: '${j['route']}',
       start: phoneTime(j['start_time'], '${j['start'] ?? ''}'),
-      duration: (j['duration'] as num?)?.toInt() ?? segments.length * 60,
-      size: (j['size'] as num?)?.toInt() ?? 0,
+      duration: intOf(j['duration']) ?? segments.length * 60,
+      size: intOf(j['size']) ?? 0,
       segments: segments,
     );
   }
@@ -232,7 +251,7 @@ class RouteInfo {
 /// a drive's time in the phone's time zone: [seconds] since 1970, or without them (dashy, older TOP) [text], the device's
 /// 'YYYY-MM-DD HH:MM', which is UTC
 String phoneTime(dynamic seconds, String text) {
-  final time = seconds is num
+  final time = seconds is num && seconds.abs() < 1e11 // any year up to some thousand
       ? DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round())
       : DateTime.tryParse('${text.replaceFirst(' ', 'T')}:00Z')?.toLocal();
   if (time == null) return text;
@@ -252,15 +271,15 @@ String? rlogOf(Map<String, int> files) {
 
 /// dashy has no /api/routes: group the log root's segment folders into drives
 List<RouteInfo> routesFromFiles(dynamic data) {
-  final files = (data is Map ? data['files'] : null) as List? ?? const [];
   final byRoute = <String, List<Segment>>{};
   final starts = <String, String>{};
-  for (final f in files.whereType<Map>()) {
+  for (final f in mapsOf(data is Map ? data['files'] : null)) {
     if (f['is_dir'] != true) continue;
     final m = _segmentRe.firstMatch('${f['name']}');
-    if (m == null) continue;
+    final index = int.tryParse(m?.group(2) ?? '');
+    if (m == null || index == null) continue;
     final route = m.group(1)!;
-    byRoute.putIfAbsent(route, () => []).add(Segment(name: '${f['name']}', index: int.parse(m.group(2)!)));
+    byRoute.putIfAbsent(route, () => []).add(Segment(name: '${f['name']}', index: index));
     final mtime = '${f['mtime'] ?? ''}';
     final first = starts[route];
     if (first == null || mtime.compareTo(first) < 0) starts[route] = mtime;
@@ -292,9 +311,9 @@ class NavPlace {
   /// null without coordinates
   static NavPlace? fromJson(dynamic j) {
     if (j is! Map) return null;
-    final lat = j['latitude'];
-    final lon = j['longitude'];
-    if (lat is! num || lon is! num) return null;
+    final lat = numberOf(j['latitude']);
+    final lon = numberOf(j['longitude']);
+    if (lat == null || lon == null) return null;
     return NavPlace(
       name: '${j['name'] ?? ''}',
       address: '${j['address'] ?? ''}',
@@ -356,7 +375,7 @@ class NavStatus {
       destination: NavPlace.fromJson(m['destination']),
       token: '${m['token'] ?? ''}',
       offlineMap: offline is Map && offline['present'] == true,
-      offlineMapSize: offline is Map ? (offline['size'] as num?)?.toInt() ?? 0 : 0,
+      offlineMapSize: offline is Map ? intOf(offline['size']) ?? 0 : 0,
       mapdMap: offline is Map && offline['mapd'] == true,
       recent: NavPlace.listFromJson(m['recent']),
       favorites: NavPlace.listFromJson(m['favorites']),
@@ -385,11 +404,23 @@ class DeviceApi {
   final String language; // Accept-Language, e.g. 'zh-TW'
   final http.Client _client;
 
+  final Lookup _lookup;
+
   ApiFlavor flavor = ApiFlavor.top;
   String? token;
   DeviceInfo? info;
 
-  DeviceApi(this.host, {this.language = 'en', http.Client? client}) : _client = client ?? http.Client();
+  /// this one didn't prove to be the device this phone was paired with (loadPairing): the code kept wasn't taken for it, and it's only paired
+  /// again when the driver says so. The device's code was reset, it has an older TOP now, or it's another device
+  bool unproven = false;
+
+  Answerer? _answerer; // of /api/init
+  String? _address; // where it proved it: the rest goes there
+  bool _keyMissing = false; // paired before the device had a key to prove itself with, or this app asked for it
+
+  DeviceApi(this.host, {this.language = 'en', http.Client? client, Lookup lookup = lookUp})
+      : _client = client ?? http.Client(),
+        _lookup = lookup;
 
   int get port => flavor == ApiFlavor.top ? topPort : dashyPort;
   bool get needsPairing => flavor == ApiFlavor.top;
@@ -400,21 +431,47 @@ class DeviceApi {
 
   Uri uri(String path, [Map<String, String>? query]) => Uri(
         scheme: 'http',
-        host: host,
+        host: _address ?? host,
         port: port,
         path: path,
         queryParameters: (query == null || query.isEmpty) ? null : query,
       );
 
-  /// for URLs handed to a player or the download manager, which can't add headers
-  Uri _withToken(String path, [Map<String, String>? query]) {
-    final q = {...?query};
-    if (needsPairing && token != null) q['token'] = token!;
-    return uri(path, q);
+  /// takes the pairing code kept for the device that answered (connect), if it's the one it was paired with
+  Future<void> loadPairing() async {
+    final kept = await PairingStore.forDevice(deviceKey, _answerer ?? Answerer(host: host, nonce: ''), lookup: _lookup);
+    token = kept.code;
+    unproven = kept.unproven;
+    _address = kept.address;
+    _keyMissing = kept.keyMissing;
+  }
+
+  /// the device took [token]. [anew]: the driver has just entered it, and what was kept of this device isn't true any more
+  Future<void> keepPairing({bool anew = false}) async {
+    final code = token;
+    if (!needsPairing || code == null) return;
+    if (anew) {
+      await PairingStore.save(deviceKey, code);
+      unproven = false;
+    } else if (!_keyMissing) {
+      return;
+    }
+    String? key;
+    try {
+      final data = _answerer?.proof == null ? null : await _json('GET', '/api/device_key'); // an older TOP has none
+      key = data is Map ? '${data['key']}' : null;
+    } on ApiException {
+      // next time
+    }
+    // one that doesn't prove it now wouldn't later either: behind a router that changes its address, say
+    final proves = key != null && await _answerer?.provenWith(key, lookup: _lookup) != null;
+    if (proves || anew) await PairingStore.saveKey(deviceKey, proves ? key : null);
+    _keyMissing = !proves;
   }
 
   /// find which API the device has: TOP first, then dashy
   Future<DeviceInfo> connect() async {
+    if (!isLocalHost(host)) throw ApiException(400, T.notLocal, code: 'not_local');
     final details = <String>[];
     Probe? topProbe;
     for (final candidate in [ApiFlavor.top, ApiFlavor.dashy]) {
@@ -422,13 +479,16 @@ class DeviceApi {
       Probe probe;
       String what;
       try {
-        final r = await _client.get(uri('/api/init'), headers: _headers()).timeout(_probeTimeout);
+        final nonce = candidate == ApiFlavor.top ? newNonce() : null; // dashy has no pairing
+        final r = await _client.getUpTo(_longestInit, uri('/api/init', {if (nonce != null) 'nonce': nonce}),
+            headers: {'Accept-Language': language}).timeout(_probeTimeout);
         final data = r.statusCode == 200 ? _decode(r) : null;
         final found = data is Map ? DeviceInfo.fromInit(data.cast<String, dynamic>()) : null;
         // dragonpilot's webrtcd on 5001 has no /api/init, so a TOP reply here is always TOP
         if (found != null && (candidate != ApiFlavor.top || found.flavor == ApiFlavor.top)) {
           flavor = found.flavor;
           info = found;
+          _answerer = Answerer(host: host, nonce: nonce ?? '', proof: found.proof);
           return found;
         }
         probe = Probe.notFound;
@@ -449,7 +509,7 @@ class DeviceApi {
   }
 
   Future<List<SettingSection>> settings() async =>
-      SettingSection.listFromJson(await _json('GET', '/api/settings', timeout: _settingsTimeout));
+      _read(await _json('GET', '/api/settings', timeout: _settingsTimeout), SettingSection.listFromJson);
 
   /// returns the value the device saved
   Future<dynamic> setParam(String key, dynamic value) async {
@@ -464,21 +524,19 @@ class DeviceApi {
 
   Future<List<RouteInfo>> routes() async {
     if (hasRouteApi) {
-      final data = await _json('GET', '/api/routes');
-      final list = (data is Map ? data['routes'] : null) as List? ?? const [];
-      return [for (final r in list.whereType<Map>()) RouteInfo.fromJson(r.cast<String, dynamic>())];
+      return _read(await _json('GET', '/api/routes'),
+          (data) => [for (final r in mapsOf(data is Map ? data['routes'] : null)) RouteInfo.fromJson(r)]);
     }
-    return routesFromFiles(await _json('GET', '/api/files', query: {'path': '/'}));
+    return _read(await _json('GET', '/api/files', query: {'path': '/'}), routesFromFiles);
   }
 
   /// files of one segment, name -> bytes
   Future<Map<String, int>> segmentFiles(Segment segment) async {
     if (segment.files != null) return segment.files!;
     final data = await _json('GET', '/api/files', query: {'path': segment.name});
-    final files = (data is Map ? data['files'] : null) as List? ?? const [];
     return {
-      for (final f in files.whereType<Map>())
-        if (f['is_dir'] != true) '${f['name']}': (f['size'] as num?)?.toInt() ?? 0,
+      for (final f in mapsOf(data is Map ? data['files'] : null))
+        if (f['is_dir'] != true) '${f['name']}': intOf(f['size']) ?? 0,
     };
   }
 
@@ -493,16 +551,30 @@ class DeviceApi {
     await _json('GET', '/api/files', query: {'path': '/'});
   }
 
+  /// whether the device takes [token]
+  Future<bool> pairingWorks() async {
+    try {
+      await checkPairing();
+      return true;
+    } on ApiException catch (e) {
+      if (e.unpaired) return false;
+      rethrow;
+    }
+  }
+
   // navigation: TOP only, 404 from TOP versions before it
   bool get hasNavApi => flavor == ApiFlavor.top;
 
-  Future<NavStatus> navStatus() async => NavStatus.fromJson(await _json('GET', '/api/nav'));
+  Future<NavStatus> navStatus() async => _read(await _json('GET', '/api/nav'), NavStatus.fromJson);
 
   /// a Google / Apple Maps link, "lat, lon", or a name (Mapbox, needs the token on the device)
-  Future<List<NavPlace>> navSearch(String query) async {
+  Future<List<NavPlace>> navSearch(String query) async => (await navFind(query)).places;
+
+  /// navSearch, and whether it's the place that the link in it is for, and what's written with the link names that very place too
+  Future<({List<NavPlace> places, bool named})> navFind(String query) async {
     final data = await _json('POST', '/api/nav/search',
         body: {'query': query, 'language': navSearchLanguage(language)}, timeout: _navSearchTimeout);
-    return NavPlace.listFromJson(data is Map ? data['results'] : null);
+    return (places: NavPlace.listFromJson(data is Map ? data['results'] : null), named: data is Map && data['source'] == 'link' && data['same_name'] == true);
   }
 
   /// the place as the device saved it (NavDestination, and the recent places)
@@ -540,23 +612,23 @@ class DeviceApi {
   bool get hasUpdateApi => flavor == ApiFlavor.top;
 
   /// the device looks for a newer TOP by itself when this is asked, now and then: checking until it has
-  Future<UpdateStatus> updateStatus() async => UpdateStatus.fromJson(await _json('GET', '/api/update'));
+  Future<UpdateStatus> updateStatus() async => _read(await _json('GET', '/api/update'), UpdateStatus.fromJson);
 
   Future<UpdateStatus> checkUpdate() async =>
-      UpdateStatus.fromJson(await _json('POST', '/api/update/check', body: const <String, dynamic>{}));
+      _read(await _json('POST', '/api/update/check', body: const <String, dynamic>{}), UpdateStatus.fromJson);
 
   /// downloaded, then the device restarts with it
   Future<UpdateStatus> startUpdate(TopUpdate update) async =>
-      UpdateStatus.fromJson(await _json('POST', '/api/update/start', body: {'branch': update.branch, 'commit': update.commit}));
+      _read(await _json('POST', '/api/update/start', body: {'branch': update.branch, 'commit': update.commit}), UpdateStatus.fromJson);
 
   /// what's downloaded already: the device restarts with it, if it's still the one that was shown
   Future<UpdateStatus> installUpdate(String branch, String commit) async =>
-      UpdateStatus.fromJson(await _json('POST', '/api/update/install', body: {'branch': branch, 'commit': commit}));
+      _read(await _json('POST', '/api/update/install', body: {'branch': branch, 'commit': commit}), UpdateStatus.fromJson);
 
   // the speed camera's words in this phone's voice
   bool get hasCameraVoice => info?.cameraVoice ?? false;
 
-  Future<CameraVoiceStatus> cameraVoice() async => CameraVoiceStatus.fromJson(await _json('GET', '/api/camera_voice'));
+  Future<CameraVoiceStatus> cameraVoice() async => _read(await _json('GET', '/api/camera_voice'), CameraVoiceStatus.fromJson);
 
   /// sentence by sentence, used only once the device has all of them (saveCameraVoice)
   Future<void> startCameraVoice() async => _json('POST', '/api/camera_voice/start', body: const <String, dynamic>{});
@@ -565,19 +637,32 @@ class DeviceApi {
       _json('POST', '/api/camera_voice/clip', body: {'name': name, 'wav': base64Encode(wav)});
 
   Future<CameraVoiceStatus> saveCameraVoice(String voice) async =>
-      CameraVoiceStatus.fromJson(await _json('POST', '/api/camera_voice/save', body: {'voice': voice}));
+      _read(await _json('POST', '/api/camera_voice/save', body: {'voice': voice}), CameraVoiceStatus.fromJson);
 
   Future<CameraVoiceStatus> resetCameraVoice() async =>
-      CameraVoiceStatus.fromJson(await _json('POST', '/api/camera_voice/reset', body: const <String, dynamic>{}));
+      _read(await _json('POST', '/api/camera_voice/reset', body: const <String, dynamic>{}), CameraVoiceStatus.fromJson);
 
-  Uri routeManifest(String route) => _withToken('/api/manifest.m3u8', {'route': route});
-  Uri fileManifest(String file) => _withToken('/api/manifest.m3u8', {'file': file});
-  Uri downloadUrl(String file) => _withToken('/download/$file');
+  /// [codeInAddress]: for a player that doesn't send headers with each of the video's files. The device puts it in theirs then
+  Uri routeManifest(String route, {bool codeInAddress = false}) => _manifest({'route': route}, codeInAddress);
+  Uri fileManifest(String file, {bool codeInAddress = false}) => _manifest({'file': file}, codeInAddress);
+  Uri downloadUrl(String file) => uri('/download/$file');
 
-  Map<String, String> _headers() => {
-        'Accept-Language': language,
-        if (needsPairing && token != null) tokenHeader: token!,
-      };
+  Uri _manifest(Map<String, String> of, bool codeInAddress) =>
+      uri('/api/manifest.m3u8', {...of, if (codeInAddress && needsPairing && token != null) 'token': token!});
+
+  /// the pairing code, for what's fetched elsewhere (the player, downloads)
+  Map<String, String> get codeHeader => {if (needsPairing && token != null) tokenHeader: token!};
+
+  Map<String, String> _headers() => {'Accept-Language': language, ...codeHeader};
+
+  /// [data] as [read] understands it. What it can't isn't the device's answer: said so, instead of a page that never gets there
+  static R _read<R>(dynamic data, R Function(dynamic data) read) {
+    try {
+      return read(data);
+    } catch (_) {
+      throw ApiException.badAnswer();
+    }
+  }
 
   Future<dynamic> _json(String method, String path,
       {Map<String, String>? query, Object? body, Duration timeout = _timeout}) async {
@@ -586,12 +671,14 @@ class DeviceApi {
     try {
       if (method == 'POST') {
         headers['Content-Type'] = 'application/json';
-        r = await _client.post(uri(path, query), headers: headers, body: jsonEncode(body)).timeout(timeout);
+        r = await _client.postUpTo(_longestAnswer, uri(path, query), headers: headers, body: jsonEncode(body)).timeout(timeout);
       } else {
-        r = await _client.get(uri(path, query), headers: headers).timeout(timeout);
+        r = await _client.getUpTo(_longestAnswer, uri(path, query), headers: headers).timeout(timeout);
       }
     } on TimeoutException {
       throw ApiException(0, 'timeout', code: 'timeout');
+    } on TooLong {
+      throw ApiException.badAnswer();
     } catch (e) {
       throw ApiException(0, '$e', code: 'network');
     }
@@ -600,17 +687,18 @@ class DeviceApi {
       final body = data is Map ? data : const {};
       final error = body['error'];
       final code = body['code'];
-      final retryAfter = body['retry_after'];
+      final retryAfter = numberOf(body['retry_after']);
       throw ApiException(
         r.statusCode,
         code == tooManyAttemptsCode
-            ? T.pairingLocked(retryAfter is num ? retryAfter.ceil() : defaultRetryAfter)
+            ? T.pairingLocked(retryAfter?.ceil() ?? defaultRetryAfter)
             : error is String && error.isNotEmpty
                 ? error
                 : 'HTTP ${r.statusCode}',
         code: code is String ? code : null,
       );
     }
+    if (data == null && method == 'GET') throw ApiException.badAnswer();
     return data;
   }
 
@@ -629,9 +717,42 @@ class DeviceApi {
 /// what a device's pairing code is kept under: its dongle id, the host before it's known
 String pairingKey(String dongleId, String host) => dongleId.isNotEmpty ? dongleId : host;
 
-/// pairing codes per device (pairingKey)
+/// what's kept of a device for the one that answered as it
+class KeptPairing {
+  final String? code; // may be sent to it. Null without one, or when it isn't proven
+  final bool unproven; // there's a key, and it didn't prove to have it
+  final String? address; // where it proved it
+  final bool keyMissing; // there's a code and no key: from before the device had one
+
+  const KeptPairing({this.code, this.unproven = false, this.address, this.keyMissing = false});
+}
+
+/// pairing codes per device (pairingKey), and the key each device proves with that it's the same one (device_identity.dart). In the app's
+/// own storage: no other app can read it, nor is it in the phone's backups (allowBackup, AndroidManifest.xml)
 class PairingStore {
   static String _key(String device) => 'opview_pairing_$device';
+  static String _deviceKey(String device) => 'opview_device_key_$device';
+
+  /// the code for the device that says it's [device], once it has proved it
+  static Future<KeptPairing> forDevice(String device, Answerer answerer, {Lookup lookup = lookUp}) async {
+    final code = await load(device);
+    final key = await loadKey(device);
+    if (key == null) return KeptPairing(code: code, keyMissing: code != null);
+    final address = await answerer.provenWith(key, lookup: lookup);
+    return address == null ? const KeptPairing(unproven: true) : KeptPairing(code: code, address: address);
+  }
+
+  static Future<String?> loadKey(String device) async => (await SharedPreferences.getInstance()).getString(_deviceKey(device));
+
+  /// null: none any more
+  static Future<void> saveKey(String device, String? key) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (key == null) {
+      await prefs.remove(_deviceKey(device));
+    } else {
+      await prefs.setString(_deviceKey(device), key);
+    }
+  }
 
   static Future<String?> load(String device) async {
     final prefs = await SharedPreferences.getInstance();
@@ -643,6 +764,7 @@ class PairingStore {
     await prefs.setString(_key(device), code);
   }
 
+  /// the code isn't the device's any more. Its key stays: whoever says next that it's this device has to prove it
   static Future<void> clear(String device) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key(device));

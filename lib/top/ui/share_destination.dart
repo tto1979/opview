@@ -1,42 +1,14 @@
 // TOP: a place shared from Google Maps (or any text with a Google / Apple Maps link or coordinates) as the
-// navigation destination: the device reads it (/api/nav/search: the link found in the text, short links followed),
-// the user confirms (or picks one of several), then /api/nav/destination
+// navigation destination: asked first, since any app can share something, then the device reads it (/api/nav/search: the
+// link found in the text, short links followed). The very place of the link goes to /api/nav/destination, any other one is
+// shown before that (or one of several picked)
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
-import 'package:opview/top/ui/device_page.dart' show showPairingDialog;
 import 'package:opview/top/ui/nav_view.dart' show navErrorText;
-
-/// the device's pairing code: the one kept for it, else asked until it works; false when the user gives up, or it isn't
-/// [stillWanted] by the time it would be asked for
-Future<bool> ensurePaired(BuildContext context, DeviceApi api, {bool Function()? stillWanted}) async {
-  Future<bool> works() async {
-    try {
-      await api.checkPairing();
-      return true;
-    } on ApiException catch (e) {
-      if (e.unpaired) return false;
-      rethrow;
-    }
-  }
-
-  api.token = await PairingStore.load(api.deviceKey);
-  if (api.token != null && await works()) return true;
-  String? error;
-  while (true) {
-    if (!context.mounted || stillWanted?.call() == false) return false;
-    final code = await showPairingDialog(context, error: error);
-    if (code == null || code.isEmpty) return false;
-    api.token = code;
-    if (await works()) {
-      await PairingStore.save(api.deviceKey, code);
-      return true;
-    }
-    error = T.pairingWrong;
-  }
-}
+import 'package:opview/top/ui/pairing.dart';
 
 /// the shared text to the destination; host: the device the app last reached (null: none yet)
 Future<void> shareDestination(BuildContext context,
@@ -52,6 +24,7 @@ Future<void> shareDestination(BuildContext context,
     say(T.navShareNoDevice);
     return;
   }
+  if (!await _ask(context, text)) return;
   final api = DeviceApi(host, language: language, client: client);
   try {
     say(T.navShareLooking);
@@ -62,14 +35,22 @@ Future<void> shareDestination(BuildContext context,
     }
     if (!context.mounted) return;
     if (!await ensurePaired(context, api)) return;
-    final results = await api.navSearch(text);
+    final (places: results, :named) = await api.navFind(text);
     if (results.isEmpty) {
       say(T.navNoResults);
       return;
     }
     messenger?.clearSnackBars();
     if (!context.mounted) return;
-    final place = results.length == 1 ? await _confirm(context, results.first) : await _choose(context, results);
+    final only = results.length == 1 ? results.first : null;
+    final NavPlace? place;
+    if (only == null) {
+      place = await _choose(context, results);
+    } else if (named) {
+      place = only; // the one that was just said yes to
+    } else {
+      place = await _confirm(context, only);
+    }
     if (place == null) return;
     final saved = await api.setNavDestination(place);
     say(T.navDestinationSet(saved.title));
@@ -80,6 +61,25 @@ Future<void> shareDestination(BuildContext context,
     api.close();
   }
 }
+
+/// before anything is done with it: the device follows its link, or asks Mapbox about it
+Future<bool> _ask(BuildContext context, String text) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(T.navShareAsk),
+        content: Text(text, maxLines: 5, overflow: TextOverflow.ellipsis),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(T.cancel)),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.navigation),
+            label: Text(T.navShareGo),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 String _detail(NavPlace place) =>
     place.address.isNotEmpty && place.address != place.name ? place.address : place.coordinates;

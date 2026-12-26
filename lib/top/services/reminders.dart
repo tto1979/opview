@@ -20,6 +20,7 @@ class Reminders extends ChangeNotifier {
   bool _drops = true;
   bool _voice = true;
   bool _background = false; // it costs battery, and changes what leaving topview does
+  bool _notifies = true; // Android shows topview's notifications
 
   /// that the car ahead moved off, or the light likely turned
   bool get shown => _shown;
@@ -36,6 +37,9 @@ class Reminders extends ChangeNotifier {
   bool get voice => _voice;
   bool get background => _background;
 
+  /// turned on, and not running: its notification says it runs, and stops it. Android shows none of topview's
+  bool get backgroundBlocked => _background && !_notifies;
+
   /// neither the sound nor the background on iOS
   bool get canSound => defaultTargetPlatform == TargetPlatform.android;
 
@@ -47,7 +51,7 @@ class Reminders extends ChangeNotifier {
   bool get freewaySounds => canSound && (_drops || _voice);
 
   /// worth staying connected for behind another app: only heard there. [freeway]: the device has its traffic on
-  bool inBackground({required bool freeway}) => _background && (sounds || freeway && freewaySounds);
+  bool inBackground({required bool freeway}) => _background && _notifies && (sounds || freeway && freewaySounds);
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,8 +61,25 @@ class Reminders extends ChangeNotifier {
     _drops = prefs.getBool('reminder_speed_drop') ?? true;
     _voice = prefs.getBool('reminder_freeway_voice') ?? true;
     _background = prefs.getBool('reminder_background') ?? false;
+    _notifies = true;
+    notifyListeners();
+    await checkNotifications();
+  }
+
+  /// they can be turned off in Android's settings any time: looked at whenever the app is back
+  Future<void> checkNotifications() => _background ? _notify('canNotify') : Future.value();
+
+  /// Android 13 and later ask for them, once or twice
+  Future<void> _askNotifications() => _notify('askNotification');
+
+  Future<void> _notify(String method) async {
+    final notifies = await _call(method) != false; // null: nothing to ask here
+    if (notifies == _notifies) return;
+    _notifies = notifies;
     notifyListeners();
   }
+
+  void openNotificationSettings() => _call('notificationSettings');
 
   set shown(bool on) => _set('reminders', _shown = on);
   set timer(bool on) => _set('reminder_timer', _timer = on);
@@ -68,8 +89,7 @@ class Reminders extends ChangeNotifier {
 
   set background(bool on) {
     _set('reminder_background', _background = on);
-    // Android 13 and later ask for the notification that says it runs, and stops it. It runs without it too
-    if (on) _call('askNotification');
+    if (on) _askNotifications();
   }
 
   Future<void> _set(String key, bool on) async {

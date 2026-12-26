@@ -15,10 +15,10 @@ class ShareActivity : Activity() {
         super.onCreate(savedInstanceState)
         val text = sharedText(intent)
         if (text != null) {
+            MainActivity.sharedText = text
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .setAction(MainActivity.ACTION_SHARED_TEXT)
-                    .putExtra(MainActivity.EXTRA_SHARED_TEXT, text)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }

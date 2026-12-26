@@ -39,6 +39,16 @@ class ReminderService : Service() {
         /** it ended, or didn't start, and not by stop() */
         var onEnded: (() -> Unit)? = null
 
+        /** whether its notification shows. Android runs it without one just as well: with the notifications of the app or of this kind turned
+         *  off, or not allowed (Android 13 on), nothing on the screen would say that it does */
+        fun isSeen(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+            val channel = manager.getNotificationChannel(CHANNEL) // null: it hasn't run yet
+            return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
         /** [texts]: the notification's, in the app's language. False: Android didn't let it */
         fun start(context: Context, texts: Map<String, String>): Boolean {
             this.texts = texts

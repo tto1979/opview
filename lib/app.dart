@@ -17,6 +17,7 @@ import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
+import 'package:opview/top/ui/pairing.dart' show ensurePaired;
 import 'package:opview/top/ui/share_destination.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
@@ -74,7 +75,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _uiState.onFreewayNotice = Reminders.instance.tell;
     _uiState
       ..addListener(_tellToStay)
-      ..addListener(_closeOffer);
+      ..addListener(_closeOffer)
+      ..addListener(_closePairing);
     Reminders.instance
       ..addListener(_tellToStay)
       ..load();
@@ -127,7 +129,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     TopUpdate? update;
     try {
       await api.connect();
-      api.token = await PairingStore.load(api.deviceKey);
+      await api.loadPairing();
       final context = _navigatorKey.currentContext;
       if (api.token == null || context == null || !context.mounted || !wanted()) return;
       if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted)) _offerAgain = _offerInterval;
@@ -150,6 +152,12 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     if (navigator == null || !navigator.canPop()) return;
     _offered = ''; // asked again when it's parked
     navigator.popUntil((route) => route.isFirst);
+  }
+
+  /// connected without it meanwhile: the code isn't needed any more, or another device was found that's paired already
+  void _closePairing() {
+    if (_pairing == null || _inDevicePage || _sharing || !_uiState.isConnected) return;
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   /// the live view needs the device's pairing code (connection_manager.dart). Not with drives & settings or a share open:
@@ -188,7 +196,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     Reminders.instance.removeListener(_tellToStay);
     _uiState
       ..removeListener(_tellToStay)
-      ..removeListener(_closeOffer);
+      ..removeListener(_closeOffer)
+      ..removeListener(_closePairing);
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();
     _uiState.dispose();
@@ -225,6 +234,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       if (!_left) return;
       _left = false;
       _backgroundRefused = false;
+      Reminders.instance.checkNotifications(); // back from Android's settings, maybe
       final stayed = _inBackground;
       _inBackground = false;
       // the live view stays off while drives & settings are open

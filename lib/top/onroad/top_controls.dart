@@ -17,7 +17,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_state.dart';
-import 'package:opview/top/ui/share_destination.dart' show ensurePaired;
+import 'package:opview/top/ui/pairing.dart' show ensurePaired;
 
 // one of the two boxes, as on the C3 / C3X's map (road_level.py's C3_SIZE): for a finger while driving
 const _boxWidth = 230.0;

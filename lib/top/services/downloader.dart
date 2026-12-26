@@ -6,19 +6,24 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:opview/top/api/answers.dart' show requestTo;
 
 const _channel = MethodChannel('com.ct921.topview/download');
 
 /// no data for this long: give up instead of hanging
 const _stallTimeout = Duration(seconds: 30);
 
+/// bytes. The biggest of a drive's files, a minute of the road camera, is some 80 MB
+const _largest = 2 * 1024 * 1024 * 1024;
+
 class DownloadException implements Exception {
   final String message;
   final int? status; // the device's HTTP status
   final bool cancelled;
   final bool timedOut;
+  final bool tooBig;
 
-  DownloadException(this.message, {this.status, this.cancelled = false, this.timedOut = false});
+  DownloadException(this.message, {this.status, this.cancelled = false, this.timedOut = false, this.tooBig = false});
 
   @override
   String toString() => message;
@@ -66,8 +71,10 @@ class FileDownloader {
 
   bool get busy => _active != null;
 
-  /// downloads [url] as [name], returns where it was saved; [onProgress] gets bytes so far and the total (-1 unknown)
-  Future<String> fetch(Uri url, String name, {void Function(int received, int total)? onProgress}) async {
+  /// downloads [url] as [name], returns where it was saved; [onProgress] gets bytes so far and the total (-1 unknown). More than [largest]
+  /// bytes aren't taken: they'd fill the phone
+  Future<String> fetch(Uri url, String name,
+      {Map<String, String> headers = const {}, int largest = _largest, void Function(int received, int total)? onProgress}) async {
     _cancelled = false;
     name = safeFileName(name);
     final client = _newClient();
@@ -75,17 +82,18 @@ class FileDownloader {
     final temp = File('${await _tempDir()}/$name.part');
     IOSink? sink;
     try {
-      final response = await client.send(http.Request('GET', url)).timeout(_stallTimeout);
+      final response = await client.send(requestTo('GET', url, headers)).timeout(_stallTimeout);
       if (response.statusCode != 200) {
-        await response.stream.drain<void>();
-        throw DownloadException('HTTP ${response.statusCode}', status: response.statusCode);
+        throw DownloadException('HTTP ${response.statusCode}', status: response.statusCode); // the rest of it isn't waited for
       }
       final total = response.contentLength ?? -1;
+      if (total > largest) throw DownloadException('$total bytes', tooBig: true);
       sink = temp.openWrite();
       var received = 0;
       await for (final chunk in response.stream.timeout(_stallTimeout)) {
-        sink.add(chunk);
         received += chunk.length;
+        if (received > largest) throw DownloadException('more than $largest bytes', tooBig: true);
+        sink.add(chunk);
         onProgress?.call(received, total);
       }
       await sink.close();

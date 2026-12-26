@@ -1,13 +1,15 @@
 // TOP's software update as the device tells it (/api/update, top/system/opview_api/update.py), and which topview the TOP on the
 // device goes with. No widgets: see update_prompt.dart and update_page.dart
 
+import 'package:opview/top/api/answers.dart';
+
 /// where topview is released. The device says it too (top/TOPVIEW), but any device could: nothing is downloaded from elsewhere
 const topviewRepo = 'https://github.com/CT921/opview';
 final _topviewVersion = RegExp(r'^\d{1,4}(\.\d{1,4}){1,3}$');
 
 /// "0.2.1", "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)": the numbers at its start, [] without any
 List<int> versionNumbers(String version) =>
-    [for (final n in (RegExp(r'^\d+(\.\d+)+').stringMatch(version.trim()) ?? '').split('.')) if (n.isNotEmpty) int.parse(n)];
+    [for (final n in (RegExp(r'^\d{1,9}(\.\d{1,9})+').stringMatch(version.trim()) ?? '').split('.')) if (n.isNotEmpty) int.parse(n)];
 
 /// whether [version] is newer than [than]. false when one of them isn't known
 bool isNewer(String version, String than) {
@@ -46,14 +48,14 @@ class TopUpdate {
   });
 
   factory TopUpdate.fromJson(Map<String, dynamic> j) {
-    final date = j['date'];
+    final date = numberOf(j['date']);
     return TopUpdate(
       kind: '${j['kind'] ?? ''}',
       branch: '${j['branch'] ?? ''}',
       commit: '${j['commit'] ?? ''}',
       version: '${j['version'] ?? ''}',
       model: '${j['model'] ?? ''}',
-      date: date is num ? DateTime.fromMillisecondsSinceEpoch(date.toInt() * 1000) : null,
+      date: date != null && date.abs() < 1e11 ? DateTime.fromMillisecondsSinceEpoch(date.toInt() * 1000) : null,
       summary: '${j['summary'] ?? ''}',
       release: j['release'] == true,
     );
@@ -89,6 +91,7 @@ class UpdateStatus {
   final bool checkFailed;
   final String state; // '', starting, downloading, finalizing, restarting
   final String target; // the branch of the last one asked for
+  final String targetCommit; // '' from a TOP version that doesn't say
   final String? readyVersion; // downloaded: installed with the next boot
   final String readyBranch;
   final String readyCommit;
@@ -111,6 +114,7 @@ class UpdateStatus {
     this.checkFailed = false,
     this.state = '',
     this.target = '',
+    this.targetCommit = '',
     this.readyVersion,
     this.readyBranch = '',
     this.readyCommit = '',
@@ -123,23 +127,25 @@ class UpdateStatus {
     final installed = m['installed'] is Map ? m['installed'] as Map : const {};
     final topview = '${installed['topview'] ?? ''}';
     final ready = m['ready'];
-    final updates = m['updates'];
+    final version = '${installed['version'] ?? ''}';
     return UpdateStatus(
       offroad: m['offroad'] == true,
       disabled: m['disabled'] == true,
       metered: m['metered'] == true,
-      version: '${installed['version'] ?? ''}',
+      version: version,
       branch: '${installed['branch'] ?? ''}',
       commit: '${installed['commit'] ?? ''}',
       topview: _topviewVersion.hasMatch(topview) ? topview : '',
       topviewUrl: '${installed['topview_url'] ?? ''}',
       topviewOut: installed['topview_out'] == true,
-      updates: [if (updates is List) for (final u in updates.whereType<Map>()) TopUpdate.fromJson(u.cast<String, dynamic>())],
+      // an older one isn't an update, whatever the device says
+      updates: [for (final u in mapsOf(m['updates']).map(TopUpdate.fromJson)) if (!isNewer(version, u.version)) u],
       checking: m['checking'] == true,
-      checkedAgo: (m['checked_ago'] as num?)?.toInt(),
+      checkedAgo: intOf(m['checked_ago']),
       checkFailed: m['check_failed'] == true,
       state: '${m['state'] ?? ''}',
       target: '${m['target'] ?? ''}',
+      targetCommit: '${m['target_commit'] ?? ''}',
       readyVersion: ready is Map ? '${ready['version'] ?? ''}' : null,
       readyBranch: ready is Map ? '${ready['branch'] ?? ''}' : '',
       readyCommit: ready is Map ? '${ready['commit'] ?? ''}' : '',
@@ -150,8 +156,10 @@ class UpdateStatus {
 
   bool get working => state.isNotEmpty;
 
-  /// the car was started when it was downloaded and about to restart: it's installed with the next boot
-  bool get withNextBoot => failed == 'update_onroad' && readyVersion != null && readyBranch == target;
+  /// the car was started when it was downloaded and about to restart: it's installed with the next boot. Not another one of its branch, which
+  /// the device got since
+  bool get withNextBoot =>
+      failed == 'update_onroad' && readyVersion != null && readyBranch == target && (targetCommit.isEmpty || readyCommit == targetCommit);
 
   /// what the driver is asked about: a release, and only with the car off
   TopUpdate? get offer => offroad && !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;

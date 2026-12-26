@@ -47,10 +47,12 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>topview needs local network access to discover and connect to your comma device</string>
-	<!-- allow cleartext HTTP for LAN webrtcd -->
+	<!-- cleartext HTTP only for the device on the local network: the player of the drives (media), and names or addresses there -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsArbitraryLoadsForMedia</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

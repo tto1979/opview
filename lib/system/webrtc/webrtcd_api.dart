@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:opview/data/models.dart';
+import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/onroad/top_live.dart';
 
@@ -20,6 +21,8 @@ const bridgeServicesOut = [
   'deviceState',
   'roadCameraState',
 ];
+
+const _longestAnswer = 1024 * 1024; // some kB of SDP
 
 /// TOP: the device didn't take the pairing code for the live view (its OpviewStreamPairing)
 class StreamRefused implements Exception {
@@ -44,12 +47,16 @@ Future<Map<String, dynamic>> postStream(String host, String offerSdp,
   );
 
   final url = Uri.parse('http://$host:5001/stream');
-  final post = client?.post ?? http.post;
-  final response = await post(
-    url,
-    headers: {'Content-Type': 'application/json', if (token != null) tokenHeader: token},
-    body: jsonEncode(request.toJson()),
-  ).timeout(const Duration(seconds: 10));
+  final own = client == null ? http.Client() : null;
+  final http.Response response;
+  try {
+    response = await (client ?? own!)
+        .postUpTo(_longestAnswer, url,
+            headers: {'Content-Type': 'application/json', if (token != null) tokenHeader: token}, body: jsonEncode(request.toJson()))
+        .timeout(const Duration(seconds: 10));
+  } finally {
+    own?.close();
+  }
 
   if (response.statusCode != 200) {
     throw _refusal(response) ?? Exception('webrtcd returned ${response.statusCode}: ${response.body}');
@@ -65,8 +72,7 @@ StreamRefused? _refusal(http.Response response) {
     final code = body is Map ? body['code'] : null;
     if (code == unpairedCode) return const StreamRefused(unpairedCode);
     if (code == tooManyAttemptsCode) {
-      final retryAfter = body['retry_after'];
-      return StreamRefused(tooManyAttemptsCode, retryAfter: retryAfter is num ? retryAfter.ceil() : defaultRetryAfter);
+      return StreamRefused(tooManyAttemptsCode, retryAfter: numberOf(body['retry_after'])?.ceil() ?? defaultRetryAfter);
     }
   } on FormatException {
     // not the device's API

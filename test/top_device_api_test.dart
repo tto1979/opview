@@ -115,14 +115,16 @@ void main() {
       expect(seen.last.headers['Accept-Language'], 'zh-TW');
     });
 
-    test('player and download URLs carry the code', () async {
+    test('the code goes along as a header, in an address only for a player that needs it there', () async {
       final api = DeviceApi('10.0.0.2', client: MockClient((req) async => _ok(_topInit)));
       await api.connect();
       api.token = '123456';
-      expect(api.routeManifest('0000002a--b4c8e1f2d3').toString(),
-          'http://10.0.0.2:5001/api/manifest.m3u8?route=0000002a--b4c8e1f2d3&token=123456');
+      expect(api.codeHeader, {tokenHeader: '123456'});
+      expect(api.routeManifest('0000002a--b4c8e1f2d3').toString(), 'http://10.0.0.2:5001/api/manifest.m3u8?route=0000002a--b4c8e1f2d3');
       expect(api.downloadUrl('0000002a--b4c8e1f2d3--1/fcamera.hevc').toString(),
-          'http://10.0.0.2:5001/download/0000002a--b4c8e1f2d3--1/fcamera.hevc?token=123456');
+          'http://10.0.0.2:5001/download/0000002a--b4c8e1f2d3--1/fcamera.hevc');
+      expect(api.routeManifest('0000002a--b4c8e1f2d3', codeInAddress: true).toString(),
+          'http://10.0.0.2:5001/api/manifest.m3u8?route=0000002a--b4c8e1f2d3&token=123456');
     });
 
     test('settings parse', () async {
@@ -286,6 +288,44 @@ void main() {
         d.fetch(Uri.parse('http://10.0.0.2:5001/download/a--1/rlog.zst'), 'a--1_rlog.zst'),
         throwsA(isA<DownloadException>().having((e) => e.message, 'message', contains('incomplete'))),
       );
+    });
+
+    test('the code as a header, not in the address', () async {
+      late http.BaseRequest asked;
+      final d = FileDownloader(
+        newClient: () => MockClient.streaming((request, body) async {
+          asked = request;
+          return http.StreamedResponse(const Stream.empty(), 200);
+        }),
+        tempDir: () async => dir.path,
+        save: (path, name) async => name,
+      );
+      await d.fetch(Uri.parse('http://10.0.0.2:5001/download/a--1/rlog.zst'), 'x', headers: {tokenHeader: '123456'});
+      expect(asked.headers[tokenHeader], '123456');
+      expect('${asked.url}', isNot(contains('123456')));
+    });
+
+    test('more than the phone should take: stopped, nothing left of it', () async {
+      var sent = 0;
+      Stream<List<int>> endless() async* {
+        while (true) {
+          sent++;
+          yield List.filled(1000, 1);
+        }
+      }
+
+      for (final said in [null, 20000]) {
+        final saved = <int>[];
+        final d = downloader(() => http.StreamedResponse(endless(), 200, contentLength: said), saved: saved);
+        await expectLater(
+          d.fetch(Uri.parse('http://10.0.0.2:5001/download/a--1/rlog.zst'), 'a--1_rlog.zst', largest: 10000),
+          throwsA(isA<DownloadException>().having((e) => e.tooBig, 'tooBig', isTrue)),
+        );
+        expect(saved, isEmpty);
+        expect(dir.listSync(), isEmpty);
+        expect(sent, said == null ? 11 : 0); // one that says it's too big isn't even begun
+        sent = 0;
+      }
     });
   });
 

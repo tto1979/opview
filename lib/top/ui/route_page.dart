@@ -1,6 +1,7 @@
 // one drive: the preview video (qcamera, HLS) and its segments, with downloads
 // TOP plays the whole drive as one playlist; dashy plays one segment at a time
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:opview/services/wake_lock_service.dart' as wake_lock;
@@ -63,10 +64,15 @@ class _RoutePageState extends State<RoutePage> {
     super.dispose();
   }
 
+  /// Android's player sends the pairing code with each of the video's files, as a header. iOS's doesn't promise to: it's in their addresses
+  final _codeInAddress = defaultTargetPlatform != TargetPlatform.android;
+
+  Uri get _wholeDrive => widget.api.routeManifest(widget.route.route, codeInAddress: _codeInAddress);
+
   void _start() {
     if (_playable.isEmpty) return;
     if (widget.api.hasRouteApi) {
-      _open(widget.api.routeManifest(widget.route.route));
+      _open(_wholeDrive);
     } else {
       _openSegment(_playable.first);
     }
@@ -74,13 +80,13 @@ class _RoutePageState extends State<RoutePage> {
 
   void _openSegment(Segment s) {
     _single = s;
-    _open(widget.api.fileManifest('${s.name}/qcamera.ts'));
+    _open(widget.api.fileManifest('${s.name}/qcamera.ts', codeInAddress: _codeInAddress));
   }
 
   Future<void> _open(Uri url, {Duration start = Duration.zero}) async {
     final old = _controller;
     old?.removeListener(_onTick);
-    final c = VideoPlayerController.networkUrl(url, formatHint: VideoFormat.hls);
+    final c = VideoPlayerController.networkUrl(url, formatHint: VideoFormat.hls, httpHeaders: widget.api.codeHeader);
     setState(() {
       _controller = c;
       _playerError = null;
@@ -136,7 +142,7 @@ class _RoutePageState extends State<RoutePage> {
       c.seekTo(start);
       c.play();
     } else {
-      _open(widget.api.routeManifest(widget.route.route), start: start);
+      _open(_wholeDrive, start: start);
     }
   }
 
@@ -181,7 +187,8 @@ class _RoutePageState extends State<RoutePage> {
         _downloadCount = files.length;
       });
       try {
-        saved.add(await _downloader.fetch(widget.api.downloadUrl('${s.name}/$name'), fileName, onProgress: (got, total) {
+        saved.add(await _downloader.fetch(widget.api.downloadUrl('${s.name}/$name'), fileName, headers: widget.api.codeHeader,
+            onProgress: (got, total) {
           if (!mounted || total <= 0) return;
           final progress = got / total;
           // redraw at most every percent
@@ -208,6 +215,7 @@ class _RoutePageState extends State<RoutePage> {
   static String _downloadError(DownloadException e) {
     if (e.status != null) return T.downloadReason(e.status!);
     if (e.timedOut) return T.downloadTimedOut;
+    if (e.tooBig) return T.downloadTooBig;
     return e.message;
   }
 

@@ -88,12 +88,57 @@ void main() {
       });
     }
 
-    Future<void> share(WidgetTester tester, http.Client client, {String? host = '10.0.0.2'}) async {
+    Future<void> share(WidgetTester tester, http.Client client, {String? host = '10.0.0.2', bool go = true}) async {
       final done = shareDestination(navigator.currentContext!, host: host, language: 'zh-TW', text: _shared, client: client);
       await tester.pumpAndSettle();
+      if (host != null) {
+        // asked first, and nothing is done until then
+        expect(find.text(T.navShareAsk), findsOneWidget);
+        expect(find.text(_shared), findsOneWidget);
+        await tester.tap(find.text(go ? T.navShareGo : T.cancel));
+        await tester.pumpAndSettle();
+      }
       // the test ends with the flow: dialogs answered by then
       addTearDown(() async => done);
     }
+
+    testWidgets('said no to: the device hears nothing of it', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      await pumpApp(tester);
+      await share(tester, device((req) => _ok({})), go: false);
+      expect(requests, isEmpty);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the very place that was said yes to: not asked twice', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      await pumpApp(tester);
+      await share(
+          tester,
+          device((req) => req.url.path == '/api/nav/search' ? _ok({'source': 'link', 'same_name': true, 'results': [_clinic]}) : _ok(_clinic)));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_body(requests.singleWhere((r) => r.url.path == '/api/nav/destination'))['latitude'], 25.0616845);
+      expect(find.text(T.navDestinationSet('德儀皮膚專科診所')), findsOneWidget);
+    });
+
+    testWidgets('found by its name, or several: shown first, whatever else is said', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      await pumpApp(tester);
+      for (final found in [
+        {'source': 'mapbox', 'same_name': true, 'results': [_clinic]},
+        {'source': 'link', 'same_name': false, 'results': [_clinic]},
+        {'source': 'link', 'same_name': 1, 'results': [_clinic]},
+        {'source': 'link', 'same_name': true, 'results': [_clinic, _station]},
+      ]) {
+        await share(tester, device((req) => _ok(found)));
+        expect(requests.where((r) => r.url.path == '/api/nav/destination'), isEmpty);
+        final several = (found['results']! as List).length > 1;
+        expect(find.text(several ? T.navShareChoose : T.navShareTitle), findsOneWidget, reason: '$found');
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+      }
+    });
 
     testWidgets('one place: confirmed, then the destination', (tester) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
@@ -173,6 +218,9 @@ void main() {
       });
       await share(tester, paired);
       expect(find.byType(TextField), findsOneWidget); // the pairing dialog
+      expect(find.textContaining('10.0.0.2'), findsOneWidget); // which device asks
+      expect(find.textContaining('Dongle ID: abc123'), findsOneWidget);
+      expect(find.text(T.unprovenDevice), findsNothing);
       await tester.enterText(find.byType(TextField), '654321');
       await tester.tap(find.byType(FilledButton).last);
       await tester.pumpAndSettle();

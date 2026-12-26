@@ -24,6 +24,7 @@ import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/services/wake_lock_service.dart' as wake_lock;
 import 'package:opview/system/webrtc/webrtcd_api.dart' show StreamRefused;
 import 'package:opview/top/api/device_api.dart' show PairingStore, pairingKey;
+import 'package:opview/top/api/device_identity.dart' show isLocalHost;
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -77,7 +78,8 @@ class ConnectionManager {
   String? get knownHost => _host ?? _knownHost;
 
   /// the live view needs the device's pairing code (its OpviewStreamPairing), and there's none here or it isn't the
-  /// device's any more: ask for it, then paired(). Once until the next reconnect(), however often it's tried again
+  /// device's any more. Or it's a device that says it's the one this phone was paired with, and didn't prove it (device_identity.dart):
+  /// ask for it, then paired(). Once until the next reconnect(), however often it's tried again
   void Function(String host)? onPairingNeeded;
 
   /// a TOP device answers, with the car off (host, its TOP's version). Often: with every look at it
@@ -121,7 +123,9 @@ class ConnectionManager {
   int _connectEpoch = 0;       // invalidate stale in-flight connects
   int _retryCount = 0;
   static const _maxRetries = 3;
-  bool _pairingAsked = false;
+  bool _pairingAsked = false; // its button is there
+  bool _pairingTold = false; // and onPairingNeeded was
+  String? _codeless; // the host that's tried again now and then until there's a code for it: any other that has one goes first
   Timer? _watchTimer; // every second while the live view is open
   int _idle = 0; // s without anything to see
   bool _background = false;
@@ -202,13 +206,30 @@ class ConnectionManager {
 
   /// first device found → connect (or update host if cached attempt is still in-flight)
   void _onDeviceFound(DiscoveredDevice device) {
-    if (_background) return; // found just as the app was left
+    if (_background || !isLocalHost(device.host)) return; // found just as the app was left
+    if (_codeless != null) {
+      if (device.host != _codeless) _insteadOfCodeless(device);
+      return;
+    }
     _knownHost = device.host;
     if (_uiState.isConnected) return; // already connected via cached host
     _host = device.host;
     _setStatus('found ${device.displayName} at ${device.host}');
     _stopDiscovery();
     if (!_connecting) _connect();
+  }
+
+  /// the one connected to has no code here, another was found meanwhile: that one, if it does. The first to answer may be anyone's
+  Future<void> _insteadOfCodeless(DiscoveredDevice device) async {
+    final epoch = _connectEpoch;
+    if (!await _topLive.isPaired(device.host)) return;
+    // the one without may just be tried again
+    if (_codeless == null || _paused || _background || _connecting || epoch != _connectEpoch) return;
+    _codeless = null;
+    _host = _knownHost = device.host;
+    _setStatus('found ${device.displayName} at ${device.host}');
+    _stopDiscovery();
+    _connect();
   }
 
   Future<void> _connect() async {
@@ -227,22 +248,27 @@ class ConnectionManager {
       // TOP device: its HUD settings, and the TOP messages in the stream request
       await _topLive.check(host);
       if (epoch != _connectEpoch) return;
+      final device = pairingKey(_topLive.dongleId, host);
       if (_uiState.top.isTop) _setStatus('TOP device, TOP HUD');
-      String? token;
-      if (_uiState.top.isTop) {
-        // also when it isn't asked for: turned on meanwhile, the device ends the live views that came without it
-        token = await PairingStore.load(pairingKey(_topLive.dongleId, host));
-        if (epoch != _connectEpoch) return;
-        if (token == null && _topLive.streamPairing) {
-          _needPairing(host);
-          return;
-        }
+      // also when it isn't asked for: turned on meanwhile, the device ends the live views that came without it
+      final kept = _topLive.kept;
+      if (kept.unproven || kept.code == null && _topLive.streamPairing) {
+        _needPairing(host);
+        return;
       }
       _setStatus('connecting to $host (camera: $_streamType)');
-      await _transport.connect(host, camera: _streamType, token: token);
+      try {
+        await _transport.connect(kept.address ?? host, camera: _streamType, token: kept.code);
+      } on StreamRefused catch (e) {
+        // it isn't the device's any more: not sent again and again
+        if (e.unpaired && kept.code != null) await PairingStore.clear(device);
+        rethrow;
+      }
       if (epoch != _connectEpoch) return; // superseded by newer connect
+      if (kept.keyMissing) unawaited(_topLive.keepKey(host, device, kept.code!));
       _retryCount = 0;
-      _pairingAsked = false;
+      _pairingAsked = _pairingTold = false;
+      _codeless = null;
       _listenData();
       _listenState();
       _setConnected(true);
@@ -273,11 +299,16 @@ class ConnectionManager {
 
   /// see onPairingNeeded. Tried again now and then: it may be turned off on the device
   void _needPairing(String host) {
-    final asked = _pairingAsked;
+    // one that isn't what it says: the real one may be found by the next time, and nothing has to be asked
+    final wait = _topLive.kept.unproven && _codeless != host;
     _pairingAsked = true; // before the status: the view is drawn with it
-    _setStatus(T.livePairing);
+    _codeless = host;
+    _setStatus(_topLive.kept.unproven ? T.unprovenDevice : T.livePairing);
     _connectAfter(_rediscoverDelay);
-    if (!asked) onPairingNeeded?.call(host);
+    _startDiscovery(); // it needn't be the only one
+    if (wait || _pairingTold) return;
+    _pairingTold = true;
+    onPairingNeeded?.call(host);
   }
 
   /// waiting for the code since onPairingNeeded: the view has a button for it, not another dialog while driving
@@ -289,7 +320,8 @@ class ConnectionManager {
     _teardown();
     _setConnected(false);
     _retryCount = 0;
-    _pairingAsked = false;
+    _pairingAsked = _pairingTold = false;
+    _codeless = null;
     _connect();
   }
 
@@ -504,6 +536,7 @@ class ConnectionManager {
       // give up on this host, wait then re-discover
       _setStatus('$_maxRetries retries failed, re-discovering in ${_rediscoverDelay.inSeconds}s');
       _host = null;
+      _codeless = null;
       _retryCount = 0;
       _lookAgain();
       return;
@@ -570,14 +603,16 @@ class ConnectionManager {
     setBackground(false);
     _setConnected(false);
     _retryCount = 0;
-    _pairingAsked = false;
+    _pairingAsked = _pairingTold = false;
     _host = null;
+    _codeless = null;
     start();
   }
 
   Future<String?> _loadCachedHost() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_cachedHostKey);
+    final host = prefs.getString(_cachedHostKey);
+    return host != null && isLocalHost(host) ? host : null; // typed in before that was looked at
   }
 
   void _saveCachedHost(String host) async {

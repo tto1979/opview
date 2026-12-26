@@ -195,9 +195,11 @@ void main() {
   group('the settings', () {
     late List<MethodCall> calls;
     late bool speaks; // the phone has a voice for it
+    late bool? notifies; // topview's notifications show
     setUp(() {
       calls = [];
       speaks = true;
+      notifies = null;
     });
 
     /// [freeway]: the device's switch for it, null without Taiwan's maps
@@ -205,7 +207,11 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(reminderChannel, (call) async {
         calls.add(call);
-        return call.method == 'speak' ? speaks : null;
+        return switch (call.method) {
+          'speak' => speaks,
+          'canNotify' || 'askNotification' => notifies,
+          _ => null,
+        };
       });
       addTearDown(() => messenger.setMockMethodCallHandler(reminderChannel, null));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -243,6 +249,29 @@ void main() {
       expect([prefs.getBool('reminder_timer'), prefs.getBool('reminder_background')], [false, true]);
       await Reminders.instance.load(); // the app opened again
       expect([Reminders.instance.timer, Reminders.instance.background, Reminders.instance.inBackground(freeway: false)], [false, true, true]);
+    });
+
+    testWidgets('the background without notifications: said that it does not run, and where they are turned on', (tester) async {
+      notifies = false;
+      await show(tester);
+      expect(find.text(T.reminderBackgroundOff), findsNothing);
+      await tester.tap(toggle(T.reminderBackground)); // asked by Android, and said no to
+      await tester.pumpAndSettle();
+      expect(isOn(tester, T.reminderBackground), isTrue); // wanted, still
+      expect(Reminders.instance.inBackground(freeway: true), isFalse);
+      expect(find.text(T.reminderBackgroundOff), findsOneWidget);
+      await tester.tap(find.text(T.notificationSettings));
+      await tester.pumpAndSettle();
+      expect([for (final c in calls) c.method], ['askNotification', 'notificationSettings']);
+      notifies = true;
+      await Reminders.instance.checkNotifications(); // back from there
+      await tester.pumpAndSettle();
+      expect(find.text(T.reminderBackgroundOff), findsNothing);
+      expect(Reminders.instance.inBackground(freeway: false), isTrue);
+      // turned off later on, and topview opened again
+      notifies = false;
+      await Reminders.instance.load();
+      expect((Reminders.instance.background, Reminders.instance.inBackground(freeway: false)), (true, false));
     });
 
     testWidgets('the ones another one is needed for: there with it on', (tester) async {
