@@ -49,6 +49,34 @@ void main() {
     expect(find.text(appVersion), findsOneWidget);
   }
 
+  testWidgets('a volume is a slider, sent once when it\'s let go', (tester) async {
+    var value = 50;
+    final sent = <dynamic>[];
+    final api = DeviceApi('10.0.0.2', client: MockClient((req) async {
+      if (req.method == 'POST') {
+        value = (jsonDecode(req.body) as Map)['value'] as int;
+        sent.add(value);
+      }
+      final item = {
+        'key': 'AlertVolume', 'type': 'spin_button_item', 'title': 'Alert Volume', 'current_value': value, 'min_val': 0, 'max_val': 100, //
+        'step': 5, 'suffix': '%', 'slider': true, 'enabled': true,
+      };
+      return http.Response(jsonEncode({
+        'settings': [
+          {'title': 'TOP', 'settings': [item]},
+        ],
+      }), 200);
+    }))
+      ..info = DeviceInfo.fromInit({'isOffroad': true});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+    await tester.pumpAndSettle();
+    expect(find.text('50%'), findsOneWidget);
+    await tester.drag(find.byType(Slider), const Offset(1000, 0));
+    await tester.pumpAndSettle();
+    expect(sent, [100]);
+    expect(find.text('100%'), findsOneWidget);
+  });
+
   testWidgets('at the end of the settings: the app\'s and the device\'s, both copied with a tap', (tester) async {
     String? copied;
     final messenger = tester.binding.defaultBinaryMessenger;

@@ -108,6 +108,7 @@ class SettingItem {
   final num maxVal;
   final num step;
   final String suffix;
+  final bool slider; // spin_button_item (TOP): any value from minVal to maxVal, on a slider
   final bool enabled;
   final String? disabledReason;
   // button_item (TOP): the button's text, and the confirmation to ask before writing true
@@ -126,6 +127,7 @@ class SettingItem {
     this.maxVal = 0,
     this.step = 1,
     this.suffix = '',
+    this.slider = false,
     this.enabled = true,
     this.disabledReason,
     this.button = '',
@@ -146,6 +148,7 @@ class SettingItem {
       maxVal: (j['max_val'] as num?) ?? 0,
       step: (j['step'] as num?) ?? 1,
       suffix: '${j['suffix'] ?? ''}',
+      slider: j['slider'] == true,
       enabled: j['enabled'] != false,
       disabledReason: reason is String && reason.isNotEmpty ? reason : null,
       button: '${j['button'] ?? ''}',

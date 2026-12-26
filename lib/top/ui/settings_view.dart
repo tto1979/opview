@@ -227,7 +227,11 @@ class _SettingsViewState extends State<SettingsView> {
         );
       case 'spin_button_item':
       case 'double_spin_button_item':
-        trailing = _spinner(item, canChange);
+        if (item.slider && item.maxVal > item.minVal) {
+          subtitle.insert(0, _SettingSlider(item: item, onChanged: canChange ? (v) => _set(item, v) : null));
+        } else {
+          trailing = _spinner(item, canChange);
+        }
       case 'select_item':
         trailing = _valueText(item.value);
         if (canChange) {
@@ -435,6 +439,52 @@ class _SearchPickerState extends State<_SearchPicker> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// a value on a slider, sent when it's let go
+class _SettingSlider extends StatefulWidget {
+  final SettingItem item;
+  final ValueChanged<int>? onChanged; // null: read only right now
+
+  const _SettingSlider({required this.item, this.onChanged});
+
+  @override
+  State<_SettingSlider> createState() => _SettingSliderState();
+}
+
+class _SettingSliderState extends State<_SettingSlider> {
+  double? _moved; // from where it's moved until the device has it
+
+  @override
+  void didUpdateWidget(_SettingSlider old) {
+    super.didUpdateWidget(old);
+    // the device answered (or refused it): its own value again
+    if (old.onChanged == null && widget.onChanged != null) _moved = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item, onChanged = widget.onChanged;
+    final value = _moved ?? (item.value is num ? (item.value as num).toDouble() : item.minVal.toDouble());
+    final shown = value.clamp(item.minVal.toDouble(), item.maxVal.toDouble());
+    final text = '${shown.round()}${item.suffix}';
+    return Row(
+      children: [
+        Expanded(
+          child: Slider(
+            value: shown,
+            min: item.minVal.toDouble(),
+            max: item.maxVal.toDouble(),
+            divisions: (item.maxVal - item.minVal).round(),
+            label: text,
+            onChanged: onChanged == null ? null : (v) => setState(() => _moved = v),
+            onChangeEnd: onChanged == null ? null : (v) => onChanged(v.round()),
+          ),
+        ),
+        SizedBox(width: 52, child: Text(text, textAlign: TextAlign.end)),
+      ],
     );
   }
 }
