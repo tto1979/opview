@@ -428,6 +428,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, T.updateRestart));
       await settle(tester);
       expect(device.posts.last.$1, '/api/update/install');
+      expect(device.posts.last.$2, {'branch': 'TOP1002', 'commit': 'eeeeeee'}); // the one that was shown
     });
 
     testWidgets('a topview that isn\'t out yet: the page with the others', (tester) async {

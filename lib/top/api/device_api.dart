@@ -549,9 +549,9 @@ class DeviceApi {
   Future<UpdateStatus> startUpdate(TopUpdate update) async =>
       UpdateStatus.fromJson(await _json('POST', '/api/update/start', body: {'branch': update.branch, 'commit': update.commit}));
 
-  /// what's downloaded already: the device restarts with it
-  Future<UpdateStatus> installUpdate() async =>
-      UpdateStatus.fromJson(await _json('POST', '/api/update/install', body: const <String, dynamic>{}));
+  /// what's downloaded already: the device restarts with it, if it's still the one that was shown
+  Future<UpdateStatus> installUpdate(String branch, String commit) async =>
+      UpdateStatus.fromJson(await _json('POST', '/api/update/install', body: {'branch': branch, 'commit': commit}));
 
   // the speed camera's words in this phone's voice
   bool get hasCameraVoice => info?.cameraVoice ?? false;

@@ -224,7 +224,10 @@ class _UpdatePageState extends State<UpdatePage> {
           _note(Icons.download_done, T.updateDownloaded('TOP ${shortVersion(ready)}'),
               hint: '${status.readyBranch} · ${status.readyCommit}',
               color: colors.primary,
-              button: FilledButton(onPressed: can ? () => _send(widget.api.installUpdate) : null, child: Text(T.updateRestart))),
+              button: FilledButton(
+                onPressed: can ? () => _send(() => widget.api.installUpdate(status.readyBranch, status.readyCommit)) : null,
+                child: Text(T.updateRestart),
+              )),
         _check(status),
       ],
     ];
