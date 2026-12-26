@@ -102,7 +102,9 @@ class T {
       'Usually back within 2 minutes. Longer when its system (AGNOS) is updated too, or with a development branch.');
   static String updateDone(String version) => _t('已更新到 $version', 'Updated to $version');
   static String get updateSame => _t('車機回來了，但還是原本的版本，沒有換成新版。請再試一次。', 'The device is back with the version it had. Try again.');
-  static String updateFailed(String code, String error) => switch (code) {
+  static String updateFailed(String code, String error, {bool withNextBoot = false}) => switch (code) {
+        'update_onroad' when withNextBoot =>
+          _t('車子發動了，所以沒有重開機。這一版已經下載好，車機下次開機時會換上。', 'The car was started, so it didn\'t restart. That version is downloaded: it\'s installed when the device starts next time.'),
         'update_onroad' => _t('車子發動了，更新停止。目前的版本不受影響，熄火後可以再試。', 'Stopped: the car was started. The version on it stays, try again with the car off.'),
         'update_no_answer' => _t('車機的更新程式沒有回應。請確認車機有網路，重開機後再試。', 'The device\'s updater doesn\'t answer. Check its internet connection, restart it and try again.'),
         'update_changed' => _t('下載期間又有新版，車機下載到的不是剛才確認的那一版，所以沒有重開機。請看下面的版本，再確認一次。',

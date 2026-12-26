@@ -206,7 +206,8 @@ class _UpdatePageState extends State<UpdatePage> {
         _progress(T.updateState(status.state), T.updateKeepOff)
       else ...[
         if (_same) _note(Icons.error_outline, T.updateSame, color: colors.error),
-        if (status.failed.isNotEmpty) _note(Icons.error_outline, T.updateFailed(status.failed, status.error), color: colors.error),
+        if (status.failed.isNotEmpty)
+          _note(Icons.error_outline, T.updateFailed(status.failed, status.error, withNextBoot: status.withNextBoot), color: colors.error),
         if (status.disabled)
           _note(Icons.block, T.updateDisabled)
         else if (!status.offroad)

@@ -358,6 +358,17 @@ void main() {
       expect(find.text(T.updateFailed('update_changed', '')), findsOneWidget);
       expect(find.textContaining('ddddddd, not'), findsNothing);
       expect(enabled(tester, now), isTrue);
+
+      // the car was started: before it was downloaded nothing changes, after that it comes with the next boot
+      final onroad = {'offroad': false, 'failed': 'update_onroad', 'target': 'TOP1002'};
+      const own = {'version': '1.0.0.1 DEV.', 'branch': 'TOP1001', 'commit': 'eeeeeee'};
+      const asked = {'version': '1.0.0.2 DEV.', 'branch': 'TOP1002', 'commit': 'b1513ce'};
+      for (final (ready, comes) in [(null, false), (own, false), (asked, true)]) {
+        device.says = answer(more: {...onroad, 'ready': ready});
+        await show(tester);
+        expect(find.text(T.updateFailed('update_onroad', '', withNextBoot: comes)), findsOneWidget, reason: '$ready');
+        expect(find.text(T.updateFailed('update_onroad', '', withNextBoot: !comes)), findsNothing, reason: '$ready');
+      }
     });
 
     testWidgets('chosen on the page: asked once, refused by the device', (tester) async {

@@ -88,6 +88,7 @@ class UpdateStatus {
   final int? checkedAgo; // s, null: not since the device started
   final bool checkFailed;
   final String state; // '', starting, downloading, finalizing, restarting
+  final String target; // the branch of the last one asked for
   final String? readyVersion; // downloaded: installed with the next boot
   final String readyBranch;
   final String readyCommit;
@@ -109,6 +110,7 @@ class UpdateStatus {
     this.checkedAgo,
     this.checkFailed = false,
     this.state = '',
+    this.target = '',
     this.readyVersion,
     this.readyBranch = '',
     this.readyCommit = '',
@@ -137,6 +139,7 @@ class UpdateStatus {
       checkedAgo: (m['checked_ago'] as num?)?.toInt(),
       checkFailed: m['check_failed'] == true,
       state: '${m['state'] ?? ''}',
+      target: '${m['target'] ?? ''}',
       readyVersion: ready is Map ? '${ready['version'] ?? ''}' : null,
       readyBranch: ready is Map ? '${ready['branch'] ?? ''}' : '',
       readyCommit: ready is Map ? '${ready['commit'] ?? ''}' : '',
@@ -146,6 +149,9 @@ class UpdateStatus {
   }
 
   bool get working => state.isNotEmpty;
+
+  /// the car was started when it was downloaded and about to restart: it's installed with the next boot
+  bool get withNextBoot => failed == 'update_onroad' && readyVersion != null && readyBranch == target;
 
   /// what the driver is asked about: a release, and only with the car off
   TopUpdate? get offer => offroad && !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;
