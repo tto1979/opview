@@ -101,6 +101,8 @@ void main() {
             final who = tester.widget<Text>(find.textContaining(_mine)).data!;
             expect(who.split('\n').length, name.isEmpty ? 1 : 2);
             expect(who.length, lessThan(90));
+            await tester.tap(find.text(T.cancel));
+            await tester.pumpAndSettle();
           }
         }
       }

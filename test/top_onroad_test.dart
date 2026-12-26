@@ -12,6 +12,7 @@ import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/onroad/top_model.dart';
 import 'package:opview/top/onroad/top_state.dart';
 import 'package:opview/top/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app_fonts.dart';
 
 Map<String, dynamic> _plan({
@@ -204,11 +205,12 @@ void main() {
     });
 
     test('TopLive asks TOP devices for the TOP messages only', () async {
+      SharedPreferences.setMockInitialValues({}); // not paired
       final s = UIState();
       http.Response json(Object body) => http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
 
       var live = TopLive(s, client: MockClient((req) async {
-        expect(req.url.toString(), 'http://10.0.0.2:5001/api/init');
+        expect(req.url.toString(), matches(r'^http://10\.0\.0\.2:5001/api/init\?nonce=[0-9a-f]{32}$'));
         return json({'isOffroad': false, 'top': {'api': 1, 'hud': {'speed_limit_mode': 3}}});
       }));
       await live.check('10.0.0.2');
