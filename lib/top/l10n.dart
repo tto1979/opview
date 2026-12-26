@@ -107,6 +107,7 @@ class T {
         'update_no_answer' => _t('車機的更新程式沒有回應。請確認車機有網路，重開機後再試。', 'The device\'s updater doesn\'t answer. Check its internet connection, restart it and try again.'),
         'update_changed' => _t('下載期間又有新版，車機下載到的不是剛才確認的那一版，所以沒有重開機。請看下面的版本，再確認一次。',
             'A newer one came out during the download: what the device has isn\'t the one you confirmed, so it didn\'t restart. See below and confirm again.'),
+        'update_disabled' => _t('更新停止，沒有重開機。目前的版本不受影響。', 'Stopped, without a restart. The version on it stays.'),
         _ => _t('更新失敗，目前的版本不受影響。', 'The update failed. The version on it stays.') + (error.isEmpty ? '' : '\n$error'),
       };
 

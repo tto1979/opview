@@ -450,6 +450,7 @@ void main() {
             {'failed': 'update_failed', 'error': 'fatal: unable to access \'https://github.com/CT921/openpilot.git/\': Could not resolve host'},
             {'failed': 'update_no_answer', ..._nothing},
             {'failed': 'update_changed', 'error': 'TOP1002 ddddddd, not bbbbbbb'},
+            {'failed': 'update_disabled'},
           ]) {
             device.says = answer(more: more, installed: {'topview': '0.2.2'});
             await show(tester, size: size);
