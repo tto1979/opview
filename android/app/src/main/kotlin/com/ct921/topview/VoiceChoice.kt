@@ -8,7 +8,8 @@ data class VoiceInfo(val name: String, val language: String, val country: String
 /**
  * TOP: which voice says what's ahead on the freeway (ReminderVoice.kt). The words say where the car is: one that's on the phone, and one on the
  * internet only where that's allowed. Chinese is spoken in Taiwan's accent, which isn't given up for one that's on the phone: another one only
- * from an engine that has none of Taiwan's. For English any accent will do, America's first.
+ * from an engine that has none of Taiwan's, China's as well as Singapore's or Malaysia's. For English any accent will do: one that's on the phone
+ * goes before America's online. Of those alike the engine's own is first, then America's.
  *
  * Nothing of Android in here: scripts/test_kotlin.sh runs its tests.
  */
@@ -20,7 +21,7 @@ object VoiceChoice {
 
     private val MANDARIN = setOf("zh", "zho", "chi", "cmn")
     private val TAIWAN = setOf("TW", "TWN")
-    private val CHINA = setOf("CN", "CHN", "") // Hong Kong's zh is Cantonese
+    private val CANTONESE = setOf("HK", "HKG", "MO", "MAC") // what engines have as zh there
     private val ENGLISH = setOf("en", "eng")
     private val AMERICA = setOf("US", "USA")
 
@@ -42,5 +43,5 @@ object VoiceChoice {
     }
 
     private fun speaks(voice: VoiceInfo, chinese: Boolean) =
-        if (chinese) voice.language in MANDARIN && (voice.country in TAIWAN || voice.country in CHINA) else voice.language in ENGLISH
+        if (chinese) voice.language in MANDARIN && voice.country !in CANTONESE else voice.language in ENGLISH
 }

@@ -181,10 +181,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     if (!mounted || _left || context == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null || !_saying.add(text)) return;
+    Future<void>? saved;
     messenger
-        .showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 10), onVisible: told))
+        .showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 10), onVisible: () => saved = told()))
         .closed
-        .whenComplete(() => _saying.remove(text));
+        .whenComplete(() async {
+      await saved; // until then it would still be news
+      _saying.remove(text);
+    });
   }
 
   /// a live view that anyone's device could show

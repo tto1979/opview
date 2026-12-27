@@ -10,7 +10,10 @@ private val taiwanOnline = VoiceInfo("cmn-tw-x-a-network", "zh", "TW", online = 
 private val taiwanToGet = VoiceInfo("zh-TW-language", "zh", "TW", installed = false)
 private val china = VoiceInfo("cmn-cn-x-a-local", "zh", "CN")
 private val chinaOnline = VoiceInfo("cmn-cn-x-a-network", "zh", "CN", online = true)
+private val singapore = VoiceInfo("cmn-sg-x-a-local", "zh", "SG")
+private val malaysia = VoiceInfo("cmn-my-x-a-local", "zh", "MY")
 private val hongKong = VoiceInfo("yue-hk-x-a-local", "zh", "HK")
+private val macao = VoiceInfo("yue-mo-x-a-local", "zh", "MO")
 private val american = VoiceInfo("en-us-x-a-local", "en", "US")
 private val americanOnline = VoiceInfo("en-us-x-a-network", "en", "US", online = true)
 private val british = VoiceInfo("en-gb-x-a-local", "en", "GB")
@@ -48,7 +51,11 @@ fun main() {
     chinese("not downloaded, or online", taiwanToGet, listOf(taiwanToGet, taiwanOnline), onlyOnline, Choice(taiwanOnline, online = true))
     chinese("the engine has none of it", china, listOf(hongKong, china, american), Choice(china), Choice(china))
     chinese("nor China's on the phone", chinaOnline, listOf(chinaOnline), onlyOnline, Choice(chinaOnline, online = true))
-    chinese("Cantonese isn't it", hongKong, listOf(hongKong), noVoice, noVoice)
+    chinese("nor China's: Singapore's", singapore, listOf(hongKong, singapore), Choice(singapore), Choice(singapore))
+    chinese("or Malaysia's", null, listOf(macao, malaysia), Choice(malaysia), Choice(malaysia))
+    chinese("Taiwan's before them", singapore, listOf(malaysia, singapore, taiwan), Choice(taiwan), Choice(taiwan))
+    chinese("nor given up for them", singapore, listOf(singapore, taiwanOnline), onlyOnline, Choice(taiwanOnline, online = true))
+    chinese("Cantonese isn't it", hongKong, listOf(hongKong, macao), noVoice, noVoice)
 
     // the engine doesn't take the language
     chinese("but has it online", null, listOf(taiwanOnline, american), onlyOnline, Choice(taiwanOnline, online = true))
@@ -60,7 +67,8 @@ fun main() {
 
     check("English", false, american, listOf(british, american), Choice(american), Choice(american))
     check("America's first", false, americanOnline, listOf(british, american, americanOnline), Choice(american), Choice(american))
-    check("any will do", false, americanOnline, listOf(china, british, americanOnline), Choice(british), Choice(british))
+    check("the engine's own before that", false, british, listOf(british, american), Choice(british), Choice(british))
+    check("on the phone before America's online", false, americanOnline, listOf(china, british, americanOnline), Choice(british), Choice(british))
     check("only online", false, americanOnline, listOf(taiwan, americanOnline), onlyOnline, Choice(americanOnline, online = true))
     check("none", false, null, listOf(taiwan), noVoice, noVoice)
 
