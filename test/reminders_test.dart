@@ -358,13 +358,14 @@ void main() {
 
       calls.clear();
       Reminders.instance.voice = false;
-      expect(await Reminders.instance.tell(const FreewayNotice(FreewayNoticeKind.entered, FreewayItem('jam', speed: 25))), isTrue);
+      expect(await Reminders.instance.tell(const FreewayNotice(FreewayNoticeKind.entered, FreewayItem('jam', speed: 25))), isNull);
       expect([for (final c in calls) (c.method, c.arguments)], [('play', 'speedDrop')]);
 
       // what's only spoken has no sound instead
       calls.clear();
       Reminders.instance.voice = true;
-      expect(await Reminders.instance.tell(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000))), isFalse);
+      expect(await Reminders.instance.tell(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000))), Unspoken.unknown);
+      expect(await Unspoken.unknown.isNews(), isFalse); // nothing to do about it
       expect([for (final c in calls) c.method], ['speak']);
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
@@ -378,10 +379,9 @@ void main() {
       expect(find.text(T.voiceOnlyOnline), findsOneWidget);
       expect(find.text(T.voiceMissing), findsNothing);
       // on the live view: until it was shown
-      final reminders = Reminders.instance;
-      expect([await reminders.untold(), await reminders.untold()], [T.voiceOnlyOnline, T.voiceOnlyOnline]);
-      await reminders.told();
-      expect(await reminders.untold(), isNull);
+      expect([await Unspoken.online.isNews(), await Unspoken.online.isNews()], [true, true]);
+      await Unspoken.online.told();
+      expect([await Unspoken.online.isNews(), await Unspoken.missing.isNews()], [false, true]);
       await tester.pumpAndSettle(const Duration(seconds: 1));
 
       expect(isOn(tester, T.freewayVoiceOnline), isFalse);
@@ -394,16 +394,16 @@ void main() {
       await tester.tap(find.text(T.tryIt));
       await tester.pumpAndSettle();
       expect((calls.single.arguments as Map)['online'], isTrue);
-      expect(reminders.unspoken, isNull);
-      await tester.pump(const Duration(seconds: 9)); // the message before is gone
-      await tester.pumpAndSettle();
-      // no voice at all: another reason
-      speaks = 'missing';
-      await tester.tap(find.text(T.tryIt));
-      await tester.pump();
-      expect(find.text(T.voiceMissing), findsOneWidget);
-      expect(await reminders.untold(), T.voiceMissing);
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      // it didn't work, or there's no voice at all
+      for (final (how, text) in [('failed', T.voiceOnlineFailed), ('missing', T.voiceMissing)]) {
+        await tester.pump(const Duration(seconds: 9)); // the message before is gone
+        await tester.pumpAndSettle();
+        speaks = how;
+        await tester.tap(find.text(T.tryIt));
+        await tester.pump();
+        expect(find.text(text), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      }
       await tester.tap(toggle(T.freewayVoice)); // nothing to make then
       await tester.pumpAndSettle();
       expect(toggle(T.freewayVoiceOnline), findsNothing);

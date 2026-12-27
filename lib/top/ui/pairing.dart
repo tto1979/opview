@@ -90,14 +90,15 @@ Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? 
 
 String _dashyKey(String host) => 'opview_dashy_$host';
 
+String _dashyLiveKey(String host) => 'opview_dashy_live_$host';
+
 /// whether to say of the live view of [host], which isn't a TOP device, that it has no pairing: once, and not after it was accepted
-Future<bool> tellNoPairing(String host) async {
+Future<bool> isNoPairingNews(String host) async {
   final prefs = await SharedPreferences.getInstance();
-  final key = 'opview_dashy_live_$host';
-  if ((prefs.getBool(_dashyKey(host)) ?? false) || (prefs.getBool(key) ?? false)) return false;
-  await prefs.setBool(key, true);
-  return true;
+  return ![_dashyKey(host), _dashyLiveKey(host)].any((key) => prefs.getBool(key) ?? false);
 }
+
+Future<void> noPairingTold(String host) async => (await SharedPreferences.getInstance()).setBool(_dashyLiveKey(host), true);
 
 /// dashy (dragonpilot) has no pairing: anyone on the network can see the drives and change the settings. Said once for each device, since
 /// it's also what's left of a TOP device whose own port doesn't answer, or of another one in its place

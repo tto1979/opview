@@ -14,8 +14,9 @@ class FreewayReminders extends StatelessWidget {
   static const _sample = FreewayNotice(FreewayNoticeKind.drop, FreewayItem('jam', distance: 1200, length: 6000, speed: 25));
 
   Future<void> _listen(BuildContext context) async {
-    if (await Reminders.instance.tell(_sample) || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Reminders.instance.unspoken ?? T.voiceMissing), duration: const Duration(seconds: 8)));
+    final why = await Reminders.instance.tell(_sample);
+    if (why == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why.text), duration: const Duration(seconds: 8)));
   }
 
   @override

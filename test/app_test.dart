@@ -339,6 +339,36 @@ void main() {
       });
     });
 
+    testWidgets('why it was not spoken, behind another message: over once it was on the screen itself', (tester) async {
+      addTearDown(() => speaks = null);
+      speaks = 'online';
+      await watch(tester, () async {
+        final prefs = await SharedPreferences.getInstance();
+        Future<void> notice() async {
+          state.onFreewayNotice!(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000)));
+          await _settle(tester);
+        }
+
+        tester
+            .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+            .showSnackBar(const SnackBar(content: Text('another one'), duration: Duration(seconds: 4)));
+        await _settle(tester);
+        await notice();
+        await notice(); // it waits already
+        expect([for (final text in ['another one', T.voiceOnlyOnline]) find.text(text).evaluate().length], [1, 0]);
+        expect(await Unspoken.online.isNews(), isTrue);
+        await tester.pump(const Duration(seconds: 5));
+        await _settle(tester);
+        await _settle(tester);
+        expect([for (final text in ['another one', T.voiceOnlyOnline]) find.text(text).evaluate().length], [0, 1]);
+        expect(prefs.getBool('reminder_voice_online_told'), isTrue);
+        await tester.pump(const Duration(seconds: 11));
+        await _settle(tester);
+        await _settle(tester);
+        expect(find.text(T.voiceOnlyOnline), findsNothing); // and not a second time
+      });
+    });
+
     testWidgets('a freeway notice that could not be spoken: why, once it can be seen', (tester) async {
       addTearDown(() => speaks = null);
       speaks = 'online';

@@ -93,6 +93,8 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 │   ├── version_defines.sh                 # App 顯示的版本與 commit，給 flutter build
 │   ├── update_font.py                     # 從 TOP 的 openpilot 取字型檔
 │   ├── screenshots.sh                     # 產生比對用的截圖
+│   ├── test_kotlin.sh                     # 不依賴 Android 的 Kotlin 測試
+│   ├── check_apk.sh                       # CI 簽章前檢查 APK 是不是這個 commit 的
 │   └── generate_icons.py                  # 從 logo.png 產生圖示
 ├── lib/
 │   ├── main.dart                          # 進入點、橫向鎖定（行程與設定可直立）、沉浸模式

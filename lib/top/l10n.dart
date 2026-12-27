@@ -475,6 +475,9 @@ class T {
   static String get voiceOnlyOnline => _t('這支手機沒有離線的台灣中文語音，路況沒有唸出來。請到手機設定的「文字轉語音」下載，或在國道即時路況的設定打開「沒有離線語音時上網合成」。',
       'This phone has no offline English voice, the traffic isn\'t spoken. Get one in its text-to-speech settings, or turn on "Voice from the internet" under the '
           'freeway traffic\'s settings.');
+  static String get voiceOnlineFailed => _t('這支手機沒有離線的台灣中文語音，上網合成也沒有成功，路況沒有唸出來。請確認手機能上網，或到手機設定的「文字轉語音」下載離線語音。',
+      'This phone has no offline English voice, and one from the internet didn\'t work: the traffic isn\'t spoken. Check that the phone is online, or '
+          'get an offline voice in its text-to-speech settings.');
   static String get tryIt => _t('試聽', 'Listen');
 
   // the speed camera's words on the device in this phone's voice (camera_voice_page.dart)

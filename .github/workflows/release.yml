@@ -35,6 +35,8 @@ jobs:
       # TOP: like CI, the golden screenshots are the Screenshots workflow's (a few pixels change with Flutter versions)
       - run: flutter test --exclude-tags golden
 
+      - run: scripts/test_kotlin.sh
+
       - run: flutter build apk --release $(scripts/version_defines.sh)
 
       # checked and signed in the next job

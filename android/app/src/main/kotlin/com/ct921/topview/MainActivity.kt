@@ -201,6 +201,7 @@ class MainActivity: FlutterActivity() {
                                 when (it) {
                                     ReminderVoice.Answer.ONLY_ONLINE -> "online"
                                     ReminderVoice.Answer.NO_VOICE -> "missing"
+                                    ReminderVoice.Answer.ONLINE_FAILED -> "failed"
                                     else -> it == ReminderVoice.Answer.HEARD
                                 }
                             )

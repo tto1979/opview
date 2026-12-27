@@ -93,6 +93,8 @@ API: `top/system/opview_api/README.md` in TOP.
 │   ├── version_defines.sh                 # The version and commit the app shows, for flutter build
 │   ├── update_font.py                     # Font files from TOP's openpilot
 │   ├── screenshots.sh                     # The golden screenshots
+│   ├── test_kotlin.sh                     # Tests of the Kotlin that has nothing of Android in it
+│   ├── check_apk.sh                       # Whether an APK is this commit's, before CI signs it
 │   └── generate_icons.py                  # Icon generator from logo.png
 ├── lib/
 │   ├── main.dart                          # Entry point, landscape lock (drives & settings turn upright), immersive

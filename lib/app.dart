@@ -18,7 +18,7 @@ import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
-import 'package:opview/top/ui/pairing.dart' show ensurePaired, tellNoPairing;
+import 'package:opview/top/ui/pairing.dart' show ensurePaired, isNoPairingNews, noPairingTold;
 import 'package:opview/top/ui/share_destination.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
@@ -173,26 +173,29 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     });
   }
 
-  /// a live view that anyone's device could show: said once, below it
-  Future<void> _onNoPairing(String host) async {
+  final _saying = <String>{}; // below the live view, now or after another one
+
+  /// said once: over when it was on the screen, not while it waits for another one to go
+  void _sayOnce(String text, Future<void> Function() told) {
     final context = _navigatorKey.currentContext;
-    if (!mounted || _left || context == null) return; // not seen now: said the next time
+    if (!mounted || _left || context == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null || !await tellNoPairing(host) || !messenger.mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(T.noPairing(host)), duration: const Duration(seconds: 10)));
+    if (messenger == null || !_saying.add(text)) return;
+    messenger
+        .showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 10), onVisible: told))
+        .closed
+        .whenComplete(() => _saying.remove(text));
   }
 
-  /// one that wasn't spoken: why is said once, not while another app is in front
+  /// a live view that anyone's device could show
+  Future<void> _onNoPairing(String host) async {
+    if (await isNoPairingNews(host)) _sayOnce(T.noPairing(host), () => noPairingTold(host));
+  }
+
+  /// one that wasn't spoken: why
   Future<void> _onFreewayNotice(FreewayNotice notice) async {
-    final reminders = Reminders.instance;
-    if (await reminders.tell(notice)) return;
-    final why = await reminders.untold();
-    final context = _navigatorKey.currentContext;
-    if (why == null || !mounted || _left || context == null || !context.mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 10)));
-    await reminders.told();
+    final why = await Reminders.instance.tell(notice);
+    if (why != null && await why.isNews()) _sayOnce(why.text, why.told);
   }
 
   Future<void> _pairLiveView(String host) async {

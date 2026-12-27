@@ -181,7 +181,9 @@ void main() {
 
   test('a live view without pairing: said once for each, not of one that was accepted', () async {
     SharedPreferences.setMockInitialValues({'opview_dashy_$_mine': true});
-    expect([await tellNoPairing(_mine), await tellNoPairing('10.0.0.7'), await tellNoPairing('10.0.0.7')], [false, true, false]);
+    expect([await isNoPairingNews(_mine), await isNoPairingNews('10.0.0.7'), await isNoPairingNews('10.0.0.7')], [false, true, true]);
+    await noPairingTold('10.0.0.7');
+    expect([await isNoPairingNews('10.0.0.7'), await isNoPairingNews('10.0.0.8')], [false, true]);
   });
 
   testWidgets('settings with values that make no sense: shown, the page is there', (tester) async {

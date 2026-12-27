@@ -11,6 +11,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const reminderChannel = MethodChannel('com.ct921.topview/reminders');
 
+/// why something wasn't spoken, as ReminderVoice.kt says it
+enum Unspoken {
+  online, // only a voice from the internet would do, and it's not allowed
+  missing, // no voice, or no engine
+  failed, // the internet was to make it, and didn't
+  unknown; // just this once, for all that's known
+
+  /// and what to do about it
+  String get text => switch (this) { online => T.voiceOnlyOnline, failed => T.voiceOnlineFailed, missing || unknown => T.voiceMissing };
+
+  String get _told => 'reminder_voice_${name}_told';
+
+  /// whether the live view is to say so: once on this phone, for each of them
+  Future<bool> isNews() async => this != unknown && !((await SharedPreferences.getInstance()).getBool(_told) ?? false);
+
+  Future<void> told() async => (await SharedPreferences.getInstance()).setBool(_told, true);
+}
+
 class Reminders extends ChangeNotifier {
   static final instance = Reminders();
 
@@ -20,7 +38,6 @@ class Reminders extends ChangeNotifier {
   bool _drops = true;
   bool _voice = true;
   bool _online = false; // the words say where the car is
-  String? _unspoken; // 'online' or 'missing', from ReminderVoice.kt
   bool _background = false; // it costs battery, and changes what leaving topview does
   bool _notifies = true; // Android shows topview's notifications
 
@@ -40,9 +57,6 @@ class Reminders extends ChangeNotifier {
 
   /// may be made by the phone's speech service on the internet, without a voice for it on the phone
   bool get online => _online;
-
-  /// why what was last to be spoken wasn't, and what to do about it. Null when it was, or nobody knows
-  String? get unspoken => switch (_unspoken) { 'online' => T.voiceOnlyOnline, 'missing' => T.voiceMissing, _ => null };
 
   bool get background => _background;
 
@@ -110,29 +124,17 @@ class Reminders extends ChangeNotifier {
 
   void play(Reminder reminder) => _call('play', reminder.name);
 
-  /// the freeway's: spoken with the voice on, else a sound for a drop in speed, also when the phone can't speak. False then
-  Future<bool> tell(FreewayNotice notice) async {
+  /// the freeway's: spoken with the voice on, else a sound for a drop in speed, also when the phone can't speak. Then: why not
+  Future<Unspoken?> tell(FreewayNotice notice) async {
+    Unspoken? why;
     if (speaks) {
       final spoken = await _call('speak', {'text': notice.spoken, 'chinese': T.zh, 'online': _online});
-      _unspoken = spoken is String ? spoken : null;
-      if (spoken == true) return true;
+      if (spoken == true) return null;
+      why = Unspoken.values.asNameMap()[spoken] ?? Unspoken.unknown;
     }
     if (notice.isDrop) await _call('play', 'speedDrop');
-    return !speaks;
+    return why;
   }
-
-  /// [unspoken], on the live view: each reason once on this phone, and it's only over once it was on the screen ([told])
-  Future<String?> untold() async {
-    final why = unspoken;
-    return why == null || ((await SharedPreferences.getInstance()).getBool(_toldKey) ?? false) ? null : why;
-  }
-
-  Future<void> told() async {
-    final key = _toldKey;
-    await (await SharedPreferences.getInstance()).setBool(key, true);
-  }
-
-  String get _toldKey => 'reminder_voice_${_unspoken}_told';
 
   /// whether to stay connected when the app is left from now on. Said before it is: Android starts the service for it
   /// only while the app is still on the screen

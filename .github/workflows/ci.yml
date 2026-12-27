@@ -23,6 +23,8 @@ jobs:
 
       - run: flutter test --exclude-tags golden
 
+      - run: scripts/test_kotlin.sh
+
   build-android:
     needs: test
     runs-on: ubuntu-latest
