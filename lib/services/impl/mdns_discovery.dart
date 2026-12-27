@@ -23,7 +23,7 @@ class _Search {
   Future<void> start(void Function(BonsoirDiscoveryEvent event) onEvent) async {
     try {
       await discovery.initialize();
-      if (stopped) return stop(); // it was too early for that
+      if (stopped) return await stop(); // it was too early for that
       _events = discovery.eventStream?.listen((event) {
         if (event is BonsoirDiscoveryStartedEvent) {
           _begun = true;
