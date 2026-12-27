@@ -139,8 +139,8 @@ void main() {
       ((plan['speedLimit'] as Map)['resolver'] as Map)['speedLimitValid'] = false;
       s.applyLongitudinalPlanTOP(plan);
       expect((s.cameraLimitText, s.cameraLimitStale), ('50', true));
-      s.applyLiveMapDataTOP({'speedCamera': _ahead});
-      expect(s.cameraLimitStale, isFalse);
+      final own = TopState()..applyLongitudinalPlanTOP(plan)..applyLiveMapDataTOP({'speedCamera': _ahead});
+      expect((own.cameraLimitText, own.cameraLimitStale), ('60', false));
       T.zh = true;
       expect(s.cameraText, '移動測速');
       for (final (average, text) in [(false, '測速照相'), (true, '區間測速')]) {
