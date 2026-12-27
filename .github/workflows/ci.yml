@@ -35,6 +35,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Maven's servers refuse the runners now and then ("Too Many Requests"). Not in release.yml: that one builds from nothing
+          cache: gradle
 
       - uses: ./.github/actions/flutter
 
