@@ -355,6 +355,7 @@ class T {
   static String get navShareAsk => _t('把分享的地點設為目的地？', 'Navigate to the shared place?');
   static String get navShareGo => _t('導航', 'Navigate');
   static String get navShareChoose => _t('選擇目的地', 'Pick the destination');
+  static String get navShareTooLong => _t('分享的文字太長，請只分享地點', 'Too much text: share only the place');
   static String get navShareNoDevice =>
       _t('連不到裝置：先在 topview 連上裝置，再分享一次', 'Can\'t reach the device: connect topview to it, then share again');
 

@@ -46,7 +46,7 @@ Future<Map<String, dynamic>> postStream(String host, String offerSdp,
     bridgeServicesOut: [...bridgeServicesOut, ...extraBridgeServices], // + TOP's on TOP devices
   );
 
-  final url = Uri.parse('http://$host:5001/stream');
+  final url = Uri(scheme: 'http', host: host, port: 5001, path: '/stream');
   final own = client == null ? http.Client() : null;
   final http.Response response;
   try {

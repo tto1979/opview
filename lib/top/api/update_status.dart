@@ -128,6 +128,10 @@ class UpdateStatus {
     final topview = '${installed['topview'] ?? ''}';
     final ready = m['ready'];
     final version = '${installed['version'] ?? ''}';
+    // nor is one that's downloaded, and older by the version it has there
+    bool older(TopUpdate u) =>
+        isNewer(version, u.version) ||
+        ready is Map && isNewer(version, '${ready['version'] ?? ''}') && '${ready['branch']}' == u.branch && '${ready['commit']}' == u.commit;
     return UpdateStatus(
       offroad: m['offroad'] == true,
       disabled: m['disabled'] == true,
@@ -139,7 +143,7 @@ class UpdateStatus {
       topviewUrl: '${installed['topview_url'] ?? ''}',
       topviewOut: installed['topview_out'] == true,
       // an older one isn't an update, whatever the device says
-      updates: [for (final u in mapsOf(m['updates']).map(TopUpdate.fromJson)) if (!isNewer(version, u.version)) u],
+      updates: [for (final u in mapsOf(m['updates']).map(TopUpdate.fromJson)) if (!older(u)) u],
       checking: m['checking'] == true,
       checkedAgo: intOf(m['checked_ago']),
       checkFailed: m['check_failed'] == true,

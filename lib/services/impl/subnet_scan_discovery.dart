@@ -84,8 +84,8 @@ class SubnetScanDiscovery implements Discovery {
 
   @override
   Future<void> start() async {
-    await stop();
-    _scanIn(_delay, _run);
+    _timer?.cancel();
+    _scanIn(_delay, ++_run);
   }
 
   void _scanIn(Duration wait, int run) {

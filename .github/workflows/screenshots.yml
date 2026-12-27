@@ -7,17 +7,18 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# what may comment or publish runs nothing of the repo or its packages: jobs of their own, after the one that renders
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-      pages: write
-      id-token: write
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 2  # on PRs: the merge commit and its first parent, the base
 
@@ -61,7 +62,7 @@ jobs:
           find test/golden/failures -name "*.png" -exec cp {} /tmp/screenshot-diffs/ \; 2>/dev/null || true
 
       - name: Upload screenshots
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots
           path: test/golden/goldens/
@@ -69,19 +70,39 @@ jobs:
 
       - name: Upload diffs
         if: github.event_name == 'pull_request' && steps.compare.outputs.changed != '0'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshot-diffs
           path: /tmp/screenshot-diffs/
           retention-days: 30
 
-      # post PR comment
+      # on main push: deploy gallery to GitHub Pages, if the repo has it on (Settings > Pages > Source: GitHub Actions);
+      # without it the deployment is a 404
+      - name: Build Pages site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
+        run: |
+          mkdir -p _site
+          cp docs/gallery/index.html _site/
+          cp -r test/golden/goldens _site/goldens
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: _site
+
+  comment:
+    needs: screenshots
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
       - name: Comment on PR
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
-            const changed = parseInt('${{ steps.compare.outputs.changed }}') || 0;
+            const changed = parseInt('${{ needs.screenshots.outputs.changed }}') || 0;
             const passed = changed === 0;
             const icon = passed ? ':white_check_mark:' : ':warning:';
             const summary = passed
@@ -133,21 +154,13 @@ jobs:
               });
             }
 
-      # on main push: deploy gallery to GitHub Pages, if the repo has it on (Settings > Pages > Source: GitHub Actions);
-      # without it the deployment is a 404
-      - name: Build Pages site
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
-        run: |
-          mkdir -p _site
-          cp docs/gallery/index.html _site/
-          cp -r test/golden/goldens _site/goldens
-
-      - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
+  pages:
+    needs: screenshots
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
       - name: Deploy to GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

@@ -141,6 +141,43 @@ void main() {
       }
     });
 
+    testWidgets('a long text: all of it can be read, first where it leads to', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
+      await pumpApp(tester);
+      const link = 'https://maps.app.goo.gl/Elsewhere';
+      final text = 'Taipei Main Station\n${'\n \u200b\n' * 40}${[for (var i = 0; i < 60; i++) 'line $i'].join('\n')}\n$link\tby\u0007e';
+      final shown = 'Taipei Main Station\n${[for (var i = 0; i < 60; i++) 'line $i'].join('\n')}\n$link bye';
+      final done = shareDestination(navigator.currentContext!,
+          host: '10.0.0.2',
+          language: 'zh-TW',
+          text: text,
+          client: device((req) => _ok({'source': 'link', 'same_name': false, 'results': [_clinic]})));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final screen = tester.getRect(find.byType(Scaffold));
+      expect(screen.contains(tester.getRect(find.text(link)).center), isTrue); // without scrolling
+      expect(find.text(shown), findsOneWidget);
+      await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -5000));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text(shown)).bottom, lessThan(screen.bottom)); // to its end
+      await tester.tap(find.text(T.navShareGo));
+      await tester.pumpAndSettle();
+      expect(_body(requests.singleWhere((r) => r.url.path == '/api/nav/search'))['query'], shown); // the device gets what was seen
+      await tester.tap(find.text(T.cancel));
+      await tester.pumpAndSettle();
+      await done;
+    });
+
+    testWidgets('more than a place: not asked about', (tester) async {
+      await pumpApp(tester);
+      await shareDestination(navigator.currentContext!,
+          host: '10.0.0.2', language: 'zh-TW', text: '${' ' * 200000}$_shared', client: device((req) => _ok({})));
+      await tester.pump();
+      expect(find.text(T.navShareTooLong), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(requests, isEmpty);
+    });
+
     testWidgets('one place: confirmed, then the destination', (tester) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 final _key = 'ab' * 32;
 const _mine = '192.168.43.1';
+const _installed = 'opview_installed';
 final _paired = {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key};
 
 void main() {
@@ -22,6 +23,10 @@ void main() {
     PairingStore.close();
     TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMethodCallHandler(secretsChannel, (call) async {
       if (broken) throw PlatformException(code: '-34018');
+      if (call.method == 'clear') {
+        keychain.clear();
+        return true;
+      }
       final key = call.arguments['key'] as String, value = call.arguments['value'] as String?;
       if (call.method == 'read') return keychain[key];
       value == null ? keychain.remove(key) : keychain[key] = value;
@@ -35,12 +40,12 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('123456', _key));
     expect(keychain, _paired);
-    expect(prefs.getKeys(), {'last_known_host'});
+    expect(prefs.getKeys(), {'last_known_host', _installed});
     await PairingStore.save('def456', '654321', address: _mine, keyless: true);
     expect(await PairingStore.load('def456'), '654321');
     await PairingStore.clear('def456');
     expect(await PairingStore.load('def456'), isNull);
-    expect(prefs.getKeys(), {'last_known_host'});
+    expect(prefs.getKeys(), {'last_known_host', _installed});
   });
 
   test('all that an older topview kept: out of the backup when the app is started, asked for or not', () async {
@@ -50,7 +55,7 @@ void main() {
     keychain['opview_pairing_def456'] = '111111'; // there already: newer
     await PairingStore.moveOut();
     expect(keychain, {...kept, 'opview_pairing_def456': '111111'});
-    expect((await SharedPreferences.getInstance()).getKeys(), others.keys.toSet());
+    expect((await SharedPreferences.getInstance()).getKeys(), {...others.keys, _installed});
     // Android's are where they were
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     SharedPreferences.setMockInitialValues(kept);
@@ -91,6 +96,22 @@ void main() {
     await PairingStore.save('abc123', '654321', address: _mine, key: _key);
     PairingStore.close();
     expect(await PairingStore.load('abc123'), '654321');
-    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    expect((await SharedPreferences.getInstance()).getKeys(), {_installed});
+  });
+
+  test('deleted and installed again: the keychain still has the old codes, they are not taken', () async {
+    keychain = {..._paired};
+    SharedPreferences.setMockInitialValues({});
+    await PairingStore.moveOut(); // when it's started
+    expect(keychain, isEmpty);
+    expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), (null, null));
+    // paired anew: kept from then on
+    await PairingStore.save('abc123', '654321', address: _mine, key: _key);
+    PairingStore.close();
+    expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('654321', _key));
+    // not deleted, only a newer topview than the one that kept them: it has settings
+    PairingStore.close();
+    SharedPreferences.setMockInitialValues({'last_known_host': _mine});
+    expect(await PairingStore.load('abc123'), '654321');
   });
 }

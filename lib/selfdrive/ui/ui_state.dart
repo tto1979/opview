@@ -6,7 +6,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:opview/top/api/answers.dart' show numberOf;
+import 'package:opview/top/api/answers.dart' show listOf, numberOf;
 import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_state.dart';
@@ -37,6 +37,10 @@ enum Feed {
 const feedTimeout = 3.0;
 
 // -- state --
+
+// a message that isn't as it should be: what's wrong in it is as if it weren't there, and the rest of it counts
+String _text(Object? v) => v is String ? v : '';
+Map<String, dynamic>? _map(Object? v) => v is Map<String, dynamic> ? v : null;
 
 class UIState extends ChangeNotifier {
   // engagement
@@ -198,13 +202,13 @@ class UIState extends ChangeNotifier {
   }
 
   void applySelfdriveState(Map<String, dynamic> data) {
-    enabled = data['enabled'] as bool? ?? false;
-    experimentalMode = data['experimentalMode'] as bool? ?? false;
-    alertText1 = data['alertText1'] as String? ?? '';
-    alertText2 = data['alertText2'] as String? ?? '';
+    enabled = data['enabled'] == true;
+    experimentalMode = data['experimentalMode'] == true;
+    alertText1 = _text(data['alertText1']);
+    alertText2 = _text(data['alertText2']);
     alertSize = _alertSizeFromString(data['alertSize']);
     alertStatus = _alertStatusFromString(data['alertStatus']);
-    openpilotState = data['state'] as String? ?? '';
+    openpilotState = _text(data['state']);
     _selfdriveAt = topNow();
 
     // update engagement status
@@ -225,26 +229,26 @@ class UIState extends ChangeNotifier {
   void applyModelV2(Map<String, dynamic> data) {
     _modelAt = topNow();
     updateFeed();
-    _fillDoubles(pathX, data['position']?['x']);
-    _fillDoubles(pathY, data['position']?['y']);
-    _fillDoubles(pathZ, data['position']?['z']);
+    _fillDoubles(pathX, _map(data['position'])?['x']);
+    _fillDoubles(pathY, _map(data['position'])?['y']);
+    _fillDoubles(pathZ, _map(data['position'])?['z']);
 
-    final lanes = data['laneLines'] as List? ?? [];
+    final lanes = listOf(data['laneLines']);
     for (int i = 0; i < 4 && i < lanes.length; i++) {
-      _fillDoubles(laneLineX[i], lanes[i]['x']);
-      _fillDoubles(laneLineY[i], lanes[i]['y']);
-      _fillDoubles(laneLineZ[i], lanes[i]['z']);
+      _fillDoubles(laneLineX[i], _map(lanes[i])?['x']);
+      _fillDoubles(laneLineY[i], _map(lanes[i])?['y']);
+      _fillDoubles(laneLineZ[i], _map(lanes[i])?['z']);
     }
     _fillDoublesFixed(laneLineProbs, data['laneLineProbs'], 4);
 
-    final edges = data['roadEdges'] as List? ?? [];
+    final edges = listOf(data['roadEdges']);
     for (int i = 0; i < 2 && i < edges.length; i++) {
-      _fillDoubles(roadEdgeX[i], edges[i]['x']);
-      _fillDoubles(roadEdgeY[i], edges[i]['y']);
-      _fillDoubles(roadEdgeZ[i], edges[i]['z']);
+      _fillDoubles(roadEdgeX[i], _map(edges[i])?['x']);
+      _fillDoubles(roadEdgeY[i], _map(edges[i])?['y']);
+      _fillDoubles(roadEdgeZ[i], _map(edges[i])?['z']);
     }
     _fillDoublesFixed(roadEdgeStds, data['roadEdgeStds'], 2);
-    _fillDoubles(accelerationX, data['acceleration']?['x']);
+    _fillDoubles(accelerationX, _map(data['acceleration'])?['x']);
 
     // smooth throttle blend: first-order filter (tau=0.25s at ~20Hz → k≈0.167)
     const k = 0.167; // dt / (tau + dt) = 0.05 / (0.25 + 0.05)
@@ -287,31 +291,32 @@ class UIState extends ChangeNotifier {
   void applyLiveCalibration(Map<String, dynamic> data) {
     _fillDoubles(rpyCalib, data['rpyCalib']);
     _fillDoubles(wideFromDeviceEuler, data['wideFromDeviceEuler']);
-    calStatus = data['calStatus'] as String? ?? '';
+    calStatus = _text(data['calStatus']);
     _fillDoubles(calibHeight, data['height']);
     // no notify — picked up on next modelV2
   }
 
   void applyRadarState(Map<String, dynamic> data) {
-    leadOne = data['leadOne'] as Map<String, dynamic>?;
-    leadTwo = data['leadTwo'] as Map<String, dynamic>?;
+    leadOne = _map(data['leadOne']);
+    leadTwo = _map(data['leadTwo']);
     // no notify — picked up on next modelV2
   }
 
   void applyLongitudinalPlan(Map<String, dynamic> data) {
-    allowThrottle = data['allowThrottle'] as bool? ?? true;
+    allowThrottle = data['allowThrottle'] != false;
     // no notify — picked up on next modelV2
   }
 
   void applyDeviceState(Map<String, dynamic> data) {
-    deviceType = data['deviceType'] as String? ?? '';
-    started = data['started'] as bool? ?? started;
-    _deviceStarted = data['started'] as bool?;
+    deviceType = _text(data['deviceType']);
+    final on = data['started'];
+    _deviceStarted = on is bool ? on : null;
+    started = _deviceStarted ?? started;
     // no notify — picked up on next modelV2
   }
 
   void applyRoadCameraState(Map<String, dynamic> data) {
-    sensor = data['sensor'] as String? ?? '';
+    sensor = _text(data['sensor']);
     // no notify — picked up on next modelV2
   }
 

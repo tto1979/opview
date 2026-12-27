@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/api/answers.dart';
-import 'package:opview/top/api/device_api.dart' show KeptPairing, PairingStore, pairingKey, proofOf;
+import 'package:opview/top/api/device_api.dart' show KeptPairing, PairingStore, dongleIdOf, pairingKey, proofOf;
 import 'package:opview/top/api/device_identity.dart';
 
 /// the TOP messages the HUD draws from: asked from TOP devices only, dragonpilot's webrtcd has none of them.
@@ -52,6 +52,7 @@ class TopLive {
   final http.Client _client;
   final Lookup _lookup;
   Timer? _timer;
+  int _run = 0;
 
   /// from the last check: whether /stream needs the device's pairing code (its OpviewStreamPairing, not in TOP versions
   /// before it), and the dongle id the code is kept under
@@ -77,27 +78,35 @@ class TopLive {
 
   /// before connecting: TOP or not, which messages to ask for
   Future<void> check(String host) async {
+    final run = ++_run;
+    void newest() {
+      if (run != _run) throw Exception('$host: asked again meanwhile'); // that one's answer counts
+    }
+
     final addresses = await addressesOf(host, _lookup);
     if (addresses == null || addresses.isEmpty) throw Exception('$host is not on this network');
     final nonce = newNonce();
-    address = addresses.first;
+    var at = addresses.first;
     Map<String, dynamic>? top;
     for (final a in addresses) {
       top = await _fetchTop(host, a, nonce: nonce);
       if (top == null) continue;
-      address = a;
+      at = a;
       break;
     }
-    kept = top == null ? const KeptPairing() : await _keptOf(host, address, top, nonce);
+    final paired = top == null ? const KeptPairing() : await _keptOf(host, at, top, nonce);
+    newest();
+    address = at;
+    kept = paired;
     applyTopHud(uiState, top == null ? null : _hud(top));
     extraBridgeServices = top != null ? topBridgeServices : const [];
     streamPairing = top?['stream_pairing'] == true;
-    dongleId = '${top?['dongle_id'] ?? ''}';
+    dongleId = dongleIdOf(top?['dongle_id']);
     cameraSwitch = top?['camera_switch'] == true;
   }
 
   Future<KeptPairing> _keptOf(String host, String address, Map<String, dynamic> top, String nonce) => PairingStore.forDevice(
-      pairingKey('${top['dongle_id'] ?? ''}', host), Answerer(address: address, nonce: nonce, proof: proofOf(top)));
+      pairingKey(dongleIdOf(top['dongle_id']), host), Answerer(address: address, nonce: nonce, proof: proofOf(top)));
 
   /// whether the device there is one this phone was paired with. Nothing of the last check changes
   Future<bool> isPaired(String host) async {
@@ -114,9 +123,9 @@ class TopLive {
     stop();
     if (!uiState.top.isTop) return;
     final at = address;
-    _timer = Timer.periodic(_refreshInterval, (_) async {
+    _timer = Timer.periodic(_refreshInterval, (timer) async {
       final hud = await fetchHud(host, at);
-      if (hud != null) applyTopHud(uiState, hud);
+      if (hud != null && timer == _timer) applyTopHud(uiState, hud); // else: of the last connection
     });
   }
 

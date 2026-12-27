@@ -249,6 +249,27 @@ void main() {
       expect(state.accelerationX, isEmpty);
     });
 
+    test('something that is not what it should be: as if it were not there, the rest is taken', () {
+      state.applyModelV2({
+        'position': 5,
+        'laneLines': ['x', {'x': [1.0, 2.0], 'y': 'z'}],
+        'roadEdges': {'x': 1},
+        'acceleration': [1],
+        'laneLineProbs': [0.5],
+      });
+      expect(state.pathX, isEmpty);
+      expect(state.laneLineX[1], [1.0, 2.0]);
+      expect(state.laneLineProbs[0], 0.5);
+      state.applySelfdriveState({'alertText1': 5, 'enabled': true, 'state': 'enabled', 'alertText2': 'b'});
+      expect((state.alertText1, state.alertText2, state.enabled, state.status), ('', 'b', true, UIStatus.engaged));
+      state.applyRadarState({'leadOne': [], 'leadTwo': {'dRel': 9.0}});
+      expect((state.leadOne, state.leadTwo?['dRel']), (null, 9.0));
+      state.applyDeviceState({'deviceType': null, 'started': 'yes'});
+      expect((state.deviceType, state.started), ('', true)); // as it was
+      state.applyLongitudinalPlan({'allowThrottle': 'no'});
+      expect(state.allowThrottle, isTrue);
+    });
+
     test('laneLineProbs padded to 4 elements', () {
       state.applyModelV2({'laneLineProbs': [0.5, 0.6]});
       expect(state.laneLineProbs.length, 4);

@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:opview/system/webrtc/webrtcd_api.dart';
+import 'package:opview/top/api/device_identity.dart' show isLocalHost;
 
 typedef MakePeerConnection = Future<RTCPeerConnection> Function(Map<String, dynamic> configuration);
 typedef ExchangeSdp = Future<Map<String, dynamic>> Function(String host, String offerSdp, {String camera, String? token});
@@ -119,7 +120,7 @@ class WebRTCClient {
       final answer = await _exchange(host, offer.sdp!, camera: camera, token: token);
       if (superseded()) return;
       await pc.setRemoteDescription(
-        RTCSessionDescription(answer['sdp'] as String, answer['type'] as String),
+        RTCSessionDescription(localCandidates(answer['sdp'] as String), answer['type'] as String),
       );
     } catch (_) {
       if (!superseded()) rethrow; // else: its connection was closed under it
@@ -183,6 +184,13 @@ class WebRTCClient {
     await _stateController.close();
   }
 }
+
+/// the answer with the addresses of the phone's own network only: the live view comes from there, whatever else the device names
+String localCandidates(String sdp) => sdp.split('\n').where((line) {
+      if (!line.startsWith('a=candidate:')) return true;
+      final parts = line.split(' '); // foundation, component, transport, priority, address, port...
+      return parts.length > 5 && isLocalHost(parts[4]);
+    }).join('\n');
 
 // -- SDP rewriting (webrtc.js:302-337) --
 

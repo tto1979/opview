@@ -54,8 +54,13 @@ import UIKit
       var item: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.ct921.topview",
-        kSecAttrAccount as String: key,
       ]
+      if call.method == "clear" {
+        let status = SecItemDelete(item as CFDictionary) // all of them
+        result(status == errSecSuccess || status == errSecItemNotFound)
+        return
+      }
+      item[kSecAttrAccount as String] = key
       switch call.method {
       case "read":
         item[kSecReturnData as String] = true

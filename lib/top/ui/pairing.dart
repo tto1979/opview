@@ -14,7 +14,7 @@ Future<bool> ensurePaired(BuildContext context, DeviceApi api, {bool Function()?
   await api.loadPairing();
   if (api.token != null) {
     if (await api.pairingWorks()) return true;
-    await PairingStore.clear(api.deviceKey); // it isn't the device's any more
+    await api.forgetCode(); // it isn't the device's any more
   }
   String? error;
   var kept = api.toConfirm;

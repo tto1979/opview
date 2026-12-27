@@ -31,7 +31,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
   @override
   void initState() {
     super.initState();
-    wake_lock.setKeepScreenOn(true);
+    wake_lock.setKeepScreenOn(this, true);
     _load();
     _look();
   }
@@ -39,7 +39,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
   @override
   void dispose() {
     PhoneVoice.close();
-    wake_lock.setKeepScreenOn(false);
+    wake_lock.setKeepScreenOn(this, false);
     super.dispose();
   }
 
@@ -53,7 +53,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
 
   String _why(ApiException e) {
     _unpaired = e.unpaired;
-    if (e.unpaired) unawaited(PairingStore.clear(widget.api.deviceKey)); // it isn't the device's any more
+    if (e.unpaired) unawaited(widget.api.forgetCode()); // it isn't the device's any more
     return _reason(e);
   }
 

@@ -41,10 +41,13 @@ class _SettingsViewState extends State<SettingsView> {
     _load();
   }
 
+  int _look = 0;
+
   Future<void> _load() async {
+    final look = ++_look; // the newest answer counts: one asked for before a setting was changed can come after it
     try {
       final sections = await widget.api.settings();
-      if (!mounted) return;
+      if (!mounted || look != _look) return;
       setState(() {
         _sections = sections;
         _error = null;
@@ -55,6 +58,7 @@ class _SettingsViewState extends State<SettingsView> {
         widget.onUnpaired();
         return;
       }
+      if (look != _look) return;
       setState(() => _error = e.status == 0 ? T.networkError : e.message);
     }
   }

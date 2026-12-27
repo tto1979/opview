@@ -1,5 +1,6 @@
 // the app's version: what flutter build is given (scripts/version_defines.sh), and where it's shown
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -35,6 +36,37 @@ void main() {
           r'--dart-define=TOPVIEW_DATE=\d{4}-\d\d-\d\d '
           '--build-number=${major * 10000 + minor * 100 + patch}\$'),
     );
+  });
+
+  testWidgets('two answers on the way: the one asked for last counts', (tester) async {
+    final waiting = <Completer<http.Response>>[];
+    http.Response settings(String title) => http.Response(
+        jsonEncode({
+          'settings': [
+            {
+              'title': title,
+              'settings': [
+                {'key': 'A', 'type': 'text_item', 'title': 'A', 'current_value': 'a'},
+              ],
+            },
+          ],
+        }),
+        200);
+    final api = DeviceApi('10.0.0.2', client: MockClient((_) => (waiting..add(Completer())).last.future))
+      ..info = DeviceInfo.fromInit({'isOffroad': true});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+    await tester.pump();
+    waiting[0].complete(settings('at first'));
+    await tester.pumpAndSettle();
+    final refresh = tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh;
+    final before = refresh(), after = refresh();
+    await tester.pump();
+    waiting[2].complete(settings('after'));
+    await tester.pumpAndSettle();
+    waiting[1].complete(settings('before'));
+    await tester.pumpAndSettle();
+    await Future.wait([before, after]);
+    expect([for (final t in ['at first', 'before', 'after']) find.text(t).evaluate().length], [0, 0, 1]);
   });
 
   /// the settings of a device that answered /api/init with [init]

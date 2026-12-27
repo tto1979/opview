@@ -106,6 +106,19 @@ void main() {
     bool older(Object? ready) => UpdateStatus.fromJson(answer(more: {'ready': ready})).readyIsOlder;
     expect([older(null), older({'version': '1.0.0.0'}), older({'version': '1.0.0.2 DEV.'}), older({'version': '1.0.0.1 DEV.'}), older({'version': ''})],
         [false, true, false, false, false]);
+    // nor by way of the list, where it has another version, or none
+    for (final version in ['1.0.0.2', '']) {
+      List<String> listed(String readyVersion, {String commit = '1a2b3c4'}) => [
+            for (final u in UpdateStatus.fromJson(answer(more: {
+              'updates': [
+                {'kind': 'release', 'branch': 'TOP1000', 'commit': commit, 'version': version, 'release': true},
+              ],
+              'ready': {'version': readyVersion, 'branch': 'TOP1000', 'commit': '1a2b3c4'},
+            })).updates)
+              u.branch
+          ];
+      expect((listed('1.0.0.0').length, listed('1.0.0.2').length, listed('1.0.0.0', commit: 'ddddddd').length), (0, 1, 1));
+    }
   });
 
   test('the topview for the TOP on the device', () {

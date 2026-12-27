@@ -1,6 +1,7 @@
 // one drive: the preview video (qcamera, HLS) and its segments, with downloads
 // TOP plays the whole drive as one playlist; dashy plays one segment at a time
 
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -51,7 +52,7 @@ class _RoutePageState extends State<RoutePage> {
   @override
   void initState() {
     super.initState();
-    wake_lock.setKeepScreenOn(true);
+    wake_lock.setKeepScreenOn(this, true);
     _start();
   }
 
@@ -60,7 +61,7 @@ class _RoutePageState extends State<RoutePage> {
     _downloader.cancel();
     _controller?.removeListener(_onTick);
     _controller?.dispose();
-    wake_lock.setKeepScreenOn(false);
+    wake_lock.setKeepScreenOn(this, false);
     super.dispose();
   }
 
@@ -103,6 +104,14 @@ class _RoutePageState extends State<RoutePage> {
     } catch (e) {
       if (!mounted || _controller != c) return;
       setState(() => _playerError = widget.api.withoutCode('$e'));
+      // the player doesn't say why: the device's code may have been reset
+      try {
+        if (!widget.api.needsPairing || await widget.api.pairingWorks()) return;
+        await widget.api.forgetCode();
+        if (mounted && _controller == c) setState(() => _playerError = T.downloadReason(401));
+      } on ApiException {
+        // away
+      }
     }
   }
 
@@ -146,6 +155,13 @@ class _RoutePageState extends State<RoutePage> {
     }
   }
 
+  /// [e], and a code that isn't the device's any more isn't kept
+  String _why(ApiException e) {
+    if (!e.unpaired) return T.loadFailed(e.message);
+    unawaited(widget.api.forgetCode());
+    return T.downloadReason(401);
+  }
+
   void _snack(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -162,7 +178,7 @@ class _RoutePageState extends State<RoutePage> {
       if (await widget.api.isOffroad()) return true;
       _snack(T.onroadNoDownload);
     } on ApiException catch (e) {
-      _snack(T.loadFailed(e.message));
+      _snack(_why(e));
     }
     return false;
   }
@@ -202,6 +218,7 @@ class _RoutePageState extends State<RoutePage> {
         }));
       } on DownloadException catch (e) {
         if (!e.cancelled) failure = _downloadError(e);
+        if (e.status == 401) await widget.api.forgetCode();
         break;
       }
       if (!mounted) return;
@@ -230,7 +247,7 @@ class _RoutePageState extends State<RoutePage> {
     try {
       name = rlogOf(await widget.api.segmentFiles(s));
     } on ApiException catch (e) {
-      _snack(T.loadFailed(e.message));
+      _snack(_why(e));
       return;
     }
     if (name == null) {
@@ -281,7 +298,7 @@ class _RoutePageState extends State<RoutePage> {
     try {
       files = await widget.api.segmentFiles(s);
     } on ApiException catch (e) {
-      _snack(T.loadFailed(e.message));
+      _snack(_why(e));
       return;
     }
     if (!mounted) return;

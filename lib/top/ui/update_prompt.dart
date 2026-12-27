@@ -32,7 +32,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
       status = await api.updateStatus();
     }
   } on ApiException catch (e) {
-    if (e.unpaired) await PairingStore.clear(api.deviceKey); // the device's code changed: not sent every minute it's parked
+    if (e.unpaired) await api.forgetCode(); // the device's code changed: not sent every minute it's parked
     return e.status == 404; // a TOP version before it. Else not paired, or gone
   }
   final update = status.offer;

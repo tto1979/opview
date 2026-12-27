@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -232,6 +233,26 @@ void main() {
       expect(await live.fetchHud('10.0.0.2', '10.0.0.2'), isNull);
       s.dispose();
     });
+  });
+
+  test('TopLive: asked again meanwhile, the newer answer counts', () async {
+    SharedPreferences.setMockInitialValues({});
+    final s = UIState();
+    final waiting = <String, Completer<http.Response>>{};
+    final live = TopLive(s, client: MockClient((req) => (waiting[req.url.host] = Completer()).future));
+    final first = live.check('10.0.0.2');
+    final failed = expectLater(first, throwsA(isA<Exception>()));
+    await pumpEventQueue();
+    final second = live.check('10.0.0.3');
+    await pumpEventQueue();
+    waiting['10.0.0.3']!.complete(http.Response(jsonEncode({'isOffroad': false, 'top': {'api': 1, 'dongle_id': 'abc123'}}), 200));
+    await second;
+    waiting['10.0.0.2']!.complete(http.Response('Not Found', 404));
+    await failed;
+    expect((live.address, live.dongleId, s.top.isTop), ('10.0.0.3', 'abc123', true));
+    expect(extraBridgeServices, topBridgeServices);
+    live.dispose();
+    s.dispose();
   });
 
   group('drawing', () {

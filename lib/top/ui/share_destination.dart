@@ -10,6 +10,17 @@ import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/nav_view.dart' show navErrorText;
 import 'package:opview/top/ui/pairing.dart';
 
+const _longest = 4096; // characters: a Google Maps link with its encoded name runs past 400
+
+final _link = RegExp(r"""https?://[^\s<>"']+"""); // the device goes by the first one (nav.py's LINK_RE)
+
+/// without what can't be seen, and empty lines that would push the rest out of sight: this is what's shown, and what the device gets
+String _readable(String text) => text
+    .replaceAll(RegExp(r'[^\S\n\r\u2028\u2029]+'), ' ')
+    .replaceAll(RegExp(r'[^\P{C}\n\r]+', unicode: true), '')
+    .replaceAll(RegExp(r'\s*[\n\r\u2028\u2029]\s*'), '\n')
+    .trim();
+
 /// the shared text to the destination; host: the device the app last reached (null: none yet)
 Future<void> shareDestination(BuildContext context,
     {required String? host, required String language, required String text, http.Client? client}) async {
@@ -24,6 +35,12 @@ Future<void> shareDestination(BuildContext context,
     say(T.navShareNoDevice);
     return;
   }
+  if (text.length > _longest) {
+    say(T.navShareTooLong);
+    return;
+  }
+  text = _readable(text);
+  if (text.isEmpty) return;
   if (!await _ask(context, text)) return;
   final api = DeviceApi(host, language: language, client: client);
   try {
@@ -55,7 +72,7 @@ Future<void> shareDestination(BuildContext context,
     final saved = await api.setNavDestination(place);
     say(T.navDestinationSet(saved.title));
   } on ApiException catch (e) {
-    if (e.unpaired) await PairingStore.clear(api.deviceKey); // the device's code changed: asked again next time
+    if (e.unpaired) await api.forgetCode(); // the device's code changed: asked again next time
     say(e.noApi ? T.navShareNoDevice : navErrorText(e));
   } finally {
     api.close();
@@ -63,12 +80,26 @@ Future<void> shareDestination(BuildContext context,
 }
 
 /// before anything is done with it: the device follows its link, or asks Mapbox about it
-Future<bool> _ask(BuildContext context, String text) async =>
-    await showDialog<bool>(
+Future<bool> _ask(BuildContext context, String text) async {
+  final link = _link.stringMatch(text);
+  return await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(T.navShareAsk),
-        content: Text(text, maxLines: 5, overflow: TextOverflow.ellipsis),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // a long one: where it leads to first, that needn't be in what's seen of it
+              if (link != null && (text.length > 300 || '\n'.allMatches(text).length > 5)) ...[
+                Text(link, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+              ],
+              Text(text),
+            ],
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(T.cancel)),
           FilledButton.icon(
@@ -78,8 +109,9 @@ Future<bool> _ask(BuildContext context, String text) async =>
           ),
         ],
       ),
-    ) ??
-    false;
+      ) ??
+      false;
+}
 
 String _detail(NavPlace place) =>
     place.address.isNotEmpty && place.address != place.name ? place.address : place.coordinates;

@@ -50,7 +50,7 @@ class _UpdatePageState extends State<UpdatePage> {
   @override
   void initState() {
     super.initState();
-    wake_lock.setKeepScreenOn(true);
+    wake_lock.setKeepScreenOn(this, true);
     final start = widget.start;
     if (start == null) {
       _refresh();
@@ -62,7 +62,7 @@ class _UpdatePageState extends State<UpdatePage> {
   @override
   void dispose() {
     _timer?.cancel();
-    wake_lock.setKeepScreenOn(false);
+    wake_lock.setKeepScreenOn(this, false);
     super.dispose();
   }
 
@@ -96,7 +96,7 @@ class _UpdatePageState extends State<UpdatePage> {
       unawaited(_offerTopview(status));
       return true;
     } on ApiException catch (e) {
-      if (e.unpaired) await PairingStore.clear(widget.api.deviceKey); // it isn't the device's any more
+      if (e.unpaired) await widget.api.forgetCode(); // it isn't the device's any more
       if (!mounted || look != _look) return false;
       setState(() {
         if (e.status == 404) {

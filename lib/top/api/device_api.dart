@@ -101,7 +101,7 @@ class DeviceInfo {
       return DeviceInfo(
         flavor: ApiFlavor.top,
         isOffroad: j['isOffroad'] != false,
-        dongleId: '${top['dongle_id'] ?? ''}',
+        dongleId: dongleIdOf(top['dongle_id']),
         version: '${top['version'] ?? ''}',
         deviceType: '${top['device_type'] ?? ''}',
         cameraVoice: top['camera_voice'] == true,
@@ -449,6 +449,13 @@ class DeviceApi {
     toConfirm = kept.toConfirm;
   }
 
+  /// the device didn't take [token]: it isn't its code any more. Neither kept nor sent again, it would count as a wrong one each time
+  Future<void> forgetCode() async {
+    if (token == null) return; // none was sent: the one kept may well be right (see unproven)
+    token = null;
+    await PairingStore.clear(deviceKey);
+  }
+
   /// the driver has just entered [token], and the device took it. What was kept of this device isn't true any more
   Future<void> keepPairing() async {
     final code = token;
@@ -720,6 +727,9 @@ class DeviceApi {
 
   void close() => _client.close();
 }
+
+/// a device's own id, '' for anything that isn't one: it's part of what its code is kept under
+String dongleIdOf(Object? said) => RegExp(r'^[A-Za-z0-9]{1,32}$').stringMatch('${said ?? ''}') ?? '';
 
 /// what a device's pairing code is kept under: its dongle id, the host before it's known
 String pairingKey(String dongleId, String host) => dongleId.isNotEmpty ? dongleId : host;

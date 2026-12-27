@@ -499,7 +499,7 @@ class ConnectionManager {
 
   void _keepScreenOn(bool on) {
     _screenOn = on;
-    wake_lock.setKeepScreenOn(on);
+    wake_lock.setKeepScreenOn(this, on);
   }
 
   /// cancel all timers and subscriptions (but keep _host and _deviceSub)
@@ -655,7 +655,7 @@ class ConnectionManager {
 
   Future<void> dispose() async {
     _paused = true; // nothing new from what's still under way
-    _watchTimer?.cancel();
+    _stopWatch();
     _retryTimer?.cancel();
     _connectivitySub?.cancel();
     _teardown();

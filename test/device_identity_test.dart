@@ -223,6 +223,25 @@ void main() {
       }
     });
 
+    test('refused: neither kept nor sent again. One that was not sent stays', () async {
+      final mine = FakeDevice(_mine, key: _key, code: '654321');
+      await connect([mine]);
+      expect(await api.pairingWorks(), isFalse);
+      await api.forgetCode();
+      expect(await api.pairingWorks(), isFalse);
+      expect((mine.codes, mine.timesAsked('/api/files')), ({'123456'}, 2));
+      expect([for (final r in mine.asked) if (r.headers.containsKey(tokenHeader)) r].length, 1);
+      expect(prefs.getString('opview_pairing_abc123'), isNull);
+      await connect([FakeDevice(_other, key: _otherKey)]);
+      await api.forgetCode();
+      expect(prefs.getString('opview_pairing_abc123'), '123456');
+    });
+
+    test("a dongle id that isn't one", () {
+      expect(['0123456789abcdef', 'UnregisteredDevice', null, '', 'a b', 'a/b', 'x\n', 'a' * 33, 5].map(dongleIdOf),
+          ['0123456789abcdef', 'UnregisteredDevice', '', '', '', '', '', '', '5']);
+    });
+
     test('cleared: the device still has to prove it', () async {
       await connect([FakeDevice(_other)]);
       await PairingStore.clear('abc123');
