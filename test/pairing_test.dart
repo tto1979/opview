@@ -125,13 +125,13 @@ void main() {
         T.zh = zh;
         for (final size in const [Size(320, 640), Size(844, 390)]) {
           tester.view.physicalSize = size;
-          for (final name in ['x' * 500, 'a\n\n\n\n\n\n\n\nEnter it here:', '']) {
-            SharedPreferences.setMockInitialValues({'opview_device_key_${name.isEmpty ? _mine : name}': _key});
+          for (final (name, known) in [('x' * 32, true), ('x' * 500, false), ('a\n\n\n\n\n\n\n\nEnter it here:', false), ('', false)]) {
+            SharedPreferences.setMockInitialValues({'opview_device_key_${known ? name : _mine}': _key});
             await ask(tester, FakeDevice(_mine, dongleId: name, key: _otherKey));
             expect(tester.takeException(), isNull);
             expect(find.byType(TextField), findsOneWidget);
             final who = tester.widget<Text>(find.textContaining(_mine)).data!;
-            expect(who.split('\n').length, name.isEmpty ? 1 : 2);
+            expect(who.split('\n').length, known ? 2 : 1); // what isn't a dongle id isn't shown as one
             expect(who.length, lessThan(90));
             await tester.tap(find.text(T.cancel));
             await tester.pumpAndSettle();

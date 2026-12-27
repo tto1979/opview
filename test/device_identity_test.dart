@@ -229,7 +229,8 @@ void main() {
       expect(await api.pairingWorks(), isFalse);
       await api.forgetCode();
       expect(await api.pairingWorks(), isFalse);
-      expect((mine.codes, mine.timesAsked('/api/files')), ({'123456'}, 2));
+      expect(mine.codes, {'123456'});
+      expect(mine.timesAsked('/api/files'), 2);
       expect([for (final r in mine.asked) if (r.headers.containsKey(tokenHeader)) r].length, 1);
       expect(prefs.getString('opview_pairing_abc123'), isNull);
       await connect([FakeDevice(_other, key: _otherKey)]);

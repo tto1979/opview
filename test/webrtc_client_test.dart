@@ -183,11 +183,11 @@ void main() {
     });
 
     test('only from this network: the addresses elsewhere are not tried', () async {
-      const other = ['v=0', 'c=IN IP4 0.0.0.0', 'a=mid:0', 'a=end-of-candidates', ''];
+      const before = ['v=0', 'c=IN IP4 0.0.0.0', 'a=mid:0'], after = ['a=end-of-candidates', ''];
       String candidate(String address) => 'a=candidate:1 1 udp 2130706431 $address 40000 typ host';
       final local = ['192.168.43.1', '10.0.0.2', '172.20.10.1', '100.64.0.3', 'fe80::1', 'a1b2.local'].map(candidate);
       final away = ['8.8.8.8', '2001:db8::1', 'example.com', ''].map(candidate);
-      expect(localCandidates([...other, ...away, ...local, 'a=candidate:1'].join('\r\n')), [...other, ...local].join('\r\n'));
+      expect(localCandidates([...before, ...away, ...local, 'a=candidate:1', ...after].join('\r\n')), [...before, ...local, ...after].join('\r\n'));
     });
 
     test('to the device: on the open data channel only', () async {
