@@ -29,6 +29,7 @@ class _Device {
   bool has = true; // /api/init says so
   bool on = true; // its setting
   bool away = false;
+  String? code; // its pairing code, null: any is taken
   (String, int, Map<String, Object?>)? refuses; // an action, and with what
   final posts = <String>[];
   final sent = <String, String>{};
@@ -38,6 +39,7 @@ class _Device {
     http.Response answer(Object? body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: _headers);
     final path = req.url.path;
     if (path == '/api/init') return answer(init);
+    if (code != null && req.headers[tokenHeader] != code) return answer({'error': 'pairing code required', 'code': 'unpaired'}, 401);
     if (path == '/api/settings') {
       return answer({
         'settings': [
@@ -190,6 +192,36 @@ void main() {
     await tester.tap(find.text('Use this voice'));
     await settle(tester);
     expect(find.text('Can\'t reach the device'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('its pairing code was reset: said so, the old one is not kept, and there is a way on', (tester) async {
+    for (final before in [true, false]) {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      device = _Device()..code = before ? '654321' : '123456';
+      await open(tester);
+      if (!before) {
+        expect(find.text(T.pairingWrong), findsNothing);
+        device.code = '654321'; // with the page open
+        await tester.tap(find.text('Use this voice'));
+        await settle(tester);
+      }
+      expect(find.text(T.pairingWrong), findsOneWidget, reason: '$before');
+      expect(await PairingStore.load('abc123'), isNull); // also when the page is left now
+      expect(device.posts, isEmpty);
+      await tester.tap(find.text(T.pairAgain));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '654321');
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await settle(tester);
+      expect(find.text(T.pairingWrong), findsNothing);
+      expect(find.text(T.pairAgain), findsNothing);
+      expect(await PairingStore.load('abc123'), '654321');
+      await tester.tap(find.text('Use this voice'));
+      await settle(tester);
+      expect(find.textContaining('Done.'), findsOneWidget);
+      expect(device.sent, hasLength(_sentences.length));
+      PairingStore.close();
+    }
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('what it says of the device', (tester) async {
