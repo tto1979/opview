@@ -10,12 +10,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 0
 
       # The app tells by pubspec.yaml's version whether the device's TOP wants a newer one: released as v0.2.2 with 0.2.1 in it,
       # it would ask for 0.2.2 again after every install
@@ -39,37 +35,42 @@ jobs:
       # TOP: like CI, the golden screenshots are the Screenshots workflow's (a few pixels change with Flutter versions)
       - run: flutter test --exclude-tags golden
 
-      # TOP: sign with topview's key, so a new APK installs over the old one. The key is in the repo encrypted
-      # (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE.
-      # Without it no release: CI's throwaway key would do, but nobody could install that APK over the one they have.
-      - name: Signing key
-        env:
-          PASSPHRASE: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
-        run: |
-          if [ -z "$PASSPHRASE" ]; then
-            echo "::error::no TOPVIEW_KEY_PASSPHRASE secret (Settings > Secrets > Actions): not released, the APK wouldn't be signed with topview's key"
-            exit 1
-          fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/app/topview.jks.enc -out android/app/topview.jks -pass env:PASSPHRASE
-          printf 'storeFile=topview.jks\nstorePassword=%s\nkeyAlias=topview\nkeyPassword=%s\n' "$PASSPHRASE" "$PASSPHRASE" > android/key.properties
-
       - run: flutter build apk --release $(scripts/version_defines.sh)
 
-      - name: Check the signature
-        run: |
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          certs=$("$bt"/apksigner verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk)
-          echo "$certs"
-          if ! grep -q "certificate DN: CN=topview," <<< "$certs"; then
-            echo "::error::not signed with topview's key: not released"
-            exit 1
-          fi
+      # signed in the next job
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-signed-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+
+  # what has the key and may publish: runs none of the app's packages
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: debug-signed-apk
+
+      # Without topview's key no release: nobody could install that APK over the one they have
+      - uses: ./.github/actions/sign
+        with:
+          apk: app-release.apk
+          passphrase: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
+          release: 'true'
 
       - name: Rename APK
         id: apk
         run: |
           version="${GITHUB_REF_NAME#v}"
-          cp build/app/outputs/flutter-apk/app-release.apk "topview-${version}.apk"
+          cp app-release.apk "topview-${version}.apk"
           echo "name=topview-${version}.apk" >> "$GITHUB_OUTPUT"
 
       # TOP: an annotated tag's message is the release notes, else the commits since the previous tag

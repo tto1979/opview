@@ -192,7 +192,11 @@ class MainActivity: FlutterActivity() {
                     }
                     "speak" -> {
                         val voice = reminderVoice ?: ReminderVoice(this).also { reminderVoice = it }
-                        voice.speak(call.argument<String>("text") ?: "", call.argument<Boolean>("chinese") == true) { result.success(it) }
+                        voice.speak(
+                            call.argument<String>("text") ?: "",
+                            chinese = call.argument<Boolean>("chinese") == true,
+                            online = call.argument<Boolean>("online") == true,
+                        ) { result.success(if (it == ReminderVoice.Answer.ONLY_ONLINE) "online" else it == ReminderVoice.Answer.HEARD) }
                     }
                     "background" -> {
                         if (call.argument<Boolean>("on") == true) {

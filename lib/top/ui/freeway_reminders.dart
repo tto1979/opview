@@ -15,7 +15,7 @@ class FreewayReminders extends StatelessWidget {
 
   Future<void> _listen(BuildContext context) async {
     if (await Reminders.instance.tell(_sample) || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.voiceMissing), duration: const Duration(seconds: 8)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Reminders.instance.onlyOnline ? T.voiceOnlyOnline : T.voiceMissing), duration: const Duration(seconds: 8)));
   }
 
   @override
@@ -38,6 +38,13 @@ class FreewayReminders extends StatelessWidget {
                   subtitle: Text(T.freewayVoiceHint),
                   value: settings.voice,
                   onChanged: (on) => settings.voice = on,
+                ),
+              if (settings.speaks)
+                SwitchListTile(
+                  title: Text(T.freewayVoiceOnline),
+                  subtitle: Text(T.freewayVoiceOnlineHint),
+                  value: settings.online,
+                  onChanged: (on) => settings.online = on,
                 ),
               if (settings.freewaySounds)
                 Padding(

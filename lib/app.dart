@@ -11,6 +11,7 @@ import 'package:opview/services/connection_manager.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
@@ -74,7 +75,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _uiState.onReminder = (reminder) {
       if (Reminders.instance.sounds) Reminders.instance.play(reminder);
     };
-    _uiState.onFreewayNotice = Reminders.instance.tell;
+    _uiState.onFreewayNotice = _onFreewayNotice;
     _uiState
       ..addListener(_tellToStay)
       ..addListener(_closeOffer)
@@ -178,6 +179,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     final context = _navigatorKey.currentContext;
     if (!mounted || context == null || !context.mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.noPairing(host)), duration: const Duration(seconds: 10)));
+  }
+
+  /// not spoken, as the phone's voice is only online: said once, not while another app is in front
+  Future<void> _onFreewayNotice(FreewayNotice notice) async {
+    if (await Reminders.instance.tell(notice) || !mounted || _left || !await Reminders.instance.tellOnlyOnline()) return;
+    final context = _navigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.voiceOnlyOnline), duration: const Duration(seconds: 10)));
   }
 
   Future<void> _pairLiveView(String host) async {

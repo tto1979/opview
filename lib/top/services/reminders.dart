@@ -19,6 +19,8 @@ class Reminders extends ChangeNotifier {
   bool _sound = true;
   bool _drops = true;
   bool _voice = true;
+  bool _online = false; // the words say where the car is
+  bool _onlyOnline = false;
   bool _background = false; // it costs battery, and changes what leaving topview does
   bool _notifies = true; // Android shows topview's notifications
 
@@ -35,6 +37,12 @@ class Reminders extends ChangeNotifier {
 
   /// what's ahead on the freeway, spoken
   bool get voice => _voice;
+
+  /// may be made by the phone's speech service on the internet, without a voice for it on the phone
+  bool get online => _online;
+
+  /// what was last to be spoken wasn't, for that
+  bool get onlyOnline => _onlyOnline;
   bool get background => _background;
 
   /// turned on, and not running: its notification says it runs, and stops it. Android shows none of topview's
@@ -60,6 +68,7 @@ class Reminders extends ChangeNotifier {
     _sound = prefs.getBool('reminder_sound') ?? true;
     _drops = prefs.getBool('reminder_speed_drop') ?? true;
     _voice = prefs.getBool('reminder_freeway_voice') ?? true;
+    _online = prefs.getBool('reminder_voice_online') ?? false;
     _background = prefs.getBool('reminder_background') ?? false;
     _notifies = true;
     notifyListeners();
@@ -86,6 +95,7 @@ class Reminders extends ChangeNotifier {
   set sound(bool on) => _set('reminder_sound', _sound = on);
   set drops(bool on) => _set('reminder_speed_drop', _drops = on);
   set voice(bool on) => _set('reminder_freeway_voice', _voice = on);
+  set online(bool on) => _set('reminder_voice_online', _online = on);
 
   set background(bool on) {
     _set('reminder_background', _background = on);
@@ -102,12 +112,21 @@ class Reminders extends ChangeNotifier {
   /// the freeway's: spoken with the voice on, else a sound for a drop in speed, also when the phone can't speak. False then
   Future<bool> tell(FreewayNotice notice) async {
     if (speaks) {
-      final spoken = await _call('speak', {'text': notice.spoken, 'chinese': T.zh});
+      final spoken = await _call('speak', {'text': notice.spoken, 'chinese': T.zh, 'online': _online});
+      _onlyOnline = spoken == 'online';
       if (spoken == true) return true;
     }
     if (notice.isDrop) await _call('play', 'speedDrop');
     return !speaks;
   }
+
+  /// that nothing is spoken for that: said once on this phone
+  Future<bool> tellOnlyOnline() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _onlyOnline && !(prefs.getBool(_onlineTold) ?? false) && await prefs.setBool(_onlineTold, true);
+  }
+
+  static const _onlineTold = 'reminder_voice_online_told';
 
   /// whether to stay connected when the app is left from now on. Said before it is: Android starts the service for it
   /// only while the app is still on the screen

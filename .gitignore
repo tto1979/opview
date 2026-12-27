@@ -52,6 +52,6 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# TOP: the decrypted signing key and its settings (CI writes them, never commit)
+# TOP: the decrypted signing key and its settings, never commit
 /android/key.properties
 /android/app/topview.jks

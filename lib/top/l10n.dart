@@ -462,11 +462,19 @@ class T {
           'it says. Watch the car ahead yourself.');
   static String get freewayVoice => _t('路況語音播報（這支手機）', 'Traffic spoken (this phone)');
   static String get freewayVoiceHint => _t(
-      '唸出前方的壅塞（5 公里前）、事故和散落物（3 公里和 800 公尺前）、封閉（10 公里和 2 公里前），以及占用車道的施工、故障車、管制（2 公里前）。車速驟降也改用語音。用手機的文字轉語音，從手機喇叭播放；手機裡沒有離線語音時，由手機的語音服務上網合成，播報的文字（路段和路況）會傳給它。',
+      '唸出前方的壅塞（5 公里前）、事故和散落物（3 公里和 800 公尺前）、封閉（10 公里和 2 公里前），以及占用車道的施工、故障車、管制（2 公里前）。車速驟降也改用語音。用手機的文字轉語音，從手機喇叭播放。',
       'Says what is ahead: jams (from 5 km), accidents and debris (from 3 km and 800 m), closures (from 10 and 2 km), and '
           'roadworks that block a lane, broken-down cars and restrictions (from 2 km). A drop in speed is spoken too. With '
-          'the phone\'s text-to-speech, from its own speaker. Without an offline voice on the phone, its speech service makes it '
-          'online, and is sent the words (the stretch of road and what is there).');
+          'the phone\'s text-to-speech, from its own speaker.');
+  static String get freewayVoiceOnline => _t('沒有離線語音時上網合成', 'Voice from the internet');
+  static String get freewayVoiceOnlineHint => _t(
+      '由手機的語音服務上網合成，要唸的文字（哪個路段、前方有什麼）會傳給它。關閉時只用手機裡的離線語音；沒有離線語音的話，車速驟降改用提示音，其他路況不唸。離線語音可以在手機設定的「文字轉語音」下載。',
+      'Without an offline voice on the phone, its speech service makes it online, and is sent the words (the stretch of road and what is there). '
+          'With this off only an offline voice is used; without one a drop in speed has a sound instead, and the rest isn\'t said. Get an offline '
+          'voice in the phone\'s text-to-speech settings.');
+  static String get voiceOnlyOnline => _t('這支手機沒有離線語音，路況沒有唸出來。請到手機設定的「文字轉語音」下載，或在國道即時路況的設定打開「沒有離線語音時上網合成」。',
+      'This phone has no offline voice, the traffic isn\'t spoken. Get one in its text-to-speech settings, or turn on "Voice from the internet" under the '
+          'freeway traffic\'s settings.');
   static String get tryIt => _t('試聽', 'Listen');
 
   // the speed camera's words on the device in this phone's voice (camera_voice_page.dart)

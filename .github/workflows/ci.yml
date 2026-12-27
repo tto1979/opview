@@ -36,28 +36,9 @@ jobs:
 
       - uses: ./.github/actions/flutter
 
-      # TOP: sign with topview's key, so a new APK installs over the old one. The key is in the repo encrypted
-      # (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE.
-      # Without the secret (forks, dependabot) a throwaway key, through the same signing setup (like the debug key,
-      # its APKs don't install over each other). Check APK below shows which: CN=topview or CN=throwaway.
-      - name: Signing key
-        env:
-          PASSPHRASE: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
-        run: |
-          if [ -n "$PASSPHRASE" ]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/app/topview.jks.enc -out android/app/topview.jks -pass env:PASSPHRASE
-            echo "topview key"
-          else
-            PASSPHRASE="throwaway$RANDOM$RANDOM$RANDOM"
-            keytool -genkeypair -keystore android/app/topview.jks -storetype PKCS12 -alias topview -keyalg RSA -keysize 2048 \
-              -validity 3650 -dname "CN=throwaway" -storepass "$PASSPHRASE" -keypass "$PASSPHRASE" > /dev/null
-            echo "no TOPVIEW_KEY_PASSPHRASE secret: throwaway key"
-          fi
-          printf 'storeFile=topview.jks\nstorePassword=%s\nkeyAlias=topview\nkeyPassword=%s\n' "$PASSPHRASE" "$PASSPHRASE" > android/key.properties
-
       - run: flutter build apk --release $(scripts/version_defines.sh)
 
-      # package info, signatures and alignment of what gets installed
+      # package info of what gets installed
       - name: Check APK
         run: |
           ls -la build/app/outputs/flutter-apk/
@@ -65,8 +46,6 @@ jobs:
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $bt"
           "$bt"/aapt2 dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|application:|launchable-activity|native-code)"
-          "$bt"/apksigner verify --verbose --print-certs "$apk"
-          "$bt"/zipalign -c -P 16 4 "$apk" && echo "zipalign: ok"
           unzip -l "$apk" | grep -E "AndroidManifest|classes|lib/|mipmap-anydpi" | head -20
           # the commit the app shows with its version is in its code
           unzip -p "$apk" lib/arm64-v8a/libapp.so > /tmp/libapp.so
@@ -81,10 +60,33 @@ jobs:
             exit 1
           fi
 
+      # signed in the next job
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-signed-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+
+  # "topview-apk": the one to install
+  sign-android:
+    needs: build-android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: debug-signed-apk
+
+      - uses: ./.github/actions/sign
+        with:
+          apk: app-release.apk
+          passphrase: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: topview-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: app-release.apk
 
   build-ios:
     needs: test

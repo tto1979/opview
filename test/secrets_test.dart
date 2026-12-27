@@ -109,6 +109,20 @@ void main() {
     await PairingStore.save('abc123', '654321', address: _mine, key: _key);
     PairingStore.close();
     expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('654321', _key));
+    // the keychain doesn't let go of them at first: not taken either, now or once it's opened again with settings of its own
+    keychain = {..._paired};
+    SharedPreferences.setMockInitialValues({});
+    PairingStore.close();
+    broken = true;
+    await PairingStore.moveOut();
+    expect(await PairingStore.load('abc123'), isNull);
+    await (await SharedPreferences.getInstance()).setString('last_known_host', _mine);
+    PairingStore.close();
+    expect(await PairingStore.load('abc123'), isNull);
+    broken = false;
+    expect(await PairingStore.load('abc123'), isNull);
+    expect(keychain, isEmpty);
+    await PairingStore.save('abc123', '654321', address: _mine, key: _key);
     // not deleted, only a newer topview than the one that kept them: it has settings
     PairingStore.close();
     SharedPreferences.setMockInitialValues({'last_known_host': _mine});

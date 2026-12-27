@@ -18,21 +18,30 @@ class Secrets {
   static String _over(String key) => '${key}_over';
 
   static const _installed = 'opview_installed';
-  static Future<void>? _looked;
+  static Future<bool>? _looking;
 
-  /// an iPhone's keychain has it still after the app was deleted: nothing of that for one that's installed anew, which has no settings at all
-  static Future<void> _forget(SharedPreferences prefs) => _looked ??= () async {
-        if (prefs.getBool(_installed) ?? false) return;
-        if (prefs.getKeys().isEmpty && !(await _ask<bool>('clear', '') ?? false)) return;
-        await prefs.setBool(_installed, true);
-      }();
+  /// whether what's in the keychain is this topview's. An iPhone's still has it after the app was deleted: none of that for one that's installed
+  /// anew, which has no settings at all. While the keychain doesn't let go of it (tried each time), it's as if there were no keychain
+  static Future<bool> _ours(SharedPreferences prefs) async {
+    if (prefs.getBool(_installed) ?? false) return true;
+    return _looking ??= _look(prefs).whenComplete(() => _looking = null);
+  }
+
+  static Future<bool> _look(SharedPreferences prefs) async {
+    if (prefs.getBool(_installed) == false || prefs.getKeys().isEmpty) {
+      await prefs.setBool(_installed, false); // it has settings by the next time
+      if (!(await _ask<bool>('clear', '') ?? false)) return false;
+    }
+    await prefs.setBool(_installed, true);
+    return true;
+  }
 
   static Future<String?> read(String key) async {
     final prefs = await SharedPreferences.getInstance();
     if (!_keychain) return prefs.getString(key);
-    await _forget(prefs);
+    final ours = await _ours(prefs);
     if (_untilClosed.containsKey(key)) return _untilClosed[key];
-    if (prefs.getBool(_over(key)) ?? false) return null;
+    if (!ours || (prefs.getBool(_over(key)) ?? false)) return null;
     final kept = await _ask<String>('read', key);
     if (kept != null) return kept;
     // from a topview before this: moved there
@@ -52,8 +61,7 @@ class Secrets {
       }
       return;
     }
-    await _forget(prefs);
-    if (await _ask<bool>('write', key, value) ?? false) {
+    if (await _ours(prefs) && (await _ask<bool>('write', key, value) ?? false)) {
       _untilClosed.remove(key);
       await prefs.remove(_over(key));
     } else {
@@ -68,7 +76,7 @@ class Secrets {
   static Future<void> moveOut(bool Function(String key) secret) async {
     if (!_keychain) return;
     final prefs = await SharedPreferences.getInstance();
-    await _forget(prefs);
+    await _ours(prefs);
     for (final key in prefs.getKeys().where((key) => secret(key) && prefs.get(key) is String).toList()) {
       await read(key);
       await prefs.remove(key); // one the keychain had already
@@ -89,6 +97,6 @@ class Secrets {
   /// as if the app were closed (tests)
   static void close() {
     _untilClosed.clear();
-    _looked = null;
+    _looking = null;
   }
 }

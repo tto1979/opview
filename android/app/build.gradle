@@ -4,8 +4,8 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
-// TOP: topview's own key when CI decrypted it (android/key.properties, see .github/workflows/ci.yml), so a new APK
-// installs over the old one. Without it (local builds, forks, dependabot) the debug key.
+// TOP: a key of one's own from android/key.properties, else the debug key. Also in CI, which signs the APK with topview's key in
+// a job after this (.github/actions/sign)
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {

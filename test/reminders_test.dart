@@ -194,7 +194,7 @@ void main() {
 
   group('the settings', () {
     late List<MethodCall> calls;
-    late bool speaks; // the phone has a voice for it
+    late Object speaks; // whether the phone has a voice for it, or 'online'
     late bool? notifies; // topview's notifications show
     setUp(() {
       calls = [];
@@ -345,7 +345,7 @@ void main() {
       await tester.tap(find.text(T.tryIt));
       await tester.pumpAndSettle();
       expect(calls.single.method, 'speak');
-      expect(calls.single.arguments, {'text': '注意，前方1.2公里車速驟降到時速25公里，請提早減速', 'chinese': true});
+      expect(calls.single.arguments, {'text': '注意，前方1.2公里車速驟降到時速25公里，請提早減速', 'chinese': true, 'online': false});
       expect(find.text(T.voiceMissing), findsNothing);
 
       calls.clear();
@@ -367,6 +367,33 @@ void main() {
       expect(await Reminders.instance.tell(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000))), isFalse);
       expect([for (final c in calls) c.method], ['speak']);
       await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+
+    testWidgets('a voice that is only online: once it is allowed, the words say where the car is', (tester) async {
+      await show(tester, freeway: true);
+      speaks = 'online';
+      await tester.tap(find.text(T.tryIt));
+      await tester.pump();
+      expect([for (final c in calls) c.method], ['speak', 'play']); // a sound instead
+      expect(find.text(T.voiceOnlyOnline), findsOneWidget);
+      expect(find.text(T.voiceMissing), findsNothing);
+      expect([await Reminders.instance.tellOnlyOnline(), await Reminders.instance.tellOnlyOnline()], [true, false]); // while driving: once
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+
+      expect(isOn(tester, T.freewayVoiceOnline), isFalse);
+      await tester.tap(toggle(T.freewayVoiceOnline));
+      await tester.pumpAndSettle();
+      await Reminders.instance.load();
+      expect(isOn(tester, T.freewayVoiceOnline), isTrue);
+      calls.clear();
+      speaks = true;
+      await tester.tap(find.text(T.tryIt));
+      await tester.pumpAndSettle();
+      expect((calls.single.arguments as Map)['online'], isTrue);
+      expect(Reminders.instance.onlyOnline, isFalse);
+      await tester.tap(toggle(T.freewayVoice)); // nothing to make then
+      await tester.pumpAndSettle();
+      expect(toggle(T.freewayVoiceOnline), findsNothing);
     });
 
     testWidgets('iOS: what is on the screen, neither sound nor background', (tester) async {
