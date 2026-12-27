@@ -85,7 +85,8 @@ void main() {
       expect(device.codes, isEmpty);
       await tester.tap(find.text(T.cancel));
       await tester.pumpAndSettle();
-      expect((paired, device.codes), (false, isEmpty));
+      expect(paired, isFalse);
+      expect(device.codes, isEmpty);
       await ask(tester, device);
       await tester.tap(find.widgetWithText(FilledButton, T.ok));
       await tester.pumpAndSettle();
