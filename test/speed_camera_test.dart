@@ -108,6 +108,12 @@ void main() {
         s.applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchAverage': average * _kph}});
         expect((s.stretchOverspeed, s.stretchAverageText()), (over, text));
       }
+      // with the offset set for limits, as the speed now is
+      s.applyLongitudinalPlanTOP(_plan(offset: 5));
+      for (final (average, over) in [(75.0, false), (76.0, true)]) {
+        s.applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchAverage': average * _kph}});
+        expect(s.stretchOverspeed, over);
+      }
       // one whose limit isn't known: the road's, or none is too fast
       final unknown = TopState()..applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchLimit': 0.0, 'stretchAverage': 71 * _kph}});
       expect(unknown.stretchOverspeed, isFalse);

@@ -533,9 +533,11 @@ class TopState {
     return ownSign || limit <= 0 || '$limit' == speedLimitText ? average : '$average/$limit';
   }
 
+  /// on average, with the offset set for limits, as cameraOverspeed and the device's voice
   bool get stretchOverspeed {
-    final limit = roundHalfEven(_orRoadLimit(stretchLimit) * _conv);
-    return limit > 0 && roundHalfEven(stretchAverage * _conv) > limit;
+    final limit = _orRoadLimit(stretchLimit);
+    return limit > 0 &&
+        roundHalfEven(stretchAverage * _conv) > roundHalfEven((limit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv);
   }
 
   int get speedLimitFinalLastDisplay => roundHalfEven(speedLimitFinalLast * _conv);
