@@ -332,11 +332,14 @@ class TopHudLayer extends StatelessWidget {
       if (topPulse(top.preActiveSince)) _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
       // what's ahead all the same, and doesn't blink with it
       if (top.cameraSignShown()) {
-        return _signBox(out, context, sign, top.cameraTextAndLimit, top.countdownText(top.cameraDistance));
+        return _signBox(out, context, sign, top.cameraTextAndLimit, top.countdownText(top.cameraDistance),
+            color: top.cameraOverspeed(uiState.displaySpeed) ? TopColors.stretchRed : null);
       }
-      return top.stretchShown() ? _stretch(out, context, sign) : sign.bottom;
+      return top.stretchShown() ? _stretch(out, context, sign, ownSign: false) : sign.bottom;
     }
-    final overCamera = top.cameraOverspeed(uiState.displaySpeed) ? TopColors.red : TopColors.black;
+    final overCamera = top.cameraOverspeed(uiState.displaySpeed)
+        ? TopColors.red
+        : (top.cameraLimitStale ? TopColors.overrideGrey : TopColors.black);
     if (top.cameraSignShown()) {
       _signOf(out, sign, top.cameraLimitText, overCamera, '');
       return _signBox(out, context, sign, top.cameraText, top.countdownText(top.cameraDistance));
@@ -347,7 +350,7 @@ class TopHudLayer extends StatelessWidget {
     }
     if (!top.roadSignShown()) return null;
     _signOf(out, sign, top.speedLimitText, _limitColor(), top.speedLimitOffsetText);
-    if (top.stretchShown()) return _stretch(out, context, sign);
+    if (top.stretchShown()) return _stretch(out, context, sign, ownSign: false);
     if (top.showSpeedLimitAhead) {
       return _signBox(out, context, sign, T.ahead, '${top.speedLimitAheadDisplay}', note: top.aheadDistanceText);
     }
@@ -436,18 +439,25 @@ class TopHudLayer extends StatelessWidget {
     return y + h;
   }
 
-  /// 區間測速, below the sign: the average speed since its start, and what's left of it, counted down to its end
-  double _stretch(List<Widget> out, BuildContext context, Rect sign) {
+  /// 區間測速, below the sign ([ownSign]: its own, that's red when the car is too fast now; else its title is): the average speed since
+  /// its start, and what's left of it, counted down to its end
+  double _stretch(List<Widget> out, BuildContext context, Rect sign, {bool ownSign = true}) {
     final top = uiState.top;
+    final average = top.stretchAverageText(ownSign: ownSign);
+    final titleColor = !ownSign && top.cameraOverspeed(uiState.displaySpeed) ? TopColors.stretchRed : const Color(0xFFC8C8C8);
     final left = T.left(top.countdownText(top.stretchLeft));
-    final widest = max(_widthOf(context, T.averageSpeed, 40, FontWeight.w600), _widthOf(context, left, 46, FontWeight.w700));
+    final widest = [
+      _widthOf(context, T.averageSpeed, 40, FontWeight.w600),
+      _widthOf(context, average, 76, FontWeight.w700),
+      _widthOf(context, left, 46, FontWeight.w700),
+    ].reduce(max);
     final w = max(170.0, widest + 32);
     final y = sign.bottom + 10;
     out.add(_box(_r(sign.center.dx - w / 2, y, w, 184),
         color: const Color(0xB4000000), radius: 16, border: const Color(0x64FFFFFF), borderWidth: 3));
     final cx = sign.center.dx;
-    out.add(_textAt(T.averageSpeed, cx, y + 8, 40, const Color(0xFFC8C8C8), FontWeight.w600));
-    out.add(_textAt(top.stretchAverageText, cx, y + 50, 76, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
+    out.add(_textAt(T.averageSpeed, cx, y + 8, 40, titleColor, FontWeight.w600));
+    out.add(_textAt(average, cx, y + 50, 76, top.stretchOverspeed ? TopColors.stretchRed : TopColors.white, FontWeight.w700));
     out.add(_textAt(left, cx, y + 128, 46, TopColors.white, FontWeight.w700));
     return y + 184;
   }

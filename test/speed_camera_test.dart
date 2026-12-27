@@ -106,8 +106,13 @@ void main() {
       expect([59.0, 61.0].map(s.cameraOverspeed).toList(), [false, true]);
       for (final (average, over, text) in [(0.0, false, '--'), (70.0, false, '70'), (71.0, true, '71')]) {
         s.applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchAverage': average * _kph}});
-        expect((s.stretchOverspeed, s.stretchAverageText), (over, text));
+        expect((s.stretchOverspeed, s.stretchAverageText()), (over, text));
       }
+      // one whose limit isn't known: the road's, or none is too fast
+      final unknown = TopState()..applyLiveMapDataTOP({'speedCamera': {..._stretch, 'stretchLimit': 0.0, 'stretchAverage': 71 * _kph}});
+      expect(unknown.stretchOverspeed, isFalse);
+      unknown.applyLongitudinalPlanTOP(_plan());
+      expect((unknown.stretchOverspeed, unknown.stretchAverageText(ownSign: false)), (true, '71'));
       // the stretch's limit on the sign, by the speed now
       s.applyLongitudinalPlanTOP(_plan());
       s.applyLiveMapDataTOP({'speedCamera': _stretch});
@@ -128,6 +133,14 @@ void main() {
       // the road's, where that is
       s.applyLongitudinalPlanTOP(_plan(limit: 50));
       expect((s.cameraLimitText, s.cameraOverspeed(50), s.cameraOverspeed(51)), ('50', false, true));
+      expect(s.cameraLimitStale, isFalse);
+      // only the last one known: grey, as the road's sign is then. Not the camera's own
+      final plan = _plan(limit: 50);
+      ((plan['speedLimit'] as Map)['resolver'] as Map)['speedLimitValid'] = false;
+      s.applyLongitudinalPlanTOP(plan);
+      expect((s.cameraLimitText, s.cameraLimitStale), ('50', true));
+      s.applyLiveMapDataTOP({'speedCamera': _ahead});
+      expect(s.cameraLimitStale, isFalse);
       T.zh = true;
       expect(s.cameraText, '移動測速');
       for (final (average, text) in [(false, '測速照相'), (true, '區間測速')]) {
@@ -246,8 +259,25 @@ void main() {
         expect(find.text('480m'), findsOneWidget);
         expect(find.text('60'), findsNothing);
       }
+      // its box is red for its limit, that no sign shows
+      for (final (speed, over) in [(59.0, false), (61.0, true)]) {
+        await pump(tester, _ahead, plan: _plan(active: false, state: 'preActive'), speed: speed);
+        expect(color(tester, 'CAMERA 60') == TopColors.stretchRed, over);
+      }
       await pump(tester, _stretch, plan: _plan(active: false, state: 'preActive'));
       expect(find.text('AVG SPEED'), findsOneWidget);
+      expect(find.text('66'), findsOneWidget); // the sign's is 70 too
+    });
+
+    testWidgets('區間測速 below the road\'s sign: its limit with the average, when that\'s another', (tester) async {
+      for (final plan in [_plan(limit: 90, active: false, state: 'preActive'), _plan(limit: 90)]) {
+        for (final (speed, over) in [(70.0, false), (71.0, true)]) {
+          await pump(tester, _stretch, hud: {'speed_limit_sign': 'always'}, plan: plan, speed: speed);
+          expect(find.text('66/70'), findsOneWidget);
+          expect(color(tester, '66/70'), TopColors.white);
+          expect(color(tester, 'AVG SPEED') == TopColors.stretchRed, over);
+        }
+      }
     });
 
     testWidgets('區間測速: the sign stays, with the average and what\'s left', (tester) async {

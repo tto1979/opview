@@ -471,11 +471,15 @@ class TopState {
   int? assistLimit([double? now]) =>
       assistActive && hasSpeedLimit && !(roadSignShown(now) && !cameraSignShown(now)) ? speedLimitFinalLastDisplay : null;
 
-  /// one that isn't known (a mobile one's place): the road's, for as long as it's ahead, up to a minute
-  double get _signLimit {
-    final limit = _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
-    return limit > 0 || !hasSpeedLimit ? limit : speedLimitLast;
-  }
+  /// a camera's. One that isn't known (a mobile one's place): the road's, for as long as it's ahead, up to a minute
+  double _orRoadLimit(double limit) => limit > 0 || !hasSpeedLimit ? limit : speedLimitLast;
+
+  double get _ownLimit => _stretch && !_cameraFirst ? stretchLimit : cameraLimit;
+
+  double get _signLimit => _orRoadLimit(_ownLimit);
+
+  /// the road's limit in its place, and only the last one known: as the road's sign, grey
+  bool get cameraLimitStale => speedLimitStale && _ownLimit <= 0;
 
   /// on the sign: the limit of the camera ahead, or the stretch's
   String get cameraLimitText => _signLimit > 0 ? '${roundHalfEven(_signLimit * _conv)}' : '---';
@@ -503,9 +507,17 @@ class TopState {
       _signLimit > 0 &&
       roundHalfEven((_signLimit + (speedLimitOffset > 0 ? speedLimitOffset : 0)) * _conv) < roundHalfEven(speed);
 
-  String get stretchAverageText => stretchAverage > 0 ? '${roundHalfEven(stretchAverage * _conv)}' : '--';
+  /// [ownSign]: the sign above it has the stretch's limit. The road's otherwise: with its limit when that's another, 66/70
+  String stretchAverageText({bool ownSign = true}) {
+    final average = stretchAverage > 0 ? '${roundHalfEven(stretchAverage * _conv)}' : '--';
+    final limit = roundHalfEven(stretchLimit * _conv);
+    return ownSign || limit <= 0 || '$limit' == speedLimitText ? average : '$average/$limit';
+  }
 
-  bool get stretchOverspeed => roundHalfEven(stretchAverage * _conv) > roundHalfEven(stretchLimit * _conv);
+  bool get stretchOverspeed {
+    final limit = roundHalfEven(_orRoadLimit(stretchLimit) * _conv);
+    return limit > 0 && roundHalfEven(stretchAverage * _conv) > limit;
+  }
 
   int get speedLimitFinalLastDisplay => roundHalfEven(speedLimitFinalLast * _conv);
 
