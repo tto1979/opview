@@ -23,42 +23,19 @@ String deviceProof(String key, String nonce, String address) {
   return Hmac(sha256, bytes).convert(utf8.encode('opview $nonce $address')).toString();
 }
 
-typedef Lookup = Future<List<String>> Function(String host);
-
-/// who's asked by lookUp(): the phone, tests have one of their own
-@visibleForTesting
-Lookup resolver = _resolve;
-
-/// the addresses of a name, none when it isn't known
-Future<List<String>> lookUp(String host) => resolver(host);
-
-Future<List<String>> _resolve(String host) async {
-  try {
-    final found = await InternetAddress.lookup(host, type: InternetAddressType.IPv4).timeout(const Duration(seconds: 2));
-    return [for (final a in found) a.address];
-  } catch (_) {
-    return const [];
-  }
-}
-
 /// who answered /api/init
 class Answerer {
-  final String host; // as it was asked
+  final String address; // where it was asked
   final String nonce;
   final String? proof; // null: a TOP version without it, or not the device
 
-  const Answerer({required this.host, required this.nonce, this.proof});
+  const Answerer({required this.address, required this.nonce, this.proof});
 
-  /// the address at which it proved to be the device with [key], null when it didn't. What's for the device goes there, not to a name that
-  /// could be another's the next time
-  Future<String?> provenWith(String key, {Lookup lookup = lookUp}) async {
+  /// whether it proved there to be the device with [key]
+  bool provenWith(String key) {
     final proof = this.proof;
-    if (proof == null || !isDeviceKey(key)) return null;
-    final address = InternetAddress.tryParse(host)?.address;
-    for (final a in address != null ? [address] : await lookup(host)) {
-      if (proof == deviceProof(key, nonce, a)) return a;
-    }
-    return null;
+    if (proof == null || !isDeviceKey(key)) return false;
+    return proof == deviceProof(key, nonce, InternetAddress.tryParse(address)?.address ?? address);
   }
 }
 
@@ -66,9 +43,32 @@ class Answerer {
 // top/system/local_host.py: the device takes no other)
 final _localName = RegExp(r'^(?=.*[a-z])[a-z0-9_-]+(\.(local|lan|home|home\.arpa|localdomain|internal))?\.?$', caseSensitive: false);
 
-/// whether a [host] that isLocalHost is there: a name can be of an address elsewhere. One that isn't known here isn't found either
-Future<bool> staysLocal(String host, Lookup lookup) async =>
-    InternetAddress.tryParse(host) != null || (await lookup(host)).every(isLocalHost);
+typedef Lookup = Future<List<String>> Function(String host);
+
+/// who's asked by lookUp(): the phone, tests have one of their own
+@visibleForTesting
+Lookup resolver = _resolve;
+
+/// the addresses of a name, none when it isn't known. IPv4, as everything of the device's
+Future<List<String>> lookUp(String host) => resolver(host);
+
+Future<List<String>> _resolve(String host) async {
+  try {
+    final found = await InternetAddress.lookup(host, type: InternetAddressType.IPv4).timeout(const Duration(seconds: 4));
+    return [for (final a in found) a.address];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// where [host] is on the phone's own network. It's asked there from then on, not by its name: that could be another's address the next time.
+/// Empty: a name nobody knows. Null: it's somewhere else, or one of its addresses is
+Future<List<String>?> addressesOf(String host, Lookup lookup) async {
+  if (!isLocalHost(host)) return null;
+  if (InternetAddress.tryParse(host) != null) return [host];
+  final found = await lookup(host);
+  return found.every((a) => InternetAddress.tryParse(a) != null && isLocalHost(a)) ? found : null;
+}
 
 /// an address or a name of the phone's own network. The device is reached without encryption: not over the internet
 bool isLocalHost(String host) {

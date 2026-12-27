@@ -53,6 +53,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
 
   String _why(ApiException e) {
     _unpaired = e.unpaired;
+    if (e.unpaired) unawaited(PairingStore.clear(widget.api.deviceKey)); // it isn't the device's any more
     return _reason(e);
   }
 

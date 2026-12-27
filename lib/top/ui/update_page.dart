@@ -96,6 +96,7 @@ class _UpdatePageState extends State<UpdatePage> {
       unawaited(_offerTopview(status));
       return true;
     } on ApiException catch (e) {
+      if (e.unpaired) await PairingStore.clear(widget.api.deviceKey); // it isn't the device's any more
       if (!mounted || look != _look) return false;
       setState(() {
         if (e.status == 404) {

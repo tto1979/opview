@@ -72,12 +72,23 @@ class TopLive {
       : _client = client ?? http.Client(),
         _lookup = lookup;
 
+  /// from the last check: where the device is, for all that goes to it from then on (addressesOf)
+  String address = '';
+
   /// before connecting: TOP or not, which messages to ask for
   Future<void> check(String host) async {
-    if (!await staysLocal(host, _lookup)) throw Exception('$host is not on this network');
+    final addresses = await addressesOf(host, _lookup);
+    if (addresses == null || addresses.isEmpty) throw Exception('$host is not on this network');
     final nonce = newNonce();
-    final top = await _fetchTop(host, nonce: nonce);
-    kept = top == null ? const KeptPairing() : await _keptOf(host, top, nonce);
+    address = addresses.first;
+    Map<String, dynamic>? top;
+    for (final a in addresses) {
+      top = await _fetchTop(host, a, nonce: nonce);
+      if (top == null) continue;
+      address = a;
+      break;
+    }
+    kept = top == null ? const KeptPairing() : await _keptOf(host, address, top, nonce);
     applyTopHud(uiState, top == null ? null : _hud(top));
     extraBridgeServices = top != null ? topBridgeServices : const [];
     streamPairing = top?['stream_pairing'] == true;
@@ -85,23 +96,26 @@ class TopLive {
     cameraSwitch = top?['camera_switch'] == true;
   }
 
-  Future<KeptPairing> _keptOf(String host, Map<String, dynamic> top, String nonce) => PairingStore.forDevice(
-      pairingKey('${top['dongle_id'] ?? ''}', host), Answerer(host: host, nonce: nonce, proof: proofOf(top)),
-      lookup: _lookup);
+  Future<KeptPairing> _keptOf(String host, String address, Map<String, dynamic> top, String nonce) => PairingStore.forDevice(
+      pairingKey('${top['dongle_id'] ?? ''}', host), Answerer(address: address, nonce: nonce, proof: proofOf(top)));
 
   /// whether the device there is one this phone was paired with. Nothing of the last check changes
   Future<bool> isPaired(String host) async {
     final nonce = newNonce();
-    final top = await _fetchTop(host, nonce: nonce, parked: false);
-    return top != null && (await _keptOf(host, top, nonce)).code != null;
+    for (final a in await addressesOf(host, _lookup) ?? const <String>[]) {
+      final top = await _fetchTop(host, a, nonce: nonce, parked: false);
+      if (top != null) return (await _keptOf(host, a, top, nonce)).code != null;
+    }
+    return false;
   }
 
   /// while connected: display settings changed on the device show up within a few seconds
   void start(String host) {
     stop();
     if (!uiState.top.isTop) return;
+    final at = address;
     _timer = Timer.periodic(_refreshInterval, (_) async {
-      final hud = await fetchHud(host);
+      final hud = await fetchHud(host, at);
       if (hud != null) applyTopHud(uiState, hud);
     });
   }
@@ -112,8 +126,8 @@ class TopLive {
   }
 
   /// top.hud of a TOP device ({} from TOP versions before it), null otherwise
-  Future<Map<String, dynamic>?> fetchHud(String host) async {
-    final top = await _fetchTop(host);
+  Future<Map<String, dynamic>?> fetchHud(String host, String address) async {
+    final top = await _fetchTop(host, address);
     return top == null ? null : _hud(top);
   }
 
@@ -122,10 +136,10 @@ class TopLive {
     return hud is Map ? hud.cast<String, dynamic>() : <String, dynamic>{};
   }
 
-  /// top of a TOP device's /api/init, null otherwise. [parked]: with the car off, onParked is told
-  Future<Map<String, dynamic>?> _fetchTop(String host, {String? nonce, bool parked = true}) async {
+  /// top of a TOP device's /api/init, null otherwise: of [host]'s, at its [address]. [parked]: with the car off, onParked is told
+  Future<Map<String, dynamic>?> _fetchTop(String host, String address, {String? nonce, bool parked = true}) async {
     try {
-      final url = Uri(scheme: 'http', host: host, port: 5001, path: '/api/init', queryParameters: nonce == null ? null : {'nonce': nonce});
+      final url = Uri(scheme: 'http', host: address, port: 5001, path: '/api/init', queryParameters: nonce == null ? null : {'nonce': nonce});
       final r = await _client.getUpTo(_longestInit, url).timeout(_initTimeout);
       if (r.statusCode != 200) return null;
       final data = jsonDecode(utf8.decode(r.bodyBytes));

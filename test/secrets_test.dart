@@ -36,7 +36,7 @@ void main() {
     expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('123456', _key));
     expect(keychain, _paired);
     expect(prefs.getKeys(), {'last_known_host'});
-    await PairingStore.save('def456', '654321', host: _mine, keyless: true);
+    await PairingStore.save('def456', '654321', address: _mine, keyless: true);
     expect(await PairingStore.load('def456'), '654321');
     await PairingStore.clear('def456');
     expect(await PairingStore.load('def456'), isNull);
@@ -71,7 +71,7 @@ void main() {
 
   test('a keychain that does not let go: the old code does not come back', () async {
     SharedPreferences.setMockInitialValues({});
-    await PairingStore.save('abc123', '123456', host: _mine, key: _key);
+    await PairingStore.save('abc123', '123456', address: _mine, key: _key);
     broken = true;
     await PairingStore.clear('abc123');
     for (final works in [false, true]) {
@@ -83,12 +83,12 @@ void main() {
     expect(keychain['opview_pairing_abc123'], '123456'); // it has it still
     // another one, that it doesn't take either: not the old one after that
     broken = true;
-    await PairingStore.save('abc123', '654321', host: _mine, key: _key);
+    await PairingStore.save('abc123', '654321', address: _mine, key: _key);
     expect(await PairingStore.load('abc123'), '654321');
     PairingStore.close();
     broken = false;
     expect(await PairingStore.load('abc123'), isNull);
-    await PairingStore.save('abc123', '654321', host: _mine, key: _key);
+    await PairingStore.save('abc123', '654321', address: _mine, key: _key);
     PairingStore.close();
     expect(await PairingStore.load('abc123'), '654321');
     expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);

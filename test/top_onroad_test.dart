@@ -225,11 +225,11 @@ void main() {
       expect(extraBridgeServices, isEmpty);
 
       live = TopLive(s, client: MockClient((req) async => json({'dp_dev_dashy': 1, 'isOffroad': true})));
-      expect(await live.fetchHud('10.0.0.2'), isNull);
+      expect(await live.fetchHud('10.0.0.2', '10.0.0.2'), isNull);
       live = TopLive(s, client: MockClient((req) async => json({'isOffroad': true, 'top': {'api': 1}})));
-      expect(await live.fetchHud('10.0.0.2'), <String, dynamic>{});
+      expect(await live.fetchHud('10.0.0.2', '10.0.0.2'), <String, dynamic>{});
       live = TopLive(s, client: MockClient((req) async => throw http.ClientException('refused')));
-      expect(await live.fetchHud('10.0.0.2'), isNull);
+      expect(await live.fetchHud('10.0.0.2', '10.0.0.2'), isNull);
       s.dispose();
     });
   });

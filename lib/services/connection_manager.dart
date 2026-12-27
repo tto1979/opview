@@ -261,7 +261,7 @@ class ConnectionManager {
       }
       _setStatus('connecting to $host (camera: $_streamType)');
       try {
-        await _transport.connect(kept.address ?? host, camera: _streamType, token: kept.code);
+        await _transport.connect(_topLive.address, camera: _streamType, token: kept.code);
       } on StreamRefused catch (e) {
         // it isn't the device's any more: not sent again and again
         if (e.unpaired && kept.code != null) await PairingStore.clear(device);

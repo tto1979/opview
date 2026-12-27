@@ -416,7 +416,7 @@ class DeviceApi {
   bool unproven = false;
 
   Answerer? _answerer; // of /api/init
-  String? _address; // where it proved it: the rest goes there
+  String? _address; // where that was: everything else goes there, not to a name (addressesOf)
 
   /// the code that was entered for this device before it had a key to prove itself with, or before this app asked for it: only sent once
   /// the driver says that this is the device (pairing.dart)
@@ -443,10 +443,9 @@ class DeviceApi {
 
   /// takes the pairing code kept for the device that answered (connect), if it's the one it was paired with
   Future<void> loadPairing() async {
-    final kept = await PairingStore.forDevice(deviceKey, _answerer ?? Answerer(host: host, nonce: ''), lookup: _lookup);
+    final kept = await PairingStore.forDevice(deviceKey, _answerer ?? Answerer(address: host, nonce: ''));
     token = kept.code;
     unproven = kept.unproven;
-    _address = kept.address;
     toConfirm = kept.toConfirm;
   }
 
@@ -468,8 +467,8 @@ class DeviceApi {
       }
     }
     // one that doesn't prove it now wouldn't later either (behind a router that changes its address, say): confirmed each time, then
-    final proves = key != null && await _answerer?.provenWith(key, lookup: _lookup) != null;
-    await PairingStore.save(deviceKey, code, host: host, key: proves ? key : null, keyless: proof == null);
+    final proves = key != null && (_answerer?.provenWith(key) ?? false);
+    await PairingStore.save(deviceKey, code, address: _address ?? host, key: proves ? key : null, keyless: proof == null);
   }
 
   /// [text], from a player that has the code in the video's address (_manifest), without it
@@ -477,11 +476,13 @@ class DeviceApi {
 
   /// find which API the device has: TOP first, then dashy
   Future<DeviceInfo> connect() async {
-    if (!isLocalHost(host) || !await staysLocal(host, _lookup)) throw ApiException(400, T.notLocal, code: 'not_local');
-    final details = <String>[];
-    Probe? topProbe;
-    for (final candidate in [ApiFlavor.top, ApiFlavor.dashy]) {
+    final addresses = await addressesOf(host, _lookup);
+    if (addresses == null) throw ApiException(400, T.notLocal, code: 'not_local');
+    final details = <String>[if (addresses.isEmpty) '$host  name not found'];
+    Probe? topProbe = addresses.isEmpty ? Probe.other : null;
+    for (final (candidate, address) in [for (final c in [ApiFlavor.top, ApiFlavor.dashy]) for (final a in addresses) (c, a)]) {
       flavor = candidate;
+      _address = address;
       Probe probe;
       String what;
       try {
@@ -494,7 +495,7 @@ class DeviceApi {
         if (found != null && (candidate != ApiFlavor.top || found.flavor == ApiFlavor.top)) {
           flavor = found.flavor;
           info = found;
-          _answerer = Answerer(host: host, nonce: nonce ?? '', proof: found.proof);
+          _answerer = Answerer(address: address, nonce: nonce ?? '', proof: found.proof);
           return found;
         }
         probe = Probe.notFound;
@@ -508,7 +509,7 @@ class DeviceApi {
         what = text.length > 120 ? text.substring(0, 120) : text;
       }
       topProbe ??= probe;
-      details.add('$host:$port  $what');
+      details.add('$address:$port  $what');
     }
     flavor = ApiFlavor.top;
     throw ApiException(0, 'no api', code: 'no_api', probe: topProbe, detail: details.join('\n'));
@@ -727,10 +728,9 @@ String pairingKey(String dongleId, String host) => dongleId.isNotEmpty ? dongleI
 class KeptPairing {
   final String? code; // may be sent to it. Null without one, or when it isn't proven
   final bool unproven; // there's a key, and it didn't prove to have it
-  final String? address; // where it proved it
   final String? toConfirm; // the code, when there's no key, and the driver hasn't said since that this is the device
 
-  const KeptPairing({this.code, this.unproven = false, this.address, this.toConfirm});
+  const KeptPairing({this.code, this.unproven = false, this.toConfirm});
 }
 
 /// pairing codes per device (pairingKey), and the key each device proves with that it's the same one (device_identity.dart), kept on this
@@ -743,23 +743,22 @@ class PairingStore {
   /// the addresses kept of a device without a key: at home, in the car...
   static const _places = 4;
 
-  /// "device host" that the driver confirmed since the app was opened, without a key to know the device by
+  /// "device address" that the driver confirmed since the app was opened, without a key to know the device by
   static final _confirmed = <String>{};
 
   /// the code for the device that says it's [device], once it has proved it
-  static Future<KeptPairing> forDevice(String device, Answerer answerer, {Lookup lookup = lookUp}) async {
+  static Future<KeptPairing> forDevice(String device, Answerer answerer) async {
     final code = await load(device);
     final key = await loadKey(device);
     if (code != null && key == null) {
       // it can't be told from another one that says it's it. Where the driver confirmed it, until the app is closed. An older TOP, that has
       // no key, later too. Else asked, not sent by itself
-      final host = answerer.host;
-      final same = _confirmed.contains('$device $host') || answerer.proof == null && (await _keylessAt(device)).contains(host);
+      final at = answerer.address;
+      final same = _confirmed.contains('$device $at') || answerer.proof == null && (await _keylessAt(device)).contains(at);
       return same ? KeptPairing(code: code) : KeptPairing(toConfirm: code);
     }
     if (key == null) return const KeptPairing();
-    final address = await answerer.provenWith(key, lookup: lookup);
-    return address == null ? const KeptPairing(unproven: true) : KeptPairing(code: code, address: address);
+    return answerer.provenWith(key) ? KeptPairing(code: code) : const KeptPairing(unproven: true);
   }
 
   static Future<String?> loadKey(String device) => Secrets.read(_deviceKey(device));
@@ -768,12 +767,12 @@ class PairingStore {
 
   static Future<List<String>> _keylessAt(String device) async => (await Secrets.read(_keyless(device)))?.split(' ') ?? const [];
 
-  /// the driver entered it, for the device at [host]. With the device's [key]; [keyless]: its TOP has none
-  static Future<void> save(String device, String code, {required String host, String? key, bool keyless = false}) async {
+  /// the driver entered it, for the device at [address]. With the device's [key]; [keyless]: its TOP has none
+  static Future<void> save(String device, String code, {required String address, String? key, bool keyless = false}) async {
     final before = keyless && await load(device) == code ? await _keylessAt(device) : const <String>[];
-    final places = [...before.where((h) => h != host), host];
+    final places = [...before.where((a) => a != address), address];
     _confirmed.removeWhere((c) => c.startsWith('$device '));
-    if (key == null) _confirmed.add('$device $host');
+    if (key == null) _confirmed.add('$device $address');
     await Secrets.write(_key(device), code);
     await Secrets.write(_deviceKey(device), key);
     await Secrets.write(_keyless(device), keyless ? places.skip(max(0, places.length - _places)).join(' ') : null);

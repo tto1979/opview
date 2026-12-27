@@ -414,7 +414,9 @@ void main() {
       device
         ..status = 401
         ..gets = 0;
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
       await show(tester);
+      expect(await PairingStore.load('abc123'), isNull); // nor kept, if the page is left now
       expect(find.text(T.pairingWrong), findsOneWidget);
       final looks = device.refused;
       await settle(tester, 30);

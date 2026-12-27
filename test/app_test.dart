@@ -40,7 +40,7 @@ const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveS
 void main() {
   setUp(() {
     PairingStore.close();
-    resolver = (_) async => const [];
+    resolver = (_) async => const ['192.168.43.1'];
   });
   setUp(() => T.zh = false);
 
@@ -377,7 +377,7 @@ void main() {
   });
 
   group('a newer TOP, with the car off', () {
-    const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': _host};
+    const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '192.168.43.1'};
     const open = {
       'isOffroad': true,
       'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},

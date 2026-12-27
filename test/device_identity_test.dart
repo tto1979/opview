@@ -32,21 +32,16 @@ void main() {
 
     test('for this question, key and address only', () async {
       final nonce = newNonce();
-      Future<String?> proven(String? proof, {String host = _mine, String? key, List<String> at = const []}) =>
-          Answerer(host: host, nonce: nonce, proof: proof).provenWith(key ?? _key, lookup: (_) async => at);
+      bool proven(String? proof, {String at = _mine, String? key}) => Answerer(address: at, nonce: nonce, proof: proof).provenWith(key ?? _key);
       final right = deviceProof(_key, nonce, _mine);
-      expect(await proven(right), _mine);
-      expect(await proven(null), isNull);
-      expect(await proven(''), isNull);
-      expect(await proven(deviceProof(_key, newNonce(), _mine)), isNull); // heard before
-      expect(await proven(deviceProof(_otherKey, nonce, _mine)), isNull);
-      expect(await proven(right, host: _other), isNull); // the real one's, passed on
-      expect(await proven(right, key: ''), isNull);
-      expect(await proven(deviceProof('', nonce, _mine), key: ''), isNull); // anyone can make that
-      // a name: the address it proved it at, and that's where the code goes
-      expect(await proven(right, host: 'comma-x.local', at: [_other, _mine]), _mine);
-      expect(await proven(right, host: 'comma-x.local', at: [_other]), isNull);
-      expect(await proven(right, host: 'comma-x.local'), isNull);
+      expect(proven(right), isTrue);
+      expect(proven(null), isFalse);
+      expect(proven(''), isFalse);
+      expect(proven(deviceProof(_key, newNonce(), _mine)), isFalse); // heard before
+      expect(proven(deviceProof(_otherKey, nonce, _mine)), isFalse);
+      expect(proven(right, at: _other), isFalse); // the real one's, passed on
+      expect(proven(right, key: ''), isFalse);
+      expect(proven(deviceProof('', nonce, _mine), key: ''), isFalse); // anyone can make that
     });
   });
 
@@ -101,21 +96,30 @@ void main() {
       }
     });
 
-    test('found by name: to the address that proved it, not to the name', () async {
+    test('found by name: looked up once, and asked at that address, whatever the name is of after that', () async {
       final mine = FakeDevice(_mine, key: _key), other = FakeDevice(_other, key: _otherKey);
-      final byName = network([mine]);
       SharedPreferences.setMockInitialValues(_paired);
+      final answers = network([mine, other]);
       final hosts = <String>[];
-      api = DeviceApi('comma-abc.local', lookup: (_) async => [_other, _mine], client: MockClient((req) {
+      var looked = 0;
+      api = DeviceApi('comma-abc.local', lookup: (_) async => looked++ == 0 ? ['192.168.43.99', _mine] : [_other], client: MockClient((req) {
         hosts.add(req.url.host);
-        return byName(req.url.host == 'comma-abc.local' ? http.Request(req.method, req.url.replace(host: _mine)) : req);
+        return answers(req);
       }));
       await api.connect();
       await api.loadPairing();
       expect(await api.pairingWorks(), isTrue);
-      expect(hosts, ['comma-abc.local', _mine]);
+      expect(hosts, ['192.168.43.99', _mine, _mine]); // nobody at the first
+      expect(looked, 1);
       expect(api.downloadUrl('x').host, _mine);
       expect(other.asked, isEmpty);
+    });
+
+    test('a name nobody knows: not asked by it', () async {
+      api = DeviceApi('comma-abc.local', lookup: (_) async => const [], client: MockClient((_) async => fail('asked')));
+      await expectLater(api.connect(), throwsA(isA<ApiException>()
+          .having((e) => e.noApi, 'noApi', isTrue)
+          .having((e) => e.detail, 'detail', 'comma-abc.local  name not found')));
     });
 
     test('from before its key was kept here: only once the driver says it is this device', () async {
@@ -149,11 +153,11 @@ void main() {
     test('an older TOP in more than one place: each is confirmed once, the last few are kept', () async {
       SharedPreferences.setMockInitialValues({});
       for (final host in ['a', 'b', 'c', 'b', 'd', 'e']) {
-        await PairingStore.save('abc123', '123456', host: host, keyless: true);
+        await PairingStore.save('abc123', '123456', address: host, keyless: true);
       }
       prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('opview_keyless_abc123'), 'c b d e');
-      await PairingStore.save('abc123', '654321', host: 'f', keyless: true); // another code: none of them had it
+      await PairingStore.save('abc123', '654321', address: 'f', keyless: true); // another code: none of them had it
       expect(prefs.getString('opview_keyless_abc123'), 'f');
     });
 
@@ -186,7 +190,7 @@ void main() {
 
     test('a name of an address on the internet: asked for nothing', () async {
       final asked = <Uri>[];
-      for (final found in [['8.8.8.8'], [_mine, '8.8.8.8']]) {
+      for (final found in [['8.8.8.8'], [_mine, '8.8.8.8'], ['2001:db8::1'], ['x.local']]) {
         final far = DeviceApi('comma-abc.local', lookup: (_) async => found, client: MockClient((req) async {
           asked.add(req.url);
           return http.Response('{}', 200);

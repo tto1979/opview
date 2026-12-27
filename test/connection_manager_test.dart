@@ -18,6 +18,7 @@ import 'fake_connection.dart';
 import 'fake_device.dart';
 
 const _host = 'comma.local'; // a name: not looked for among the phone's networks
+const _at = '192.168.43.1'; // where that is
 const _wakeLock = MethodChannel('com.ct921.topview/wake_lock');
 
 /// a moment's driving data
@@ -27,7 +28,7 @@ const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveS
 void main() {
   setUp(() {
     PairingStore.close();
-    resolver = (_) async => const [];
+    resolver = (host) async => host == _host ? const [_at] : const [];
   });
   late UIState state;
   late FakeTransport transport;
@@ -134,7 +135,7 @@ void main() {
   group('pairing code', () {
     Map<String, Object> top({bool? needed}) =>
         {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}, if (needed != null) 'stream_pairing': needed};
-    const paired = {'last_known_host': _host, 'opview_pairing_abc123': '123456', 'opview_keyless_abc123': _host};
+    const paired = {'last_known_host': _host, 'opview_pairing_abc123': '123456', 'opview_keyless_abc123': _at};
 
     testWidgets('not needed (off, or a TOP version before it): sent if there is one, not asked for', (tester) async {
       for (final needed in [false, null]) {
@@ -142,7 +143,7 @@ void main() {
           start(tester, top: () => top(needed: needed), prefs: prefs);
           await tester.pump();
           await tester.pump();
-          expect(transport.connects, [(_host, code)], reason: '$needed');
+          expect(transport.connects, [(_at, code)], reason: '$needed');
           expect(asked, isEmpty);
           await over(tester);
         }
@@ -153,7 +154,7 @@ void main() {
       start(tester, prefs: {...paired, 'opview_pairing_$_host': '123456'});
       await tester.pump();
       await tester.pump();
-      expect(transport.connects, [(_host, null)]);
+      expect(transport.connects, [(_at, null)]);
       await over(tester);
     });
 
@@ -180,7 +181,7 @@ void main() {
       start(tester, top: () => top(needed: true), prefs: paired);
       await tester.pump();
       await tester.pump();
-      expect(transport.connects, [(_host, '123456')]);
+      expect(transport.connects, [(_at, '123456')]);
       expect(state.isConnected, isTrue);
       expect(asked, isEmpty);
       await over(tester);
@@ -198,11 +199,11 @@ void main() {
       await pass(tester, 40); // tried again now and then, without another dialog
       expect(asked, [_host]);
       expect(transport.connects, isEmpty);
-      await PairingStore.save('abc123', '654321', host: _host, keyless: true);
+      await PairingStore.save('abc123', '654321', address: _at, keyless: true);
       manager.paired();
       await tester.pump();
       await tester.pump();
-      expect(transport.connects, [(_host, '654321')]);
+      expect(transport.connects, [(_at, '654321')]);
       expect(state.isConnected, isTrue);
       expect(manager.pairingNeeded, isFalse);
       await over(tester);
@@ -216,7 +217,7 @@ void main() {
       expect(asked, [_host]);
       needed = false;
       await pass(tester, 16);
-      expect(transport.connects, [(_host, null)]);
+      expect(transport.connects, [(_at, null)]);
       expect(state.isConnected, isTrue);
       await over(tester);
     });
@@ -226,7 +227,7 @@ void main() {
       transport.failure = const StreamRefused(unpairedCode);
       await tester.pump();
       await tester.pump();
-      expect(transport.connects, [(_host, '123456')]);
+      expect(transport.connects, [(_at, '123456')]);
       expect(asked, [_host]);
       // and it's no good any more: not sent to the device every 15 s
       expect(await PairingStore.load('abc123'), isNull);
@@ -259,7 +260,7 @@ void main() {
     final paired = {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': key};
 
     /// what's found on a network with [devices], the first one first
-    Future<void> look(WidgetTester tester, List<FakeDevice> devices, {Map<String, Object>? prefs, List<String> named = const []}) async {
+    Future<void> look(WidgetTester tester, List<FakeDevice> devices, {Map<String, Object>? prefs, List<String> named = const [], String? found}) async {
       SharedPreferences.setMockInitialValues(prefs ?? paired);
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_wakeLock, (call) async => null);
       state = UIState();
@@ -276,7 +277,7 @@ void main() {
       await pass(tester, 1);
       for (final d in devices) {
         if (!discovery.looking) break;
-        discovery.found.add(DiscoveredDevice(host: d.address, displayName: 'comma-x'));
+        discovery.found.add(DiscoveredDevice(host: found ?? d.address, displayName: 'comma-x'));
         await tester.pump();
       }
       await pass(tester, 1);
@@ -342,7 +343,7 @@ void main() {
       await scan(tester, [device]);
       expect(asked, [mine]);
       expect(device.codes, isEmpty); // the old one isn't tried
-      await PairingStore.save('abc123', '654321', host: mine, key: otherKey); // entered (pairing.dart)
+      await PairingStore.save('abc123', '654321', address: mine, key: otherKey); // entered (pairing.dart)
       manager.paired();
       await pass(tester, 1);
       expect(transport.connects, [(mine, '654321')]);
@@ -379,7 +380,7 @@ void main() {
         expect(asked, [mine]);
         expect(device.codes, isEmpty);
         // confirmed (pairing.dart), and nothing to know it by: that's so there, until topview is closed
-        await PairingStore.save('abc123', '123456', host: mine);
+        await PairingStore.save('abc123', '123456', address: mine);
         manager.paired();
         await pass(tester, 1);
         expect(transport.connects, [(mine, '123456')]);
@@ -400,24 +401,23 @@ void main() {
       await over(tester);
     });
 
-    testWidgets('found by its name: the live view goes to the address where it proved it', (tester) async {
+    testWidgets('found by its name: asked, and watched, at its address', (tester) async {
       const name = 'comma-abc.local';
-      final device = FakeDevice(name, key: key, provesAt: mine);
-      await look(tester, [device], named: [other, mine]);
-      expect(transport.connects, [(mine, '123456')]);
-      expect(manager.knownHost, name);
-      await over(tester);
-      await look(tester, [device], named: [other]);
-      expect(transport.connects, isEmpty);
-      await over(tester);
+      final device = FakeDevice(mine, key: key);
+      for (final named in [[mine], [other, mine]]) { // nobody answers at the first
+        await look(tester, [device], named: named, found: name);
+        expect(transport.connects, [(mine, '123456')], reason: '$named');
+        expect(manager.knownHost, name);
+        await over(tester);
+      }
     });
 
-    testWidgets('a name of an address on the internet: not asked for anything', (tester) async {
+    testWidgets('a name of an address elsewhere, or that nobody knows: not asked for anything', (tester) async {
       const name = 'comma-abc.local';
-      for (final named in [['8.8.8.8'], [mine, '8.8.8.8']]) {
-        final far = FakeDevice(name, key: key, provesAt: '8.8.8.8');
-        await look(tester, [far], named: named);
-        expect(far.asked, isEmpty);
+      for (final named in [['8.8.8.8'], [mine, '8.8.8.8'], ['2001:db8::1'], <String>[]]) {
+        final there = [FakeDevice(mine, key: key), FakeDevice('8.8.8.8', key: key), FakeDevice(name, key: key)];
+        await look(tester, there, named: named, found: name);
+        expect(there.expand((d) => d.asked), isEmpty, reason: '$named');
         expect(transport.connects, isEmpty);
         await over(tester);
       }
@@ -673,7 +673,7 @@ void main() {
       transport.failure = null;
       await pass(tester, 20);
       expect(state.isConnected, isTrue);
-      expect({for (final (host, _) in transport.connects) host}, {_host});
+      expect({for (final (host, _) in transport.connects) host}, {_at});
       expect(manager.knownHost, _host);
       await over(tester);
     });
