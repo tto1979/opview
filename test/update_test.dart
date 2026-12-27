@@ -64,6 +64,7 @@ class _Device {
 }
 
 void main() {
+  setUp(PairingStore.close);
   late _Device device;
   late List<String> opened; // links
   var opens = true;
@@ -212,8 +213,11 @@ void main() {
         device
           ..status = status
           ..says = says;
+        SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
         await offer(tester);
         expect((dialog.evaluate().length, result), (0, ended), reason: '$status');
+        // a code the device doesn't take isn't sent every minute it's parked
+        expect(await PairingStore.load('abc123'), status == 401 ? isNull : '123456', reason: '$status');
       }
     });
 
@@ -455,10 +459,31 @@ void main() {
       device.says = answer(more: {..._nothing, 'ready': {'version': '1.0.0.2 DEV.', 'branch': 'TOP1002', 'commit': 'eeeeeee'}});
       await show(tester);
       expect(find.text(T.updateDownloaded('TOP 1.0.0.2')), findsOneWidget);
+      final posts = device.posts.length;
       await tester.tap(find.widgetWithText(FilledButton, T.updateRestart));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget); // it would restart at once: to be sure
+      expect(find.text(T.updateReadyUnknown), findsNothing);
+      await tester.tap(find.text(T.cancel));
+      await settle(tester);
+      expect(device.posts.length, posts);
+      await tester.tap(find.widgetWithText(FilledButton, T.updateRestart));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, T.updateRestart).last);
       await settle(tester);
       expect(device.posts.last.$1, '/api/update/install');
       expect(device.posts.last.$2, {'branch': 'TOP1002', 'commit': 'eeeeeee'}); // the one that was shown
+
+      // of the same version, or a development branch without one: nothing says that it's newer
+      for (final version in ['1.0.0.1 DEV.', '']) {
+        device.says = answer(more: {..._nothing, 'ready': {'version': version, 'branch': 'main', 'commit': 'eeeeeee'}});
+        await show(tester);
+        await tester.tap(find.widgetWithText(FilledButton, T.updateRestart));
+        await settle(tester);
+        expect(find.text(T.updateReadyUnknown), findsOneWidget, reason: version);
+        await tester.tap(find.text(T.cancel));
+        await settle(tester);
+      }
 
       // an older one, that was picked on the device: not from here
       device.says = answer(more: {..._nothing, 'ready': {'version': '1.0.0.0', 'branch': 'TOP1000', 'commit': 'eeeeeee'}});
@@ -503,7 +528,7 @@ void main() {
 
   group('drives & settings', () {
     testWidgets('asked about once connected, and there in the menu and the settings', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       tester.view
         ..physicalSize = const Size(393, 873)
         ..devicePixelRatio = 1;

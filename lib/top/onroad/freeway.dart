@@ -2,6 +2,7 @@
 // fast it goes there or which lanes are blocked. The same words as on the device's screen (drawn: freeway_box.dart, told:
 // freeway_notices.dart)
 
+import 'package:opview/top/api/answers.dart' show numberOf;
 import 'package:opview/top/l10n.dart';
 
 const kphToMph = 0.621371;
@@ -10,7 +11,7 @@ const freewayLinesShown = 2;
 /// kinds in red: the road's closed, or it stands still there
 const _red = {'closed', 'accident', 'disaster', 'jam'};
 
-double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
+double _d(dynamic v) => numberOf(v)?.toDouble() ?? 0.0;
 
 class FreewayItem {
   final String kind;

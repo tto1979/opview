@@ -102,7 +102,7 @@ class _RoutePageState extends State<RoutePage> {
       if (mounted) setState(() {});
     } catch (e) {
       if (!mounted || _controller != c) return;
-      setState(() => _playerError = '$e');
+      setState(() => _playerError = widget.api.withoutCode('$e'));
     }
   }
 
@@ -153,6 +153,10 @@ class _RoutePageState extends State<RoutePage> {
 
   /// TOP refuses downloads while driving: say so instead of a failed download
   Future<bool> _offroadOrSay() async {
+    if (!FileDownloader.available) {
+      _snack(T.downloadAndroid);
+      return false;
+    }
     if (!widget.api.needsPairing) return true;
     try {
       if (await widget.api.isOffroad()) return true;

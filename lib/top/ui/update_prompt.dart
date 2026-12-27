@@ -32,6 +32,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
       status = await api.updateStatus();
     }
   } on ApiException catch (e) {
+    if (e.unpaired) await PairingStore.clear(api.deviceKey); // the device's code changed: not sent every minute it's parked
     return e.status == 404; // a TOP version before it. Else not paired, or gone
   }
   final update = status.offer;
@@ -96,6 +97,25 @@ Future<void> getTopview(BuildContext context, UpdateStatus status) async {
 /// asked on the update page, where it was tapped: only to be sure
 Future<bool> confirmUpdate(BuildContext context, UpdateStatus status, TopUpdate update) async =>
     await _askTop(context, status, update, tapped: true) == _Answer.now;
+
+/// [status]'s downloaded one, that isn't one of the updates found: its version doesn't say that it's newer
+Future<bool> confirmReady(BuildContext context, UpdateStatus status) async {
+  final version = status.readyVersion ?? '';
+  return await _ask(
+        context,
+        title: T.update,
+        head: version.isEmpty ? status.readyBranch : 'TOP ${shortVersion(version)}',
+        detail: '${status.readyBranch} · ${status.readyCommit}',
+        body: [
+          T.updateFrom(status.version.isEmpty ? status.branch : 'TOP ${shortVersion(status.version)}'),
+          if (!isNewer(version, status.version)) T.updateReadyUnknown,
+          T.updateReadyHow,
+        ],
+        yes: T.updateRestart,
+        tapped: true,
+      ) ==
+      _Answer.now;
+}
 
 Future<_Answer?> _askTop(BuildContext context, UpdateStatus status, TopUpdate update, {bool tapped = false}) {
   final ready = status.isReady(update);

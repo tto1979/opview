@@ -12,6 +12,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/api/answers.dart' show numberOf;
 import 'package:opview/top/onroad/top_state.dart';
 import 'package:opview/top/theme.dart';
 
@@ -27,7 +28,7 @@ const _homebaseH = 12.0;
 /// screen point of a radar lead at [dRel] m ahead, [yRel] m to the left, null when off screen
 typedef LeadProjector = Offset? Function(double dRel, double yRel);
 
-double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
+double _d(dynamic v) => numberOf(v)?.toDouble() ?? 0.0;
 
 Color _rgba((int, int, int) c, double alpha) => Color.fromARGB(alpha.clamp(0.0, 255.0).toInt(), c.$1, c.$2, c.$3);
 
@@ -60,8 +61,8 @@ class TopLeadPainter {
     final points = <Offset?>[null, null];
     for (var i = 0; i < 2; i++) {
       final lead = radar[i];
-      if (!leadPresent(lead)) continue;
-      final dRel = _d(lead!['dRel']), yRel = _d(lead['yRel']), vRel = _d(lead['vRel']);
+      if (!leadPresent(lead) || numberOf(lead!['dRel']) == null || numberOf(lead['yRel']) == null) continue; // NaN comes as null
+      final dRel = _d(lead['dRel']), yRel = _d(lead['yRel']), vRel = _d(lead['vRel']);
       final point = project(dRel, yRel);
       if (point == null) continue;
       // the lock-on box follows its radar lead, also when both leads are the same car

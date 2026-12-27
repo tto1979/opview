@@ -29,6 +29,7 @@ const _shared = '德儀皮膚專科診所\nhttps://maps.app.goo.gl/AbC123';
 Map<String, dynamic> _body(http.Request req) => (jsonDecode(req.body) as Map).cast<String, dynamic>();
 
 void main() {
+  setUp(PairingStore.close);
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => T.zh = false);
 
@@ -103,7 +104,7 @@ void main() {
     }
 
     testWidgets('said no to: the device hears nothing of it', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       await share(tester, device((req) => _ok({})), go: false);
       expect(requests, isEmpty);
@@ -112,7 +113,7 @@ void main() {
     });
 
     testWidgets('the very place that was said yes to: not asked twice', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       await share(
           tester,
@@ -123,7 +124,7 @@ void main() {
     });
 
     testWidgets('found by its name, or several: shown first, whatever else is said', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       for (final found in [
         {'source': 'mapbox', 'same_name': true, 'results': [_clinic]},
@@ -141,7 +142,7 @@ void main() {
     });
 
     testWidgets('one place: confirmed, then the destination', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       final client = device((req) => switch (req.url.path) {
             '/api/nav/search' => _ok({'source': 'link', 'results': [_clinic]}),
@@ -163,7 +164,7 @@ void main() {
     });
 
     testWidgets('cancelled: no destination', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       await share(tester, device((req) => _ok({'source': 'link', 'results': [_clinic]})));
       await tester.tap(find.text(T.cancel));
@@ -172,7 +173,7 @@ void main() {
     });
 
     testWidgets('several places: picked', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       await share(
           tester,
@@ -187,7 +188,7 @@ void main() {
     });
 
     testWidgets('refused: the reason in the phone language', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       await pumpApp(tester);
       await share(tester, device((req) => _err(409, {'error': 'a Mapbox token is needed', 'code': 'needs_token'})));
       expect(find.text(T.navError('needs_token')!), findsOneWidget);

@@ -74,6 +74,7 @@ class TopLive {
 
   /// before connecting: TOP or not, which messages to ask for
   Future<void> check(String host) async {
+    if (!await staysLocal(host, _lookup)) throw Exception('$host is not on this network');
     final nonce = newNonce();
     final top = await _fetchTop(host, nonce: nonce);
     kept = top == null ? const KeptPairing() : await _keptOf(host, top, nonce);

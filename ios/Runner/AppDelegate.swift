@@ -70,14 +70,22 @@ import UIKit
           result(FlutterError(code: "\(status)", message: nil, details: nil))
         }
       case "write":
-        SecItemDelete(item as CFDictionary)
-        guard let value = arguments["value"] as? String else {
-          result(true)
-          return
+        var status: OSStatus
+        if let value = arguments["value"] as? String {
+          // over the one before it: that's not gone before the new one is there
+          let new: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+          ]
+          status = SecItemUpdate(item as CFDictionary, new as CFDictionary)
+          if status == errSecItemNotFound {
+            item.merge(new) { _, value in value }
+            status = SecItemAdd(item as CFDictionary, nil)
+          }
+        } else {
+          status = SecItemDelete(item as CFDictionary)
+          if status == errSecItemNotFound { status = errSecSuccess }
         }
-        item[kSecValueData as String] = Data(value.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(item as CFDictionary, nil)
         if status == errSecSuccess {
           result(true)
         } else {

@@ -18,6 +18,7 @@ final _key = 'ab' * 32, _otherKey = 'cd' * 32;
 const _mine = '192.168.43.1';
 
 void main() {
+  setUp(PairingStore.close);
   setUp(() => T.zh = false);
 
   group('the code asked for', () {

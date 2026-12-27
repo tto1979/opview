@@ -8,6 +8,7 @@ import 'package:opview/top/api/camera_voice_status.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/phone_voice.dart';
+import 'package:opview/top/ui/pairing.dart';
 
 class CameraVoicePage extends StatefulWidget {
   final DeviceApi api;
@@ -42,10 +43,26 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
     super.dispose();
   }
 
-  String _why(ApiException e) => e.status == 0 ? T.networkError : (e.unpaired ? T.pairingWrong : (T.cameraVoiceError(e.code) ?? e.message));
+  bool _unpaired = false; // the code isn't the device's any more
+
+  Widget? get _pairAgain => _unpaired ? FilledButton(onPressed: _pair, child: Text(T.pairAgain)) : null;
+
+  Future<void> _pair() async {
+    if (await ensurePaired(context, widget.api, stillWanted: () => mounted) && mounted) await _load();
+  }
+
+  String _why(ApiException e) {
+    _unpaired = e.unpaired;
+    return _reason(e);
+  }
+
+  String _reason(ApiException e) => e.status == 0 ? T.networkError : (e.unpaired ? T.pairingWrong : (T.cameraVoiceError(e.code) ?? e.message));
 
   Future<void> _load() async {
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _unpaired = false;
+    });
     try {
       final status = await widget.api.cameraVoice();
       if (!mounted) return;
@@ -94,6 +111,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
       _sent = 0;
       _done = false;
       _error = null;
+      _unpaired = false;
     });
     String? error;
     CameraVoiceStatus? now;
@@ -129,6 +147,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
       _busy = true;
       _done = false;
       _error = null;
+      _unpaired = false;
     });
     try {
       final status = await widget.api.resetCameraVoice();
@@ -164,7 +183,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
         if (error == null)
           const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
         else
-          _note(Icons.cloud_off, error, color: colors.error, button: OutlinedButton(onPressed: _load, child: Text(T.retry))),
+          _note(Icons.cloud_off, error, color: colors.error, button: _pairAgain ?? OutlinedButton(onPressed: _load, child: Text(T.retry))),
       ];
     }
     final own = status.voice;
@@ -182,7 +201,7 @@ class _CameraVoicePageState extends State<CameraVoicePage> {
             : OutlinedButton(onPressed: status.offroad && !_busy ? _reset : null, child: Text(T.cameraVoiceReset)),
       ),
       if (_done) _note(Icons.check_circle, T.cameraVoiceDone, color: colors.primary),
-      if (error != null) _note(Icons.error_outline, error, color: colors.error),
+      if (error != null) _note(Icons.error_outline, error, color: colors.error, button: _pairAgain),
       if (!status.spoken) _note(Icons.volume_off, T.cameraVoiceOff),
       if (!status.offroad) _note(Icons.directions_car, T.cameraVoiceOnroad),
       _title(T.phoneVoices),

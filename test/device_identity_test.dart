@@ -17,6 +17,7 @@ const _mine = '192.168.43.1', _other = '192.168.43.66';
 final _paired = {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key};
 
 void main() {
+  setUp(PairingStore.close);
   group('proof', () {
     test('the same as the device makes', () {
       // top/system/tests/test_opview_pairing.py has the same one
@@ -118,12 +119,13 @@ void main() {
     });
 
     test('from before its key was kept here: only once the driver says it is this device', () async {
-      for (final (mine, kept) in [
-        (FakeDevice(_mine, key: _key), {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key}),
-        (FakeDevice(_mine), {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'}), // an older TOP
-        // behind a router that changes its address: it would never prove it
-        (FakeDevice(_mine, key: _key, provesAt: '10.0.0.5'), {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'unproven'}),
+      for (final (mine, kept, asked) in [
+        (FakeDevice(_mine, key: _key), {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key}, false),
+        (FakeDevice(_mine), {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': _mine}, false), // an older TOP
+        // behind a router that changes its address: it never proves it, and is confirmed whenever topview is opened
+        (FakeDevice(_mine, key: _key, provesAt: '10.0.0.5'), {'opview_pairing_abc123': '123456'}, true),
       ]) {
+        PairingStore.close();
         await connect([mine], kept: {'opview_pairing_abc123': '123456'});
         expect((api.token, api.unproven, api.toConfirm), (null, false, '123456'));
         expect(mine.codes, isEmpty);
@@ -132,30 +134,73 @@ void main() {
         await api.keepPairing();
         expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, kept);
         await connect([mine], kept: kept);
-        expect((api.token, api.unproven, api.toConfirm), ('123456', false, null)); // not asked again
+        expect((api.token, api.toConfirm), ('123456', null)); // not asked again
+        // another one that says it's it, without a key as an older TOP: not there
+        final fake = FakeDevice(_other);
+        await connect([fake], kept: kept);
+        expect(api.token, isNull);
+        expect(fake.codes, isEmpty);
+        PairingStore.close();
+        await connect([mine], kept: kept);
+        expect((api.token, api.toConfirm), asked ? (null, '123456') : ('123456', null));
       }
     });
 
-    test('its key not to be had just now: asked again another time', () async {
+    test('an older TOP in more than one place: each is confirmed once, the last few are kept', () async {
+      SharedPreferences.setMockInitialValues({});
+      for (final host in ['a', 'b', 'c', 'b', 'd', 'e']) {
+        await PairingStore.save('abc123', '123456', host: host, keyless: true);
+      }
+      prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('opview_keyless_abc123'), 'c b d e');
+      await PairingStore.save('abc123', '654321', host: 'f', keyless: true); // another code: none of them had it
+      expect(prefs.getString('opview_keyless_abc123'), 'f');
+    });
+
+    test('its key not to be had just now, or not a key: asked again when topview is opened anew', () async {
       final mine = FakeDevice(_mine, key: _key);
       final answers = network([mine]);
-      var failing = 1;
       SharedPreferences.setMockInitialValues({});
       prefs = await SharedPreferences.getInstance();
-      for (final (failures, kept) in [(1, true), (2, false)]) {
-        failing = failures;
+      for (final (failures, answer, kept) in [(1, null, true), (2, null, false), (1, '{"key": "x"}', true), (2, '{"key": "x"}', false), (2, '[]', false)]) {
+        var failing = failures;
         api = DeviceApi(_mine, lookup: (_) async => const [], client: MockClient((req) async {
-          if (req.url.path == '/api/device_key' && failing-- > 0) throw http.ClientException('reset');
+          if (req.url.path == '/api/device_key' && failing-- > 0) {
+            if (answer == null) throw http.ClientException('reset');
+            return http.Response(answer, 200);
+          }
           return answers(req);
         }));
         await api.connect();
         api.token = '123456';
         await api.keepPairing();
-        expect(prefs.getString('opview_device_key_abc123'), kept ? _key : null);
+        expect(prefs.getString('opview_device_key_abc123'), kept ? _key : null, reason: '$answer');
         expect(prefs.getString('opview_keyless_abc123'), isNull);
+        await api.loadPairing();
+        expect((api.token, api.toConfirm), ('123456', null));
+        PairingStore.close();
         await api.loadPairing();
         expect((api.token, api.toConfirm), kept ? ('123456', null) : (null, '123456'));
       }
+    });
+
+    test('a name of an address on the internet: asked for nothing', () async {
+      final asked = <Uri>[];
+      for (final found in [['8.8.8.8'], [_mine, '8.8.8.8']]) {
+        final far = DeviceApi('comma-abc.local', lookup: (_) async => found, client: MockClient((req) async {
+          asked.add(req.url);
+          return http.Response('{}', 200);
+        }));
+        await expectLater(far.connect(), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'not_local')));
+      }
+      expect(asked, isEmpty);
+    });
+
+    test('the code is not in what is said of a video that does not play', () async {
+      await connect([FakeDevice(_mine, key: _key)]);
+      final address = api.routeManifest('a', codeInAddress: true);
+      expect('$address', contains('123456'));
+      expect(api.withoutCode('cannot open $address'), allOf(isNot(contains('123456')), startsWith('cannot open http')));
     });
 
     test('paired again after the code was reset, or with an older TOP', () async {

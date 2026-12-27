@@ -111,6 +111,8 @@ class T {
       'The TOP on the device can\'t be updated from the phone yet. Update it once on the device (Settings, Software), from then on here.');
   static String get updateRestart => _t('重開機換上', 'Restart and install');
   static String updateDownloaded(String version) => _t('已下載 $version', '$version is downloaded');
+  static String get updateReadyUnknown => _t('它的版本號沒有比較新，看不出新舊，請確認是你要的那一版。',
+      'By its version it isn\'t newer, and may be older: make sure it\'s the one you want.');
   static String get updateOlder => _t('比車機現在的版本舊，這裡不換。要換的話，請在車機的「設定 → 軟體」操作。',
       'Older than what the device has: not from here. To go back to it, use Settings, Software on the device.');
   static String updateState(String state) => switch (state) {
@@ -273,6 +275,7 @@ class T {
         503 => _t('裝置正在傳其他檔案，請稍後再試', 'the device is busy sending other files, try again later'),
         _ => 'HTTP $reason',
       };
+  static String get downloadAndroid => _t('iPhone 版還不能下載，請用 Android 手機或電腦', 'Downloads aren\'t there on the iPhone yet: use an Android phone or a computer');
   static String get downloadNoRoom => _t('手機空間不夠（會留 1 GB 給手機自己用）', 'not enough room on the phone (1 GB is left for the phone itself)');
   static String get downloadTooBig => _t('檔案太大（超過 2 GB）', 'the file is too big (over 2 GB)');
   static String downloadFailed(String e) => _t('下載失敗：$e', 'Download failed: $e');
@@ -490,8 +493,9 @@ class T {
       'The device doesn\'t say anything now: its "Speed Camera Voice" is off, or its language isn\'t Chinese.');
   static String get cameraVoiceOnroad => _t('行駛中不能換，請停車熄火後再試。', 'Not while driving: park and turn the car off first.');
   static String get cameraVoiceUse => _t('換成這個聲音', 'Use this voice');
-  static String cameraVoiceHint(int sentences) => _t('手機會唸好 $sentences 句傳進車機，大約一兩分鐘。之後車機自己播放，不用連著手機。',
-      'The phone speaks $sentences sentences and sends them to the device, a minute or two. The device plays them itself then, without the phone.');
+  static String cameraVoiceHint(int sentences) => _t('手機會唸好 $sentences 句傳進車機，大約一兩分鐘。之後車機自己播放，不用連著手機。手機沒有離線的台灣語音時，會由手機的語音服務上網合成，傳出去的只有這些固定的句子，不含位置。',
+      'The phone speaks $sentences sentences and sends them to the device, a minute or two. The device plays them itself then, without the phone. '
+          'Without an offline Taiwanese voice on the phone, its speech service makes them online: it\'s sent these fixed sentences, not where the car is.');
   static String cameraVoiceSending(int sent, int all) => _t('傳送中：$sent／$all 句', 'Sending: $sent of $all sentences');
   static String get cameraVoiceStay => _t('請留在這一頁，全部傳完才會換上。', 'Stay on this page: it\'s used only once all of them are there.');
   static String? cameraVoiceError(String? code) => switch (code) {

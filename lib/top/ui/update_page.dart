@@ -157,6 +157,11 @@ class _UpdatePageState extends State<UpdatePage> {
     if (await confirmUpdate(context, status, update) && mounted) await _start(update);
   }
 
+  Future<void> _confirmReady(UpdateStatus status) async {
+    if (!await confirmReady(context, status) || !mounted) return;
+    await _send(() => widget.api.installUpdate(status.readyBranch, status.readyCommit));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(T.update), toolbarHeight: 48),
@@ -235,13 +240,13 @@ class _UpdatePageState extends State<UpdatePage> {
               )),
         // downloaded by itself, or asked for on the device, and not one of those
         if (ready != null && !status.updates.any(status.isReady))
-          _note(Icons.download_done, T.updateDownloaded('TOP ${shortVersion(ready)}'),
+          _note(Icons.download_done, T.updateDownloaded(shortVersion(ready).isEmpty ? status.readyBranch : 'TOP ${shortVersion(ready)}'),
               hint: ['${status.readyBranch} · ${status.readyCommit}', if (status.readyIsOlder) T.updateOlder].join('\n'),
               color: colors.primary,
               button: status.readyIsOlder
                   ? null
                   : FilledButton(
-                      onPressed: can ? () => _send(() => widget.api.installUpdate(status.readyBranch, status.readyCommit)) : null,
+                      onPressed: can ? () => _confirmReady(status) : null,
                       child: Text(T.updateRestart),
                     )),
         _check(status),

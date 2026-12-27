@@ -9,15 +9,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 const secretsChannel = MethodChannel('com.ct921.topview/secrets');
 
 class Secrets {
-  /// what the keychain wouldn't take: known until the app is closed, and asked for again then
-  static final _untilClosed = <String, String>{};
+  /// what the keychain wouldn't take, or wouldn't let go of (null): so until the app is closed
+  static final _untilClosed = <String, String?>{};
 
   static bool get _keychain => defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// set among the app's settings for one of those: what the keychain has of it isn't so any more, after the app was closed neither
+  static String _over(String key) => '${key}_over';
 
   static Future<String?> read(String key) async {
     final prefs = await SharedPreferences.getInstance();
     if (!_keychain) return prefs.getString(key);
-    final kept = _untilClosed[key] ?? await _ask<String>('read', key);
+    if (_untilClosed.containsKey(key)) return _untilClosed[key];
+    if (prefs.getBool(_over(key)) ?? false) return null;
+    final kept = await _ask<String>('read', key);
     if (kept != null) return kept;
     // from a topview before this: moved there
     final before = prefs.getString(key);
@@ -36,13 +41,25 @@ class Secrets {
       }
       return;
     }
-    final done = await _ask<bool>('write', key, value) ?? false;
-    if (done || value == null) {
+    if (await _ask<bool>('write', key, value) ?? false) {
       _untilClosed.remove(key);
+      await prefs.remove(_over(key));
     } else {
       _untilClosed[key] = value;
+      await prefs.setBool(_over(key), true);
     }
     await prefs.remove(key);
+  }
+
+  /// what an older topview kept among the app's settings, which an iPhone backs up: all of it out of there when the app is started, not
+  /// only once a device is asked for. [secret]: whether a key is of it
+  static Future<void> moveOut(bool Function(String key) secret) async {
+    if (!_keychain) return;
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().where((key) => secret(key) && prefs.get(key) is String).toList()) {
+      await read(key);
+      await prefs.remove(key); // one the keychain had already
+    }
   }
 
   static Future<R?> _ask<R>(String method, String key, [String? value]) async {
@@ -56,6 +73,6 @@ class Secrets {
     return null;
   }
 
-  @visibleForTesting
+  /// as if the app were closed (tests)
   static void close() => _untilClosed.clear();
 }

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 final _random = Random.secure();
 final _keyFormat = RegExp(r'^[0-9a-f]{64}$');
@@ -24,8 +25,14 @@ String deviceProof(String key, String nonce, String address) {
 
 typedef Lookup = Future<List<String>> Function(String host);
 
+/// who's asked by lookUp(): the phone, tests have one of their own
+@visibleForTesting
+Lookup resolver = _resolve;
+
 /// the addresses of a name, none when it isn't known
-Future<List<String>> lookUp(String host) async {
+Future<List<String>> lookUp(String host) => resolver(host);
+
+Future<List<String>> _resolve(String host) async {
   try {
     final found = await InternetAddress.lookup(host, type: InternetAddressType.IPv4).timeout(const Duration(seconds: 2));
     return [for (final a in found) a.address];
@@ -58,6 +65,10 @@ class Answerer {
 // a device's name on its own network: alone, or with a domain that routers and mDNS put after it (LOCAL_DOMAINS in
 // top/system/local_host.py: the device takes no other)
 final _localName = RegExp(r'^(?=.*[a-z])[a-z0-9_-]+(\.(local|lan|home|home\.arpa|localdomain|internal))?\.?$', caseSensitive: false);
+
+/// whether a [host] that isLocalHost is there: a name can be of an address elsewhere. One that isn't known here isn't found either
+Future<bool> staysLocal(String host, Lookup lookup) async =>
+    InternetAddress.tryParse(host) != null || (await lookup(host)).every(isLocalHost);
 
 /// an address or a name of the phone's own network. The device is reached without encryption: not over the internet
 bool isLocalHost(String host) {

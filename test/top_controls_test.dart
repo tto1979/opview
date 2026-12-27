@@ -55,12 +55,13 @@ UIState _driving({String level = roadLevelNone, bool chosen = false}) {
 }
 
 void main() {
+  setUp(PairingStore.close);
   late _Device device;
 
   setUp(() {
     T.zh = true;
     device = _Device();
-    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
+    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
   });
 
   Future<void> pump(WidgetTester tester, UIState s, {String? host = '10.0.0.2'}) async {

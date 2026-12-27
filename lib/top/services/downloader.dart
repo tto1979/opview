@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/top/api/answers.dart' show requestTo;
@@ -84,6 +85,9 @@ class FileDownloader {
         _tempDir = tempDir ?? _cacheDir,
         _save = save ?? _saveToDownloads,
         _free = free ?? _freeSpace;
+
+  /// not on iOS: nothing there puts a file into the phone's downloads
+  static bool get available => defaultTargetPlatform == TargetPlatform.android;
 
   bool get busy => _active != null;
 

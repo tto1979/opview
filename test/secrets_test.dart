@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/top/api/device_api.dart';
-import 'package:opview/top/services/secrets.dart';
+import 'package:opview/top/services/secrets.dart' show secretsChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 final _key = 'ab' * 32;
@@ -19,7 +19,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     keychain = {};
     broken = false;
-    Secrets.close();
+    PairingStore.close();
     TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMethodCallHandler(secretsChannel, (call) async {
       if (broken) throw PlatformException(code: '-34018');
       final key = call.arguments['key'] as String, value = call.arguments['value'] as String?;
@@ -36,11 +36,26 @@ void main() {
     expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('123456', _key));
     expect(keychain, _paired);
     expect(prefs.getKeys(), {'last_known_host'});
-    await PairingStore.save('def456', '654321', keyless: Keyless.none);
+    await PairingStore.save('def456', '654321', host: _mine, keyless: true);
     expect(await PairingStore.load('def456'), '654321');
     await PairingStore.clear('def456');
     expect(await PairingStore.load('def456'), isNull);
     expect(prefs.getKeys(), {'last_known_host'});
+  });
+
+  test('all that an older topview kept: out of the backup when the app is started, asked for or not', () async {
+    const others = {'last_known_host': _mine, 'opview_dashy_10.0.0.7': true, 'reminders': false};
+    final kept = {..._paired, 'opview_pairing_def456': '654321', 'opview_keyless_def456': _mine};
+    SharedPreferences.setMockInitialValues({...others, ...kept});
+    keychain['opview_pairing_def456'] = '111111'; // there already: newer
+    await PairingStore.moveOut();
+    expect(keychain, {...kept, 'opview_pairing_def456': '111111'});
+    expect((await SharedPreferences.getInstance()).getKeys(), others.keys.toSet());
+    // Android's are where they were
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    SharedPreferences.setMockInitialValues(kept);
+    await PairingStore.moveOut();
+    expect((await SharedPreferences.getInstance()).getKeys(), kept.keys.toSet());
   });
 
   test('a keychain that takes nothing: known until topview is closed, never in the backup', () async {
@@ -49,12 +64,33 @@ void main() {
     broken = true;
     expect(await PairingStore.load('abc123'), '123456');
     expect(await PairingStore.load('abc123'), '123456');
-    expect(prefs.getKeys(), {'opview_device_key_abc123'}); // not looked at yet
+    PairingStore.close();
+    expect(await PairingStore.load('abc123'), isNull);
+    expect(prefs.getKeys().where((key) => prefs.get(key) is String), {'opview_device_key_abc123'}); // not looked at yet
+  });
+
+  test('a keychain that does not let go: the old code does not come back', () async {
+    SharedPreferences.setMockInitialValues({});
+    await PairingStore.save('abc123', '123456', host: _mine, key: _key);
+    broken = true;
     await PairingStore.clear('abc123');
+    for (final works in [false, true]) {
+      broken = !works;
+      expect(await PairingStore.load('abc123'), isNull);
+      PairingStore.close(); // and opened anew
+      expect(await PairingStore.load('abc123'), isNull);
+    }
+    expect(keychain['opview_pairing_abc123'], '123456'); // it has it still
+    // another one, that it doesn't take either: not the old one after that
+    broken = true;
+    await PairingStore.save('abc123', '654321', host: _mine, key: _key);
+    expect(await PairingStore.load('abc123'), '654321');
+    PairingStore.close();
+    broken = false;
     expect(await PairingStore.load('abc123'), isNull);
-    await PairingStore.save('abc123', '654321');
-    Secrets.close();
-    expect(await PairingStore.load('abc123'), isNull);
-    expect(prefs.getKeys(), isEmpty);
+    await PairingStore.save('abc123', '654321', host: _mine, key: _key);
+    PairingStore.close();
+    expect(await PairingStore.load('abc123'), '654321');
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
   });
 }

@@ -2,6 +2,7 @@
 // driving personality and ALKA, from the TOP messages the live view asks TOP devices for; the model's leads
 // port of TOP's selfdrive/ui/onroad/top_state.py (+ the border indicators of augmented_road_view.py)
 
+import 'package:opview/top/api/answers.dart' show numberOf;
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/freeway.dart';
 
@@ -136,7 +137,7 @@ class Tapped<V> {
   bool get pending => _value != null;
 }
 
-double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
+double _d(dynamic v) => numberOf(v)?.toDouble() ?? 0.0;
 bool _b(dynamic v) => v == true;
 Map<String, dynamic> _m(dynamic v) => v is Map ? v.cast<String, dynamic>() : const {};
 

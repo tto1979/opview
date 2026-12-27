@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opview/app.dart';
 import 'package:opview/services/connection_manager.dart';
+import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/device_identity.dart' show resolver;
 import 'package:opview/top/l10n.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/onroad/freeway.dart';
@@ -36,6 +38,10 @@ const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveS
     '{"type": "modelV2", "data": {}}';
 
 void main() {
+  setUp(() {
+    PairingStore.close();
+    resolver = (_) async => const [];
+  });
   setUp(() => T.zh = false);
 
   /// the app with a TOP device that needs a pairing code this phone doesn't have; [answered]: when the device answers
@@ -371,7 +377,7 @@ void main() {
   });
 
   group('a newer TOP, with the car off', () {
-    const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'};
+    const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': _host};
     const open = {
       'isOffroad': true,
       'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},

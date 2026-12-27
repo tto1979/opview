@@ -64,6 +64,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(PairingStore.moveOut());
     _uiState = UIState();
     _connectionManager = (widget.connection?.call(_uiState) ?? ConnectionManager(_uiState))..onPairingNeeded = _onPairingNeeded;
     _connectionManager

@@ -6,7 +6,8 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/camera_voice_status.dart';
@@ -460,20 +461,23 @@ class DeviceApi {
     for (var tries = proof == null ? 0 : 2; tries > 0 && key == null; tries--) {
       try {
         final data = await _json('GET', '/api/device_key');
-        key = data is Map ? '${data['key']}' : '';
+        final said = data is Map ? data['key'] : null;
+        if (isDeviceKey(said)) key = said as String;
       } on ApiException {
         // again, else with the next question for the code
       }
     }
-    // one that doesn't prove it now wouldn't later either: behind a router that changes its address, say
+    // one that doesn't prove it now wouldn't later either (behind a router that changes its address, say): confirmed each time, then
     final proves = key != null && await _answerer?.provenWith(key, lookup: _lookup) != null;
-    await PairingStore.save(deviceKey, code,
-        key: proves ? key : null, keyless: proof == null ? Keyless.none : (key != null && !proves ? Keyless.unproven : null));
+    await PairingStore.save(deviceKey, code, host: host, key: proves ? key : null, keyless: proof == null);
   }
+
+  /// [text], from a player that has the code in the video's address (_manifest), without it
+  String withoutCode(String text) => token == null ? text : text.replaceAll(token!, '······');
 
   /// find which API the device has: TOP first, then dashy
   Future<DeviceInfo> connect() async {
-    if (!isLocalHost(host)) throw ApiException(400, T.notLocal, code: 'not_local');
+    if (!isLocalHost(host) || !await staysLocal(host, _lookup)) throw ApiException(400, T.notLocal, code: 'not_local');
     final details = <String>[];
     Probe? topProbe;
     for (final candidate in [ApiFlavor.top, ApiFlavor.dashy]) {
@@ -729,9 +733,6 @@ class KeptPairing {
   const KeptPairing({this.code, this.unproven = false, this.address, this.toConfirm});
 }
 
-/// why there's no key of a device the driver entered the code for: its TOP has [none], or what it proved with it was [unproven] from here
-enum Keyless { none, unproven }
-
 /// pairing codes per device (pairingKey), and the key each device proves with that it's the same one (device_identity.dart), kept on this
 /// phone alone (secrets.dart)
 class PairingStore {
@@ -739,16 +740,24 @@ class PairingStore {
   static String _deviceKey(String device) => 'opview_device_key_$device';
   static String _keyless(String device) => 'opview_keyless_$device';
 
+  /// the addresses kept of a device without a key: at home, in the car...
+  static const _places = 4;
+
+  /// "device host" that the driver confirmed since the app was opened, without a key to know the device by
+  static final _confirmed = <String>{};
+
   /// the code for the device that says it's [device], once it has proved it
   static Future<KeptPairing> forDevice(String device, Answerer answerer, {Lookup lookup = lookUp}) async {
     final code = await load(device);
     final key = await loadKey(device);
-    if (key == null) {
-      // it can't be told from another one that says it's it. As it was when the driver entered the code: else asked, not sent by itself
-      final keyless = await Secrets.read(_keyless(device));
-      final same = keyless == Keyless.unproven.name || keyless == Keyless.none.name && answerer.proof == null;
+    if (code != null && key == null) {
+      // it can't be told from another one that says it's it. Where the driver confirmed it, until the app is closed. An older TOP, that has
+      // no key, later too. Else asked, not sent by itself
+      final host = answerer.host;
+      final same = _confirmed.contains('$device $host') || answerer.proof == null && (await _keylessAt(device)).contains(host);
       return same ? KeptPairing(code: code) : KeptPairing(toConfirm: code);
     }
+    if (key == null) return const KeptPairing();
     final address = await answerer.provenWith(key, lookup: lookup);
     return address == null ? const KeptPairing(unproven: true) : KeptPairing(code: code, address: address);
   }
@@ -757,15 +766,35 @@ class PairingStore {
 
   static Future<String?> load(String device) => Secrets.read(_key(device));
 
-  /// the driver entered it. With the device's [key], or why there's none
-  static Future<void> save(String device, String code, {String? key, Keyless? keyless}) async {
+  static Future<List<String>> _keylessAt(String device) async => (await Secrets.read(_keyless(device)))?.split(' ') ?? const [];
+
+  /// the driver entered it, for the device at [host]. With the device's [key]; [keyless]: its TOP has none
+  static Future<void> save(String device, String code, {required String host, String? key, bool keyless = false}) async {
+    final before = keyless && await load(device) == code ? await _keylessAt(device) : const <String>[];
+    final places = [...before.where((h) => h != host), host];
+    _confirmed.removeWhere((c) => c.startsWith('$device '));
+    if (key == null) _confirmed.add('$device $host');
     await Secrets.write(_key(device), code);
     await Secrets.write(_deviceKey(device), key);
-    await Secrets.write(_keyless(device), keyless?.name);
+    await Secrets.write(_keyless(device), keyless ? places.skip(max(0, places.length - _places)).join(' ') : null);
   }
 
   /// the code isn't the device's any more. Its key stays: whoever says next that it's this device has to prove it
-  static Future<void> clear(String device) => Secrets.write(_key(device), null);
+  static Future<void> clear(String device) async {
+    _confirmed.removeWhere((c) => c.startsWith('$device '));
+    await Secrets.write(_key(device), null);
+  }
+
+  /// when the app is started (Secrets.moveOut)
+  static Future<void> moveOut() =>
+      Secrets.moveOut((key) => [_key(''), _deviceKey(''), _keyless('')].any((start) => key.startsWith(start)));
+
+  /// as if the app were opened anew
+  @visibleForTesting
+  static void close() {
+    _confirmed.clear();
+    Secrets.close();
+  }
 }
 
 /// a socket error -> what it means for finding the device

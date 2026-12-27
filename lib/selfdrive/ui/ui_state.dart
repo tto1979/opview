@@ -186,9 +186,9 @@ class UIState extends ChangeNotifier {
   // -- apply methods: one per cereal service --
 
   void applyCarState(Map<String, dynamic> data) {
-    vEgo = (data['vEgo'] as num?)?.toDouble() ?? 0.0;
-    vEgoCluster = (data['vEgoCluster'] as num?)?.toDouble() ?? 0.0;
-    vCruiseCluster = (data['vCruiseCluster'] as num?)?.toDouble() ?? 0.0;
+    vEgo = numberOf(data['vEgo'])?.toDouble() ?? 0.0;
+    vEgoCluster = numberOf(data['vEgoCluster'])?.toDouble() ?? 0.0;
+    vCruiseCluster = numberOf(data['vCruiseCluster'])?.toDouble() ?? 0.0;
     if (!vEgoClusterSeen && vEgoCluster != 0.0) vEgoClusterSeen = true;
     standstill = data['standstill'] == true;
     gasPressed = data['gasPressed'] == true;
@@ -218,7 +218,7 @@ class UIState extends ChangeNotifier {
   }
 
   void applyControlsState(Map<String, dynamic> data) {
-    vCruiseDEPRECATED = (data['vCruiseDEPRECATED'] as num?)?.toDouble() ?? 0.0;
+    vCruiseDEPRECATED = numberOf(data['vCruiseDEPRECATED'])?.toDouble() ?? 0.0;
     // no notify — picked up on next modelV2
   }
 
@@ -348,7 +348,7 @@ class UIState extends ChangeNotifier {
     target.clear();
     if (source is List) {
       for (final e in source) {
-        target.add((e as num?)?.toDouble() ?? 0.0);
+        target.add(numberOf(e)?.toDouble() ?? 0.0);
       }
     }
   }
@@ -358,7 +358,7 @@ class UIState extends ChangeNotifier {
     target.clear();
     if (source is List) {
       for (int i = 0; i < n && i < source.length; i++) {
-        target.add((source[i] as num?)?.toDouble() ?? 0.0);
+        target.add(numberOf(source[i])?.toDouble() ?? 0.0);
       }
     }
     while (target.length < n) {
