@@ -1,8 +1,9 @@
 name: Sign
 description: an APK with topview's key, so that a new one installs over the old one
 
-# In a job of its own, after the one that builds: neither the packages nor Gradle's plugins get to see the passphrase. The key is in the
-# repo encrypted (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE
+# In a job of its own, after the one that builds: neither the packages nor Gradle's plugins get to see the passphrase. That keeps the key,
+# not the APK: it's checked to be this commit's topview (scripts/check_apk.sh), but what else a package put into it would be signed too.
+# The key is in the repo encrypted (android/app/topview.jks.enc), its passphrase in Settings > Secrets > Actions > TOPVIEW_KEY_PASSPHRASE
 inputs:
   apk:
     description: signed in place, over the debug key's signature it was built with
@@ -10,7 +11,7 @@ inputs:
   passphrase:
     description: without it (forks, dependabot) a throwaway key, whose APKs don't install over each other
     default: ''
-  release:
+  own-key:
     description: "'true': topview's key or none"
     default: 'false'
 
@@ -20,21 +21,26 @@ runs:
     - shell: bash
       env:
         APK: ${{ inputs.apk }}
+      run: scripts/check_apk.sh "$APK"
+
+    - shell: bash
+      env:
+        APK: ${{ inputs.apk }}
         PASSPHRASE: ${{ inputs.passphrase }}
-        RELEASE: ${{ inputs.release }}
+        OWN_KEY: ${{ inputs.own-key }}
       run: |
         key="$RUNNER_TEMP/topview.jks"
         if [ -n "$PASSPHRASE" ]; then
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/app/topview.jks.enc -out "$key" -pass env:PASSPHRASE
           echo "topview key"
-        elif [ "$RELEASE" = true ]; then
-          echo "::error::no TOPVIEW_KEY_PASSPHRASE secret (Settings > Secrets > Actions): not released, the APK wouldn't be signed with topview's key"
+        elif [ "$OWN_KEY" = true ]; then
+          echo "::error::no TOPVIEW_KEY_PASSPHRASE secret (Settings > Secrets > Actions): the APK wouldn't be signed with topview's key"
           exit 1
         else
           PASSPHRASE="throwaway$RANDOM$RANDOM$RANDOM"
           keytool -genkeypair -keystore "$key" -storetype PKCS12 -alias topview -keyalg RSA -keysize 2048 \
             -validity 3650 -dname "CN=throwaway" -storepass "$PASSPHRASE" -keypass "$PASSPHRASE" > /dev/null
-          echo "no TOPVIEW_KEY_PASSPHRASE secret: throwaway key"
+          echo "::warning::no TOPVIEW_KEY_PASSPHRASE secret here: signed with a throwaway key, this APK doesn't install over another topview"
         fi
         bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
         echo "build-tools: $bt"
@@ -42,8 +48,8 @@ runs:
         rm "$key"
         certs=$("$bt"/apksigner verify --verbose --print-certs "$APK")
         echo "$certs"
-        if [ "$RELEASE" = true ] && ! grep -q "certificate DN: CN=topview," <<< "$certs"; then
-          echo "::error::not signed with topview's key: not released"
+        if [ "$OWN_KEY" = true ] && ! grep -q "certificate DN: CN=topview," <<< "$certs"; then
+          echo "::error::not signed with topview's key"
           exit 1
         fi
         "$bt"/zipalign -c -P 16 4 "$APK"

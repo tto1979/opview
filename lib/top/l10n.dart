@@ -468,12 +468,12 @@ class T {
           'the phone\'s text-to-speech, from its own speaker.');
   static String get freewayVoiceOnline => _t('沒有離線語音時上網合成', 'Voice from the internet');
   static String get freewayVoiceOnlineHint => _t(
-      '由手機的語音服務上網合成，要唸的文字（哪個路段、前方有什麼）會傳給它。關閉時只用手機裡的離線語音；沒有離線語音的話，車速驟降改用提示音，其他路況不唸。離線語音可以在手機設定的「文字轉語音」下載。',
+      '由手機的語音服務上網合成，要唸的文字（哪個路段、前方有什麼）會傳給它。關閉時只用手機裡的離線語音，沒有的話，車速驟降改用提示音，其他路況不唸。離線語音可以在手機設定的「文字轉語音」下載，請選「中文（台灣）」。',
       'Without an offline voice on the phone, its speech service makes it online, and is sent the words (the stretch of road and what is there). '
           'With this off only an offline voice is used; without one a drop in speed has a sound instead, and the rest isn\'t said. Get an offline '
           'voice in the phone\'s text-to-speech settings.');
-  static String get voiceOnlyOnline => _t('這支手機沒有離線語音，路況沒有唸出來。請到手機設定的「文字轉語音」下載，或在國道即時路況的設定打開「沒有離線語音時上網合成」。',
-      'This phone has no offline voice, the traffic isn\'t spoken. Get one in its text-to-speech settings, or turn on "Voice from the internet" under the '
+  static String get voiceOnlyOnline => _t('這支手機沒有離線的台灣中文語音，路況沒有唸出來。請到手機設定的「文字轉語音」下載，或在國道即時路況的設定打開「沒有離線語音時上網合成」。',
+      'This phone has no offline English voice, the traffic isn\'t spoken. Get one in its text-to-speech settings, or turn on "Voice from the internet" under the '
           'freeway traffic\'s settings.');
   static String get tryIt => _t('試聽', 'Listen');
 
@@ -525,8 +525,8 @@ class T {
       'It couldn\'t be opened. Install "Speech Services by Google" from the Play Store, then come back and retry.');
   static String get phoneVoiceFailed => _t('手機唸不出來，請再試一次或換一個聲音。車機還是用原來的聲音。',
       'The phone couldn\'t speak it: try again, or another voice. The device keeps the voice it had.');
-  static String get voiceMissing => _t('這支手機現在不能唸中文，提醒會改用提示音。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',
-      'This phone can\'t speak English now, a sound is used instead. Install a voice for it in the phone\'s text-to-speech settings.');
+  static String get voiceMissing => _t('這支手機現在不能唸中文：車速驟降改用提示音，其他路況不唸。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',
+      'This phone can\'t speak English now: a drop in speed has a sound instead, the rest isn\'t said. Install a voice for it in the phone\'s text-to-speech settings.');
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
 
   static String fileLabel(String name) {

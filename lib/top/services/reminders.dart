@@ -20,7 +20,7 @@ class Reminders extends ChangeNotifier {
   bool _drops = true;
   bool _voice = true;
   bool _online = false; // the words say where the car is
-  bool _onlyOnline = false;
+  String? _unspoken; // 'online' or 'missing', from ReminderVoice.kt
   bool _background = false; // it costs battery, and changes what leaving topview does
   bool _notifies = true; // Android shows topview's notifications
 
@@ -41,8 +41,9 @@ class Reminders extends ChangeNotifier {
   /// may be made by the phone's speech service on the internet, without a voice for it on the phone
   bool get online => _online;
 
-  /// what was last to be spoken wasn't, for that
-  bool get onlyOnline => _onlyOnline;
+  /// why what was last to be spoken wasn't, and what to do about it. Null when it was, or nobody knows
+  String? get unspoken => switch (_unspoken) { 'online' => T.voiceOnlyOnline, 'missing' => T.voiceMissing, _ => null };
+
   bool get background => _background;
 
   /// turned on, and not running: its notification says it runs, and stops it. Android shows none of topview's
@@ -113,20 +114,25 @@ class Reminders extends ChangeNotifier {
   Future<bool> tell(FreewayNotice notice) async {
     if (speaks) {
       final spoken = await _call('speak', {'text': notice.spoken, 'chinese': T.zh, 'online': _online});
-      _onlyOnline = spoken == 'online';
+      _unspoken = spoken is String ? spoken : null;
       if (spoken == true) return true;
     }
     if (notice.isDrop) await _call('play', 'speedDrop');
     return !speaks;
   }
 
-  /// that nothing is spoken for that: said once on this phone
-  Future<bool> tellOnlyOnline() async {
-    final prefs = await SharedPreferences.getInstance();
-    return _onlyOnline && !(prefs.getBool(_onlineTold) ?? false) && await prefs.setBool(_onlineTold, true);
+  /// [unspoken], on the live view: each reason once on this phone, and it's only over once it was on the screen ([told])
+  Future<String?> untold() async {
+    final why = unspoken;
+    return why == null || ((await SharedPreferences.getInstance()).getBool(_toldKey) ?? false) ? null : why;
   }
 
-  static const _onlineTold = 'reminder_voice_online_told';
+  Future<void> told() async {
+    final key = _toldKey;
+    await (await SharedPreferences.getInstance()).setBool(key, true);
+  }
+
+  String get _toldKey => 'reminder_voice_${_unspoken}_told';
 
   /// whether to stay connected when the app is left from now on. Said before it is: Android starts the service for it
   /// only while the app is still on the screen

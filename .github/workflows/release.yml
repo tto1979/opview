@@ -37,7 +37,7 @@ jobs:
 
       - run: flutter build apk --release $(scripts/version_defines.sh)
 
-      # signed in the next job
+      # checked and signed in the next job
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debug-signed-apk
@@ -64,7 +64,7 @@ jobs:
         with:
           apk: app-release.apk
           passphrase: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
-          release: 'true'
+          own-key: 'true'
 
       - name: Rename APK
         id: apk

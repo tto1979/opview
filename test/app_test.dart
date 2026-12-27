@@ -178,6 +178,7 @@ void main() {
     late UIState state;
     late List<MethodCall> calls; // to Android
     var notifies = true; // topview's notifications show
+    Object? speaks; // how speaking went
 
     /// the live view, connected to a car that drives
     Future<void> watch(WidgetTester tester, Future<void> Function() body, {bool background = true, Map<String, Object> prefs = const {}}) {
@@ -186,7 +187,7 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(reminderChannel, (call) async {
         calls.add(call);
-        return call.method == 'canNotify' ? notifies : null;
+        return switch (call.method) { 'canNotify' => notifies, 'speak' => speaks, _ => null };
       });
       addTearDown(() => messenger.setMockMethodCallHandler(reminderChannel, null));
       return run(tester,
@@ -335,6 +336,31 @@ void main() {
         await lifecycle(tester, back);
         await _settle(tester);
         expect(transport.connects.length, 1);
+      });
+    });
+
+    testWidgets('a freeway notice that could not be spoken: why, once it can be seen', (tester) async {
+      addTearDown(() => speaks = null);
+      speaks = 'online';
+      await watch(tester, () async {
+        state
+          ..applyFreewayTraffic({'items': <Object>[]}, valid: false)
+          ..notifyNow();
+        Future<int> shown() async {
+          state.onFreewayNotice!(const FreewayNotice(FreewayNoticeKind.ahead, FreewayItem('accident', distance: 3000)));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          return find.text(T.voiceOnlyOnline).evaluate().length;
+        }
+
+        await lifecycle(tester, leave);
+        expect(await shown(), 0); // Google Maps is in front
+        await lifecycle(tester, back);
+        await _settle(tester);
+        expect(await shown(), 1);
+        await tester.pump(const Duration(seconds: 11));
+        await _settle(tester);
+        expect(await shown(), 0); // said already
       });
     });
 

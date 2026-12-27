@@ -38,29 +38,7 @@ jobs:
 
       - run: flutter build apk --release $(scripts/version_defines.sh)
 
-      # package info of what gets installed
-      - name: Check APK
-        run: |
-          ls -la build/app/outputs/flutter-apk/
-          apk=build/app/outputs/flutter-apk/app-release.apk
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          echo "build-tools: $bt"
-          "$bt"/aapt2 dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|application:|launchable-activity|native-code)"
-          unzip -l "$apk" | grep -E "AndroidManifest|classes|lib/|mipmap-anydpi" | head -20
-          # the commit the app shows with its version is in its code
-          unzip -p "$apk" lib/arm64-v8a/libapp.so > /tmp/libapp.so
-          if ! grep -aqF "$(git rev-parse --short=7 HEAD)" /tmp/libapp.so; then
-            echo "::error::the APK doesn't have the commit to show with its version (scripts/version_defines.sh)"
-            exit 1
-          fi
-          defines=$(scripts/version_defines.sh)
-          echo "version: $defines"
-          if ! "$bt"/aapt2 dump badging "$apk" | grep "^package:" | grep -q "versionCode='${defines##*=}'"; then
-            echo "::error::the APK's version code isn't ${defines##*=} (scripts/version_defines.sh)"
-            exit 1
-          fi
-
-      # signed in the next job
+      # checked and signed in the next job
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debug-signed-apk
@@ -82,6 +60,8 @@ jobs:
         with:
           apk: app-release.apk
           passphrase: ${{ secrets.TOPVIEW_KEY_PASSPHRASE }}
+          # where the secret is. In other forks and for PRs a throwaway key will do
+          own-key: ${{ github.repository == 'tto1979/opview' && github.event_name != 'pull_request' }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -29,10 +29,12 @@ class ReminderVoice(context: Context) {
         private val ENGLISH = listOf(Locale.US)
     }
 
-    enum class Answer { HEARD, NOT_HEARD, ONLY_ONLINE }
+    enum class Answer { HEARD, NOT_HEARD, ONLY_ONLINE, NO_VOICE }
 
     /** [online]: may be made by the engine's service on the internet. [answer]: how it went, once */
-    private class Sentence(val text: String, val languages: List<Locale>, val online: Boolean, private var answer: ((Answer) -> Unit)?) {
+    private class Sentence(val text: String, val chinese: Boolean, val online: Boolean, private var answer: ((Answer) -> Unit)?) {
+        val languages = if (chinese) CHINESE else ENGLISH
+
         fun ended(how: Answer) {
             answer?.invoke(how)
             answer = null
@@ -52,7 +54,7 @@ class ReminderVoice(context: Context) {
     /** instead of the one before it, if that's still going on */
     fun speak(text: String, chinese: Boolean, online: Boolean, answer: (Answer) -> Unit) {
         stop()
-        val s = Sentence(text, if (chinese) CHINESE else ENGLISH, online, answer)
+        val s = Sentence(text, chinese, online, answer)
         sentence = s
         handler.postDelayed(tooSlow, LONGEST)
         try {
@@ -101,8 +103,9 @@ class ReminderVoice(context: Context) {
         ready = false
     }
 
-    private fun fail(why: String) {
+    private fun fail(why: String, answer: Answer = Answer.NOT_HEARD) {
         Log.w(TAG, "voice: $why")
+        sentence?.ended(answer)
         stop()
     }
 
@@ -112,7 +115,7 @@ class ReminderVoice(context: Context) {
             // looked for again with the next sentence
             e.shutdown()
             engine = null
-            fail("no engine: $status")
+            fail("no engine: $status", Answer.NO_VOICE)
             return
         }
         ready = true
@@ -136,27 +139,40 @@ class ReminderVoice(context: Context) {
     private fun synthesize() {
         val e = engine ?: return
         val s = sentence ?: return
-        if (s.languages.none { e.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }) return fail("no ${s.languages.first()}")
-        if (!useOffline(e) && !s.online) {
-            s.ended(Answer.ONLY_ONLINE)
-            return fail("only online")
-        }
+        val without = pickVoice(e, s)
+        if (without != null) return fail("$without", without)
         if (e.synthesizeToFile(s.text, Bundle(), file, "$count") != TextToSpeech.SUCCESS) fail("synthesis refused")
     }
 
-    /** a voice of the language that's on the phone, going by what the engine says of its voices: false without one, or when it doesn't say. Else
-     *  the words are made on the internet, and they say where the car is */
-    private fun useOffline(e: TextToSpeech): Boolean {
-        try {
-            val own = e.voice ?: return false
-            if (isOffline(own)) return true
-            val there = e.voices.orEmpty()
-                .filter { isOffline(it) && it.locale.language == own.locale.language && it.locale.country == own.locale.country }
-                .minByOrNull { it.name } ?: return false
-            return e.setVoice(there) == TextToSpeech.SUCCESS
+    /** the engine's voice for the sentence, going by what it says of its voices: one that's on the phone, as the words say where the car is, and
+     *  one on the internet only where that's allowed. Null when there's one, else why not */
+    private fun pickVoice(e: TextToSpeech, s: Sentence): Answer? {
+        val language = s.languages.firstOrNull { e.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }
+        val (own, voices) = try {
+            Pair<Voice?, Set<Voice>>(if (language != null) e.voice else null, e.voices.orEmpty())
         } catch (x: Exception) {
-            Log.w(TAG, "voice", x)
-            return false
+            Log.w(TAG, "voice", x) // some engines don't list them
+            Pair<Voice?, Set<Voice>>(null, emptySet())
+        }
+        if (own != null && isOffline(own)) return null
+
+        // an engine also says it has none of a language whose voices are all on the internet, or aren't downloaded
+        val languages = if (language != null) listOf(own?.locale ?: language) else s.languages
+
+        // Taiwan's accent isn't replaced by another one of Chinese. For English any will do
+        fun best(fits: (Voice) -> Boolean) = languages.firstNotNullOfOrNull { l ->
+            voices.filter { fits(it) && it.locale.language == l.language && (it.locale.country == l.country || !s.chinese) }
+                .minWithOrNull(compareBy({ it.locale.country != l.country }, { it.name }))
+        }
+        val there = best(::isOffline)
+        if (there != null && e.setVoice(there) == TextToSpeech.SUCCESS) return null
+        val online = own?.takeIf { it.isNetworkConnectionRequired } ?: best { it.isNetworkConnectionRequired }
+        return when {
+            online == null && language == null -> Answer.NO_VOICE
+            !s.online -> Answer.ONLY_ONLINE
+            online != null && (online == own || e.setVoice(online) == TextToSpeech.SUCCESS) -> null
+            language != null -> null // it may get one from the internet by itself
+            else -> Answer.NO_VOICE
         }
     }
 

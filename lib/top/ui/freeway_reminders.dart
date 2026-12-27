@@ -15,7 +15,7 @@ class FreewayReminders extends StatelessWidget {
 
   Future<void> _listen(BuildContext context) async {
     if (await Reminders.instance.tell(_sample) || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Reminders.instance.onlyOnline ? T.voiceOnlyOnline : T.voiceMissing), duration: const Duration(seconds: 8)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Reminders.instance.unspoken ?? T.voiceMissing), duration: const Duration(seconds: 8)));
   }
 
   @override

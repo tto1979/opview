@@ -196,7 +196,15 @@ class MainActivity: FlutterActivity() {
                             call.argument<String>("text") ?: "",
                             chinese = call.argument<Boolean>("chinese") == true,
                             online = call.argument<Boolean>("online") == true,
-                        ) { result.success(if (it == ReminderVoice.Answer.ONLY_ONLINE) "online" else it == ReminderVoice.Answer.HEARD) }
+                        ) {
+                            result.success(
+                                when (it) {
+                                    ReminderVoice.Answer.ONLY_ONLINE -> "online"
+                                    ReminderVoice.Answer.NO_VOICE -> "missing"
+                                    else -> it == ReminderVoice.Answer.HEARD
+                                }
+                            )
+                        }
                     }
                     "background" -> {
                         if (call.argument<Boolean>("on") == true) {

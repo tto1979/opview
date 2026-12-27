@@ -194,7 +194,7 @@ void main() {
 
   group('the settings', () {
     late List<MethodCall> calls;
-    late Object speaks; // whether the phone has a voice for it, or 'online'
+    late Object speaks; // whether the phone spoke it, or why not
     late bool? notifies; // topview's notifications show
     setUp(() {
       calls = [];
@@ -377,7 +377,11 @@ void main() {
       expect([for (final c in calls) c.method], ['speak', 'play']); // a sound instead
       expect(find.text(T.voiceOnlyOnline), findsOneWidget);
       expect(find.text(T.voiceMissing), findsNothing);
-      expect([await Reminders.instance.tellOnlyOnline(), await Reminders.instance.tellOnlyOnline()], [true, false]); // while driving: once
+      // on the live view: until it was shown
+      final reminders = Reminders.instance;
+      expect([await reminders.untold(), await reminders.untold()], [T.voiceOnlyOnline, T.voiceOnlyOnline]);
+      await reminders.told();
+      expect(await reminders.untold(), isNull);
       await tester.pumpAndSettle(const Duration(seconds: 1));
 
       expect(isOn(tester, T.freewayVoiceOnline), isFalse);
@@ -390,7 +394,14 @@ void main() {
       await tester.tap(find.text(T.tryIt));
       await tester.pumpAndSettle();
       expect((calls.single.arguments as Map)['online'], isTrue);
-      expect(Reminders.instance.onlyOnline, isFalse);
+      expect(reminders.unspoken, isNull);
+      // no voice at all: another reason
+      speaks = 'missing';
+      await tester.tap(find.text(T.tryIt));
+      await tester.pump();
+      expect(find.text(T.voiceMissing), findsOneWidget);
+      expect(await reminders.untold(), T.voiceMissing);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
       await tester.tap(toggle(T.freewayVoice)); // nothing to make then
       await tester.pumpAndSettle();
       expect(toggle(T.freewayVoiceOnline), findsNothing);

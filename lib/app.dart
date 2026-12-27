@@ -175,18 +175,24 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   /// a live view that anyone's device could show: said once, below it
   Future<void> _onNoPairing(String host) async {
-    if (!await tellNoPairing(host)) return;
     final context = _navigatorKey.currentContext;
-    if (!mounted || context == null || !context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.noPairing(host)), duration: const Duration(seconds: 10)));
+    if (!mounted || _left || context == null) return; // not seen now: said the next time
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null || !await tellNoPairing(host) || !messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(T.noPairing(host)), duration: const Duration(seconds: 10)));
   }
 
-  /// not spoken, as the phone's voice is only online: said once, not while another app is in front
+  /// one that wasn't spoken: why is said once, not while another app is in front
   Future<void> _onFreewayNotice(FreewayNotice notice) async {
-    if (await Reminders.instance.tell(notice) || !mounted || _left || !await Reminders.instance.tellOnlyOnline()) return;
+    final reminders = Reminders.instance;
+    if (await reminders.tell(notice)) return;
+    final why = await reminders.untold();
     final context = _navigatorKey.currentContext;
-    if (!mounted || context == null || !context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.voiceOnlyOnline), duration: const Duration(seconds: 10)));
+    if (why == null || !mounted || _left || context == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 10)));
+    await reminders.told();
   }
 
   Future<void> _pairLiveView(String host) async {
