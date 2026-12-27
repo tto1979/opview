@@ -16,6 +16,7 @@ import 'package:opview/top/onroad/freeway.dart';
 import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_controls.dart';
+import 'package:opview/top/onroad/top_state.dart' show topClock;
 import 'package:opview/top/theme.dart';
 import '../app_fonts.dart';
 import 'mock_ui_state.dart';
@@ -112,6 +113,9 @@ void main() {
           FlutterError.onError = old;
         });
 
+        // the turn signal's arrows move by it: which of them was lit was another each time
+        var now = 1000.0;
+        topClock = () => now;
         final device = createDevice();
 
         await tester.pumpWidget(
@@ -149,6 +153,7 @@ void main() {
         });
         // the lock-on boxes glide to their place, some frames after the lead shows
         for (var i = 0; i < 150; i++) {
+          now += 0.05;
           device.frame();
           await tester.pump(const Duration(milliseconds: 50));
         }

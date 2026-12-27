@@ -33,7 +33,9 @@ const speedLimitModeWarning = 2;
 final _clock = Stopwatch()..start();
 
 /// monotonic seconds, for the blinking and the animations
-double topNow() => _clock.elapsedMicroseconds / 1e6;
+double topNow() => topClock();
+
+double Function() topClock = () => _clock.elapsedMicroseconds / 1e6; // set by the screenshots: the same moment each time
 
 /// std::nearbyint / python's round(): halves to even, so 49.5 doesn't flicker between 49 and 50
 int roundHalfEven(double v) {
