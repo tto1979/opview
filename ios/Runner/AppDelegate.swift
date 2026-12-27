@@ -1,4 +1,5 @@
 import Flutter
+import Security
 import UIKit
 
 @main
@@ -36,6 +37,53 @@ import UIKit
         }
         UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
       } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
+    // TOP: the pairing codes and the devices' keys (lib/top/services/secrets.dart): in the keychain for this phone alone, which isn't in
+    // the backups as the app's settings are
+    let secrets = FlutterMethodChannel(
+      name: "com.ct921.topview/secrets",
+      binaryMessenger: controller.binaryMessenger)
+    secrets.setMethodCallHandler { (call, result) in
+      guard let arguments = call.arguments as? [String: Any], let key = arguments["key"] as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      var item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.ct921.topview",
+        kSecAttrAccount as String: key,
+      ]
+      switch call.method {
+      case "read":
+        item[kSecReturnData as String] = true
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &found)
+        if status == errSecSuccess, let data = found as? Data {
+          result(String(data: data, encoding: .utf8))
+        } else if status == errSecItemNotFound {
+          result(nil)
+        } else {
+          result(FlutterError(code: "\(status)", message: nil, details: nil))
+        }
+      case "write":
+        SecItemDelete(item as CFDictionary)
+        guard let value = arguments["value"] as? String else {
+          result(true)
+          return
+        }
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecSuccess {
+          result(true)
+        } else {
+          result(FlutterError(code: "\(status)", message: nil, details: nil))
+        }
+      default:
         result(FlutterMethodNotImplemented)
       }
     }

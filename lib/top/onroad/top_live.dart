@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/api/answers.dart';
-import 'package:opview/top/api/device_api.dart' show KeptPairing, PairingStore, pairingKey, proofOf, tokenHeader;
+import 'package:opview/top/api/device_api.dart' show KeptPairing, PairingStore, pairingKey, proofOf;
 import 'package:opview/top/api/device_identity.dart';
 
 /// the TOP messages the HUD draws from: asked from TOP devices only, dragonpilot's webrtcd has none of them.
@@ -93,24 +93,6 @@ class TopLive {
     final nonce = newNonce();
     final top = await _fetchTop(host, nonce: nonce, parked: false);
     return top != null && (await _keptOf(host, top, nonce)).code != null;
-  }
-
-  /// the live view goes with the code kept for the device, from before it had a key: asks for it, to know the device by from now on
-  Future<void> keepKey(String host, String device, String code) async {
-    final nonce = newNonce();
-    final top = await _fetchTop(host, nonce: nonce, parked: false);
-    if (top == null || proofOf(top) == null) return; // an older TOP
-    try {
-      final r = await _client
-          .getUpTo(_longestInit, Uri(scheme: 'http', host: host, port: 5001, path: '/api/device_key'), headers: {tokenHeader: code})
-          .timeout(_initTimeout);
-      final data = r.statusCode == 200 ? jsonDecode(utf8.decode(r.bodyBytes)) : null;
-      final key = data is Map ? '${data['key']}' : '';
-      if (await Answerer(host: host, nonce: nonce, proof: proofOf(top)).provenWith(key, lookup: _lookup) == null) return;
-      if (await PairingStore.load(device) == code) await PairingStore.saveKey(device, key); // not paired anew meanwhile
-    } catch (_) {
-      // with the next connection
-    }
   }
 
   /// while connected: display settings changed on the device show up within a few seconds

@@ -7,6 +7,7 @@ import 'package:opview/services/wake_lock_service.dart' as wake_lock;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
 
@@ -34,6 +35,7 @@ class _UpdatePageState extends State<UpdatePage> {
   UpdateStatus? _status;
   String? _error; // of the last look at the device, null when it answered
   bool _missing = false; // 404: a TOP version before it
+  bool _unpaired = false; // the code isn't the device's any more
   bool _sending = false;
   Timer? _timer;
   int _look = 0; // the last one asked for: an answer that comes after another's isn't the state any more
@@ -66,13 +68,22 @@ class _UpdatePageState extends State<UpdatePage> {
 
   void _next() {
     _timer?.cancel();
-    if (!mounted || _missing) return;
+    if (!mounted || _missing || _unpaired) return;
     final status = _status;
     final busy = _before != null || status != null && (status.checking || status.working);
     _timer = Timer(busy ? _busy : _quiet, _refresh);
   }
 
   Future<void> _refresh() => _ask(widget.api.updateStatus);
+
+  Widget? get _pairAgain => _unpaired ? FilledButton(onPressed: _pair, child: Text(T.pairAgain)) : null;
+
+  /// the device doesn't take the code any more: not asked again and again with it
+  Future<void> _pair() async {
+    if (!await ensurePaired(context, widget.api, stillWanted: () => mounted) || !mounted) return;
+    setState(() => _unpaired = false);
+    await _refresh();
+  }
 
   /// [action]'s answer is the state after it. Whether it worked
   Future<bool> _ask(Future<UpdateStatus> Function() action) async {
@@ -92,6 +103,7 @@ class _UpdatePageState extends State<UpdatePage> {
         } else if (e.status == 0 && _before != null) {
           _away = true;
         } else {
+          _unpaired = e.unpaired;
           _error = e.status == 0 ? T.networkError : (e.unpaired ? T.pairingWrong : (T.updateError(e.code) ?? e.message));
         }
       });
@@ -189,7 +201,8 @@ class _UpdatePageState extends State<UpdatePage> {
         if (error == null)
           const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
         else
-          _note(Icons.cloud_off, error, color: colors.error, button: OutlinedButton(onPressed: _refresh, child: Text(T.retry))),
+          _note(Icons.cloud_off, error,
+              color: colors.error, button: _pairAgain ?? OutlinedButton(onPressed: _refresh, child: Text(T.retry))),
       ];
     }
     final done = _done;
@@ -200,7 +213,7 @@ class _UpdatePageState extends State<UpdatePage> {
         title: Text(status.version.isEmpty ? status.branch : status.version),
         subtitle: Text([status.branch, status.commit].where((s) => s.isNotEmpty).join(' · ')),
       ),
-      if (error != null) _note(Icons.error_outline, error, color: colors.error),
+      if (error != null) _note(Icons.error_outline, error, color: colors.error, button: _pairAgain),
       if (done != null) _note(Icons.check_circle, T.updateDone('TOP ${shortVersion(done)}'), color: colors.primary),
       if (status.working)
         _progress(T.updateState(status.state), T.updateKeepOff)
@@ -223,12 +236,14 @@ class _UpdatePageState extends State<UpdatePage> {
         // downloaded by itself, or asked for on the device, and not one of those
         if (ready != null && !status.updates.any(status.isReady))
           _note(Icons.download_done, T.updateDownloaded('TOP ${shortVersion(ready)}'),
-              hint: '${status.readyBranch} · ${status.readyCommit}',
+              hint: ['${status.readyBranch} · ${status.readyCommit}', if (status.readyIsOlder) T.updateOlder].join('\n'),
               color: colors.primary,
-              button: FilledButton(
-                onPressed: can ? () => _send(() => widget.api.installUpdate(status.readyBranch, status.readyCommit)) : null,
-                child: Text(T.updateRestart),
-              )),
+              button: status.readyIsOlder
+                  ? null
+                  : FilledButton(
+                      onPressed: can ? () => _send(() => widget.api.installUpdate(status.readyBranch, status.readyCommit)) : null,
+                      child: Text(T.updateRestart),
+                    )),
         _check(status),
       ],
     ];

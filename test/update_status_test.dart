@@ -102,6 +102,12 @@ void main() {
     expect([ready('TOP1002', '1a2b3c4'), ready('TOP1002', 'ddddddd'), ready('TOP1001', '1a2b3c4')], [true, false, false]);
   });
 
+  test('downloaded, and older than what the device has', () {
+    bool older(Object? ready) => UpdateStatus.fromJson(answer(more: {'ready': ready})).readyIsOlder;
+    expect([older(null), older({'version': '1.0.0.0'}), older({'version': '1.0.0.2 DEV.'}), older({'version': '1.0.0.1 DEV.'}), older({'version': ''})],
+        [false, true, false, false, false]);
+  });
+
   test('the topview for the TOP on the device', () {
     UpdateStatus of(Map<String, dynamic> installed) => UpdateStatus.fromJson(answer(installed: installed));
     expect(of({}).topviewFor('0.2.1'), isNull);

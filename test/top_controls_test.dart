@@ -60,7 +60,7 @@ void main() {
   setUp(() {
     T.zh = true;
     device = _Device();
-    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
   });
 
   Future<void> pump(WidgetTester tester, UIState s, {String? host = '10.0.0.2'}) async {

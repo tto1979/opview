@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
@@ -244,6 +245,7 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "cacheDir" -> result.success(cacheDir.absolutePath)
+                "freeSpace" -> result.success(StatFs(cacheDir.absolutePath).availableBytes)
                 "saveToDownloads" -> {
                     val path = call.argument<String>("path")
                     val name = call.argument<String>("name")

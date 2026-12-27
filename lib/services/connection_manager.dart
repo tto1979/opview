@@ -82,6 +82,9 @@ class ConnectionManager {
   /// ask for it, then paired(). Once until the next reconnect(), however often it's tried again
   void Function(String host)? onPairingNeeded;
 
+  /// connected to one that isn't a TOP device (dragonpilot's): it asks for no code, and could be anyone's
+  void Function(String host)? onNoPairing;
+
   /// a TOP device answers, with the car off (host, its TOP's version). Often: with every look at it
   set onParked(void Function(String host, String version)? told) => _topLive.onParked = told;
 
@@ -265,7 +268,6 @@ class ConnectionManager {
         rethrow;
       }
       if (epoch != _connectEpoch) return; // superseded by newer connect
-      if (kept.keyMissing) unawaited(_topLive.keepKey(host, device, kept.code!));
       _retryCount = 0;
       _pairingAsked = _pairingTold = false;
       _codeless = null;
@@ -277,6 +279,7 @@ class ConnectionManager {
       _host = _knownHost = host;
       _saveCachedHost(host);
       _setStatus('connected');
+      if (!_uiState.top.isTop) onNoPairing?.call(host);
     } catch (e) {
       if (epoch != _connectEpoch) return; // superseded, don't reconnect
       // needing the code came with /api/init: without it (turned on just now) it's tried again as any other failure
@@ -303,7 +306,7 @@ class ConnectionManager {
     final wait = _topLive.kept.unproven && _codeless != host;
     _pairingAsked = true; // before the status: the view is drawn with it
     _codeless = host;
-    _setStatus(_topLive.kept.unproven ? T.unprovenDevice : T.livePairing);
+    _setStatus(_topLive.kept.unproven ? T.unprovenDevice : (_topLive.kept.toConfirm != null ? T.confirmLive : T.livePairing));
     _connectAfter(_rediscoverDelay);
     _startDiscovery(); // it needn't be the only one
     if (wait || _pairingTold) return;

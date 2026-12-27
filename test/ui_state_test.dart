@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/top/onroad/top_state.dart';
 
 void main() {
   late UIState state;
@@ -10,6 +11,35 @@ void main() {
 
   tearDown(() {
     state.dispose();
+  });
+
+  test('what stops coming goes, as on the device: the road, the limits', () {
+    final top = state.top;
+    void sent(double now) {
+      top.applyLiveMapDataTOP({'roadName': '台64線', 'speedLimitAheadValid': true, 'speedLimitAhead': 20.0}, now: now);
+      top.applyLongitudinalPlanTOP({
+        'accelPersonality': 'eco',
+        'speedLimit': {'resolver': {'speedLimitValid': true, 'speedLimit': 20.0, 'speedLimitLast': 20.0}, 'assist': {'active': true, 'state': 'active'}},
+      }, now: now);
+    }
+
+    (String, bool, bool, bool, int?) shown() => (top.roadName, top.speedLimitAheadValid, top.hasSpeedLimit, top.assistActive, top.accelPersonality);
+    top.expire(100); // nothing came yet
+    sent(100);
+    final all = shown();
+    expect(all, ('台64線', true, true, true, accelPersonalities.indexOf('eco')));
+    top.expire(102.9);
+    expect(shown(), all);
+    top.applyLongitudinalPlanTOP(const {}, now: 102.9); // the plan still comes, with nothing in it; the map doesn't
+    top.expire(103.1);
+    expect(shown(), ('', false, false, false, null));
+    sent(104);
+    top.applyLiveMapDataTOP({'roadName': '台64線'}, now: 107);
+    top.expire(107.1);
+    expect(shown(), ('台64線', false, false, false, null));
+    sent(108); // back
+    top.expire(108.1);
+    expect(shown(), all);
   });
 
   // -- applyCarState --

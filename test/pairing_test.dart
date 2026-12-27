@@ -75,6 +75,36 @@ void main() {
       expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('123456', _key)); // for the real one
     });
 
+    testWidgets('paired before its key was kept: the driver confirms the device, with one tap', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      final device = FakeDevice(_mine, key: _key);
+      await ask(tester, device);
+      expect(find.text(T.confirmDevice), findsOneWidget);
+      expect(find.text('C3X · $_mine\nDongle ID: abc123'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '123456');
+      expect(device.codes, isEmpty);
+      await tester.tap(find.text(T.cancel));
+      await tester.pumpAndSettle();
+      expect((paired, device.codes), (false, isEmpty));
+      await ask(tester, device);
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await tester.pumpAndSettle();
+      expect(paired, isTrue);
+      expect(await PairingStore.loadKey('abc123'), _key);
+      await ask(tester, device);
+      expect(find.byType(AlertDialog), findsNothing);
+      // the code it had isn't right any more: asked for, without it
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '111111'});
+      await ask(tester, device);
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await tester.pumpAndSettle();
+      expect(find.text(T.pairingWrong), findsOneWidget);
+      expect(find.text(T.confirmDevice), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      await tester.tap(find.text(T.cancel));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('its code was reset: entered anew, and known from then on', (tester) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key});
       final device = FakeDevice(_mine, code: '654321', key: _otherKey);
@@ -145,6 +175,11 @@ void main() {
       expect(find.text(T.dashyWhy(_mine)), findsNothing);
       await tester.pumpWidget(const SizedBox());
     }, () => client);
+  });
+
+  test('a live view without pairing: said once for each, not of one that was accepted', () async {
+    SharedPreferences.setMockInitialValues({'opview_dashy_$_mine': true});
+    expect([await tellNoPairing(_mine), await tellNoPairing('10.0.0.7'), await tellNoPairing('10.0.0.7')], [false, true, false]);
   });
 
   testWidgets('settings with values that make no sense: shown, the page is there', (tester) async {

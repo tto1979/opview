@@ -371,7 +371,7 @@ void main() {
   });
 
   group('a newer TOP, with the car off', () {
-    const paired = {'opview_pairing_abc123': '123456'};
+    const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'};
     const open = {
       'isOffroad': true,
       'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},

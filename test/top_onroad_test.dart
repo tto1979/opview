@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
+import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/top_hud.dart';
@@ -458,6 +459,27 @@ void main() {
       expect(leadPresent({'status': true}), isTrue);
       expect(leadPresent({'present': false, 'status': false}), isFalse);
       expect(leadPresent(null), isFalse);
+    });
+
+    test('radarState leads without a number: not drawn, the rest is', () {
+      for (final lead in [
+        {'status': true}, {'status': true, 'dRel': null, 'vRel': 0.0, 'yRel': 0.0}, {'status': true, 'dRel': 'x', 'vRel': 0.0, 'yRel': 0.0},
+        {'status': true, 'dRel': double.infinity, 'vRel': 0.0, 'yRel': 0.0},
+      ]) {
+        final s = leads(one: lead)
+          ..applyModelV2({'position': {'x': [for (var i = 0; i < 33; i++) i * 5.0], 'y': List.filled(33, 0.0), 'z': List.filled(33, 0.0)}});
+        for (final top in [true, false]) {
+          s.top.isTop = top;
+          final recorder = ui.PictureRecorder();
+          ModelRendererPainter(
+            state: s,
+            carSpaceTransform: const [[1080, 900, 0], [540, 0, 900], [1, 0, 0]],
+            contentRect: rect,
+          ).paint(Canvas(recorder), const Size(2160, 1080));
+          recorder.endRecording().dispose();
+        }
+        s.dispose();
+      }
     });
 
     test('model leads from modelV2', () {

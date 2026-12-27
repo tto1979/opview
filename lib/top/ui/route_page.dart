@@ -216,6 +216,7 @@ class _RoutePageState extends State<RoutePage> {
     if (e.status != null) return T.downloadReason(e.status!);
     if (e.timedOut) return T.downloadTimedOut;
     if (e.tooBig) return T.downloadTooBig;
+    if (e.noRoom) return T.downloadNoRoom;
     return e.message;
   }
 

@@ -36,6 +36,7 @@ class _Device {
   bool away = false;
   final posts = <(String, Object?)>[];
   int gets = 0;
+  int refused = 0; // however it was
 
   /// after so many looks at it
   final after = <int, void Function()>{};
@@ -44,6 +45,7 @@ class _Device {
     if (away) throw http.ClientException('Connection refused');
     if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200, headers: _headers);
     if (!req.url.path.startsWith('/api/update')) return http.Response(jsonEncode({'settings': [], 'routes': []}), 200, headers: _headers);
+    if (status != 200) refused++;
     if (status != 200) return http.Response(jsonEncode({'error': 'x', if (status == 401) 'code': 'unpaired'}), status, headers: _headers);
     if (req.method == 'POST') {
       posts.add((req.url.path, jsonDecode(req.body)));
@@ -404,6 +406,23 @@ void main() {
       device.status = 404;
       await show(tester);
       expect(find.text(T.updateNeedsDevice), findsOneWidget);
+      // the code was reset on the device: said once, not asked every few seconds with the old one, and there's a way on
+      device
+        ..status = 401
+        ..gets = 0;
+      await show(tester);
+      expect(find.text(T.pairingWrong), findsOneWidget);
+      final looks = device.refused;
+      await settle(tester, 30);
+      expect(device.refused, looks);
+      await tester.tap(find.text(T.pairAgain));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '654321');
+      device.status = 200;
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await settle(tester);
+      expect(find.text(T.pairingWrong), findsNothing);
+      expect(find.text(T.updateDisabled), findsOneWidget);
       device
         ..status = 200
         ..away = true;
@@ -440,6 +459,12 @@ void main() {
       await settle(tester);
       expect(device.posts.last.$1, '/api/update/install');
       expect(device.posts.last.$2, {'branch': 'TOP1002', 'commit': 'eeeeeee'}); // the one that was shown
+
+      // an older one, that was picked on the device: not from here
+      device.says = answer(more: {..._nothing, 'ready': {'version': '1.0.0.0', 'branch': 'TOP1000', 'commit': 'eeeeeee'}});
+      await show(tester);
+      expect(find.textContaining(T.updateOlder), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, T.updateRestart), findsNothing);
     });
 
     testWidgets('a topview that isn\'t out yet: the page with the others', (tester) async {
@@ -478,7 +503,7 @@ void main() {
 
   group('drives & settings', () {
     testWidgets('asked about once connected, and there in the menu and the settings', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'});
       tester.view
         ..physicalSize = const Size(393, 873)
         ..devicePixelRatio = 1;

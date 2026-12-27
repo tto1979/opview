@@ -2,6 +2,8 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -9,6 +11,7 @@ import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/device_identity.dart';
 import 'package:opview/top/services/downloader.dart';
+import 'package:opview/top/services/secrets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_device.dart';
 
@@ -64,6 +67,53 @@ void main() {
     }
   });
 
+  group('on an iPhone', () {
+    late Map<String, String> keychain;
+    var broken = false;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      keychain = {};
+      broken = false;
+      Secrets.close();
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMethodCallHandler(secretsChannel, (call) async {
+        if (broken) throw PlatformException(code: '-34018');
+        final key = call.arguments['key'] as String, value = call.arguments['value'] as String?;
+        if (call.method == 'read') return keychain[key];
+        value == null ? keychain.remove(key) : keychain[key] = value;
+        return true;
+      });
+    });
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('in the keychain, not in what is backed up. Also what an older topview kept there', () async {
+      SharedPreferences.setMockInitialValues({..._paired, 'last_known_host': _mine});
+      final prefs = await SharedPreferences.getInstance();
+      expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('123456', _key));
+      expect((keychain, prefs.getKeys()), (_paired, {'last_known_host'}));
+      await PairingStore.save('def456', '654321', keyless: Keyless.none);
+      expect(await PairingStore.load('def456'), '654321');
+      await PairingStore.clear('def456');
+      expect(await PairingStore.load('def456'), isNull);
+      expect(prefs.getKeys(), {'last_known_host'});
+    });
+
+    test('a keychain that takes nothing: known until topview is closed, never in the backup', () async {
+      SharedPreferences.setMockInitialValues(_paired);
+      final prefs = await SharedPreferences.getInstance();
+      broken = true;
+      expect(await PairingStore.load('abc123'), '123456');
+      expect(await PairingStore.load('abc123'), '123456');
+      expect(prefs.getKeys(), {'opview_device_key_abc123'}); // not looked at yet
+      await PairingStore.clear('abc123');
+      expect(await PairingStore.load('abc123'), isNull);
+      await PairingStore.save('abc123', '654321');
+      Secrets.close();
+      expect(await PairingStore.load('abc123'), isNull);
+      expect(prefs.getKeys(), isEmpty);
+    });
+  });
+
   group('the code kept', () {
     late DeviceApi api;
     late SharedPreferences prefs;
@@ -83,7 +133,6 @@ void main() {
       expect((api.token, api.unproven), ('123456', false));
       expect(mine.codes, isEmpty); // nothing before that
       expect(await api.pairingWorks(), isTrue);
-      await api.keepPairing();
       expect(mine.timesAsked('/api/device_key'), 0); // it has it
     });
 
@@ -118,31 +167,45 @@ void main() {
       expect(other.asked, isEmpty);
     });
 
-    test('from before there was a key: as ever, and the key is asked for', () async {
+    test('from before its key was kept here: only once the driver says it is this device', () async {
+      for (final (mine, kept) in [
+        (FakeDevice(_mine, key: _key), {'opview_pairing_abc123': '123456', 'opview_device_key_abc123': _key}),
+        (FakeDevice(_mine), {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'}), // an older TOP
+        // behind a router that changes its address: it would never prove it
+        (FakeDevice(_mine, key: _key, provesAt: '10.0.0.5'), {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'unproven'}),
+      ]) {
+        await connect([mine], kept: {'opview_pairing_abc123': '123456'});
+        expect((api.token, api.unproven, api.toConfirm), (null, false, '123456'));
+        expect(mine.codes, isEmpty);
+        api.token = api.toConfirm; // confirmed
+        expect(await api.pairingWorks(), isTrue);
+        await api.keepPairing();
+        expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, kept);
+        await connect([mine], kept: kept);
+        expect((api.token, api.unproven, api.toConfirm), ('123456', false, null)); // not asked again
+      }
+    });
+
+    test('its key not to be had just now: asked again another time', () async {
       final mine = FakeDevice(_mine, key: _key);
-      await connect([mine], kept: {'opview_pairing_abc123': '123456'});
-      expect((api.token, api.unproven), ('123456', false));
-      expect(await api.pairingWorks(), isTrue);
-      await api.keepPairing();
-      expect(prefs.getString('opview_device_key_abc123'), _key);
-      await api.keepPairing();
-      expect(mine.timesAsked('/api/device_key'), 1);
-    });
-
-    test('an older TOP without one: as ever', () async {
-      final mine = FakeDevice(_mine);
-      await connect([mine], kept: {'opview_pairing_abc123': '123456'});
-      expect(await api.pairingWorks(), isTrue);
-      await api.keepPairing();
-      expect(mine.timesAsked('/api/device_key'), 0);
-      expect(prefs.getKeys(), {'opview_pairing_abc123'});
-    });
-
-    test('a key that proves nothing here is not kept: it would never be the same device', () async {
-      final mine = FakeDevice(_mine, key: _key, provesAt: '10.0.0.5'); // behind a router that changes its address
-      await connect([mine], kept: {'opview_pairing_abc123': '123456'});
-      await api.keepPairing();
-      expect(prefs.getKeys(), {'opview_pairing_abc123'});
+      final answers = network([mine]);
+      var failing = 1;
+      SharedPreferences.setMockInitialValues({});
+      prefs = await SharedPreferences.getInstance();
+      for (final (failures, kept) in [(1, true), (2, false)]) {
+        failing = failures;
+        api = DeviceApi(_mine, lookup: (_) async => const [], client: MockClient((req) async {
+          if (req.url.path == '/api/device_key' && failing-- > 0) throw http.ClientException('reset');
+          return answers(req);
+        }));
+        await api.connect();
+        api.token = '123456';
+        await api.keepPairing();
+        expect(prefs.getString('opview_device_key_abc123'), kept ? _key : null);
+        expect(prefs.getString('opview_keyless_abc123'), isNull);
+        await api.loadPairing();
+        expect((api.token, api.toConfirm), kept ? ('123456', null) : (null, '123456'));
+      }
     });
 
     test('paired again after the code was reset, or with an older TOP', () async {
@@ -151,12 +214,12 @@ void main() {
         expect((api.token, api.unproven), (null, true));
         api.token = '654321'; // the driver entered it
         expect(await api.pairingWorks(), isTrue);
-        await api.keepPairing(anew: true);
+        await api.keepPairing();
         expect(api.unproven, isFalse);
         expect(prefs.getString('opview_pairing_abc123'), '654321');
         expect(prefs.getString('opview_device_key_abc123'), key);
         // and the next time it's as with any other
-        await connect([now], kept: {'opview_pairing_abc123': '654321', if (key != null) 'opview_device_key_abc123': key});
+        await connect([now], kept: {for (final k in prefs.getKeys()) k: prefs.get(k)!});
         expect((api.token, api.unproven), ('654321', false));
       }
     });

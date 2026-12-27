@@ -13,7 +13,7 @@ import 'package:opview/top/api/camera_voice_status.dart';
 import 'package:opview/top/api/device_identity.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:opview/top/services/secrets.dart';
 
 const topPort = 5001;
 const dashyPort = 5088;
@@ -416,7 +416,10 @@ class DeviceApi {
 
   Answerer? _answerer; // of /api/init
   String? _address; // where it proved it: the rest goes there
-  bool _keyMissing = false; // paired before the device had a key to prove itself with, or this app asked for it
+
+  /// the code that was entered for this device before it had a key to prove itself with, or before this app asked for it: only sent once
+  /// the driver says that this is the device (pairing.dart)
+  String? toConfirm;
 
   DeviceApi(this.host, {this.language = 'en', http.Client? client, Lookup lookup = lookUp})
       : _client = client ?? http.Client(),
@@ -443,30 +446,29 @@ class DeviceApi {
     token = kept.code;
     unproven = kept.unproven;
     _address = kept.address;
-    _keyMissing = kept.keyMissing;
+    toConfirm = kept.toConfirm;
   }
 
-  /// the device took [token]. [anew]: the driver has just entered it, and what was kept of this device isn't true any more
-  Future<void> keepPairing({bool anew = false}) async {
+  /// the driver has just entered [token], and the device took it. What was kept of this device isn't true any more
+  Future<void> keepPairing() async {
     final code = token;
     if (!needsPairing || code == null) return;
-    if (anew) {
-      await PairingStore.save(deviceKey, code);
-      unproven = false;
-    } else if (!_keyMissing) {
-      return;
-    }
+    unproven = false;
+    toConfirm = null;
+    final proof = _answerer?.proof; // an older TOP has none
     String? key;
-    try {
-      final data = _answerer?.proof == null ? null : await _json('GET', '/api/device_key'); // an older TOP has none
-      key = data is Map ? '${data['key']}' : null;
-    } on ApiException {
-      // next time
+    for (var tries = proof == null ? 0 : 2; tries > 0 && key == null; tries--) {
+      try {
+        final data = await _json('GET', '/api/device_key');
+        key = data is Map ? '${data['key']}' : '';
+      } on ApiException {
+        // again, else with the next question for the code
+      }
     }
     // one that doesn't prove it now wouldn't later either: behind a router that changes its address, say
     final proves = key != null && await _answerer?.provenWith(key, lookup: _lookup) != null;
-    if (proves || anew) await PairingStore.saveKey(deviceKey, proves ? key : null);
-    _keyMissing = !proves;
+    await PairingStore.save(deviceKey, code,
+        key: proves ? key : null, keyless: proof == null ? Keyless.none : (key != null && !proves ? Keyless.unproven : null));
   }
 
   /// find which API the device has: TOP first, then dashy
@@ -722,53 +724,48 @@ class KeptPairing {
   final String? code; // may be sent to it. Null without one, or when it isn't proven
   final bool unproven; // there's a key, and it didn't prove to have it
   final String? address; // where it proved it
-  final bool keyMissing; // there's a code and no key: from before the device had one
+  final String? toConfirm; // the code, when there's no key, and the driver hasn't said since that this is the device
 
-  const KeptPairing({this.code, this.unproven = false, this.address, this.keyMissing = false});
+  const KeptPairing({this.code, this.unproven = false, this.address, this.toConfirm});
 }
 
-/// pairing codes per device (pairingKey), and the key each device proves with that it's the same one (device_identity.dart). In the app's
-/// own storage: no other app can read it, nor is it in the phone's backups (allowBackup, AndroidManifest.xml)
+/// why there's no key of a device the driver entered the code for: its TOP has [none], or what it proved with it was [unproven] from here
+enum Keyless { none, unproven }
+
+/// pairing codes per device (pairingKey), and the key each device proves with that it's the same one (device_identity.dart), kept on this
+/// phone alone (secrets.dart)
 class PairingStore {
   static String _key(String device) => 'opview_pairing_$device';
   static String _deviceKey(String device) => 'opview_device_key_$device';
+  static String _keyless(String device) => 'opview_keyless_$device';
 
   /// the code for the device that says it's [device], once it has proved it
   static Future<KeptPairing> forDevice(String device, Answerer answerer, {Lookup lookup = lookUp}) async {
     final code = await load(device);
     final key = await loadKey(device);
-    if (key == null) return KeptPairing(code: code, keyMissing: code != null);
+    if (key == null) {
+      // it can't be told from another one that says it's it. As it was when the driver entered the code: else asked, not sent by itself
+      final keyless = await Secrets.read(_keyless(device));
+      final same = keyless == Keyless.unproven.name || keyless == Keyless.none.name && answerer.proof == null;
+      return same ? KeptPairing(code: code) : KeptPairing(toConfirm: code);
+    }
     final address = await answerer.provenWith(key, lookup: lookup);
     return address == null ? const KeptPairing(unproven: true) : KeptPairing(code: code, address: address);
   }
 
-  static Future<String?> loadKey(String device) async => (await SharedPreferences.getInstance()).getString(_deviceKey(device));
+  static Future<String?> loadKey(String device) => Secrets.read(_deviceKey(device));
 
-  /// null: none any more
-  static Future<void> saveKey(String device, String? key) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (key == null) {
-      await prefs.remove(_deviceKey(device));
-    } else {
-      await prefs.setString(_deviceKey(device), key);
-    }
-  }
+  static Future<String?> load(String device) => Secrets.read(_key(device));
 
-  static Future<String?> load(String device) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_key(device));
-  }
-
-  static Future<void> save(String device, String code) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key(device), code);
+  /// the driver entered it. With the device's [key], or why there's none
+  static Future<void> save(String device, String code, {String? key, Keyless? keyless}) async {
+    await Secrets.write(_key(device), code);
+    await Secrets.write(_deviceKey(device), key);
+    await Secrets.write(_keyless(device), keyless?.name);
   }
 
   /// the code isn't the device's any more. Its key stays: whoever says next that it's this device has to prove it
-  static Future<void> clear(String device) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key(device));
-  }
+  static Future<void> clear(String device) => Secrets.write(_key(device), null);
 }
 
 /// a socket error -> what it means for finding the device

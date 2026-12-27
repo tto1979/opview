@@ -251,7 +251,8 @@ void main() {
     setUp(() async => dir = await Directory.systemTemp.createTemp('topview_test'));
     tearDown(() async => dir.delete(recursive: true));
 
-    FileDownloader downloader(http.StreamedResponse Function() respond, {List<int>? saved}) => FileDownloader(
+    FileDownloader downloader(http.StreamedResponse Function() respond, {List<int>? saved, int? free}) => FileDownloader(
+          free: () async => free,
           newClient: () => MockClient.streaming((request, body) async => respond()),
           tempDir: () async => dir.path,
           save: (path, name) async {
@@ -327,6 +328,28 @@ void main() {
         sent = 0;
       }
     });
+  });
+
+  test('the phone is not filled up: a gigabyte stays free, whatever is downloaded', () async {
+    final dir = await Directory.systemTemp.createTemp('topview_test');
+    addTearDown(() => dir.delete(recursive: true));
+    const spare = 1024 * 1024 * 1024;
+    for (final (free, said, taken) in [
+      (null, 3, true), (spare + 6, 3, true), (spare + 5, 3, false), (spare + 5, null, false), (spare - 1, 3, false), (0, null, false), //
+    ]) {
+      final d = FileDownloader(
+          free: () async => free,
+          newClient: () => MockClient.streaming((_, __) async => http.StreamedResponse(Stream.fromIterable([[1, 2, 3]]), 200, contentLength: said)),
+          tempDir: () async => dir.path,
+          save: (path, name) async => name);
+      final done = d.fetch(Uri.parse('http://10.0.0.2:5001/download/a--1/rlog.zst'), 'x');
+      if (taken) {
+        expect(await done, 'x', reason: '$free');
+      } else {
+        await expectLater(done, throwsA(isA<DownloadException>().having((e) => (e.noRoom, e.tooBig), 'noRoom', (true, false))), reason: '$free, $said');
+      }
+      expect(dir.listSync(), isEmpty);
+    }
   });
 
   test('a file name from the device stays in its folder', () {

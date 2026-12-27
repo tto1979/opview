@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/top/api/answers.dart' show requestTo;
@@ -16,14 +17,18 @@ const _stallTimeout = Duration(seconds: 30);
 /// bytes. The biggest of a drive's files, a minute of the road camera, is some 80 MB
 const _largest = 2 * 1024 * 1024 * 1024;
 
+/// bytes that stay free on the phone, however many files are downloaded
+const _spare = 1024 * 1024 * 1024;
+
 class DownloadException implements Exception {
   final String message;
   final int? status; // the device's HTTP status
   final bool cancelled;
   final bool timedOut;
   final bool tooBig;
+  final bool noRoom;
 
-  DownloadException(this.message, {this.status, this.cancelled = false, this.timedOut = false, this.tooBig = false});
+  DownloadException(this.message, {this.status, this.cancelled = false, this.timedOut = false, this.tooBig = false, this.noRoom = false});
 
   @override
   String toString() => message;
@@ -45,6 +50,15 @@ Future<String> _cacheDir() async {
   }
 }
 
+/// free bytes on the phone, null when it doesn't say
+Future<int?> _freeSpace() async {
+  try {
+    return await _channel.invokeMethod<int>('freeSpace');
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<String> _saveToDownloads(String tempPath, String name) async {
   try {
     return await _channel.invokeMethod<String>('saveToDownloads', {'path': tempPath, 'name': name}) ?? '';
@@ -60,19 +74,21 @@ class FileDownloader {
   final http.Client Function() _newClient;
   final Future<String> Function() _tempDir;
   final SaveDownload _save;
+  final Future<int?> Function() _free;
 
   http.Client? _active;
   bool _cancelled = false;
 
-  FileDownloader({http.Client Function()? newClient, Future<String> Function()? tempDir, SaveDownload? save})
+  FileDownloader({http.Client Function()? newClient, Future<String> Function()? tempDir, SaveDownload? save, Future<int?> Function()? free})
       : _newClient = newClient ?? http.Client.new,
         _tempDir = tempDir ?? _cacheDir,
-        _save = save ?? _saveToDownloads;
+        _save = save ?? _saveToDownloads,
+        _free = free ?? _freeSpace;
 
   bool get busy => _active != null;
 
   /// downloads [url] as [name], returns where it was saved; [onProgress] gets bytes so far and the total (-1 unknown). More than [largest]
-  /// bytes aren't taken: they'd fill the phone
+  /// bytes aren't taken, nor more than there's room for: they'd fill the phone
   Future<String> fetch(Uri url, String name,
       {Map<String, String> headers = const {}, int largest = _largest, void Function(int received, int total)? onProgress}) async {
     _cancelled = false;
@@ -87,12 +103,19 @@ class FileDownloader {
         throw DownloadException('HTTP ${response.statusCode}', status: response.statusCode); // the rest of it isn't waited for
       }
       final total = response.contentLength ?? -1;
-      if (total > largest) throw DownloadException('$total bytes', tooBig: true);
+      final free = await _free();
+      final room = free == null ? largest : max(0, (free - _spare) ~/ 2); // it's there twice while it's put into Download
+      void check(int bytes) {
+        if (bytes > largest) throw DownloadException('more than $largest bytes', tooBig: true);
+        if (bytes > room) throw DownloadException('room for $room bytes', noRoom: true);
+      }
+
+      check(total);
       sink = temp.openWrite();
       var received = 0;
       await for (final chunk in response.stream.timeout(_stallTimeout)) {
         received += chunk.length;
-        if (received > largest) throw DownloadException('more than $largest bytes', tooBig: true);
+        check(received);
         sink.add(chunk);
         onProgress?.call(received, total);
       }

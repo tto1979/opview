@@ -12,6 +12,7 @@ const _meterToMile = 0.000621371;
 const _speedLimitAheadValidFrameThreshold = 5;
 const _navStaleSeconds = 3.0; // navInstruction comes at 1 Hz
 const _mapStaleSeconds = 3.0; // liveMapDataTOP at 5 Hz
+const _planStaleSeconds = 3.0; // longitudinalPlanTOP at 20 Hz
 const _freewayStaleSeconds = 5.0; // freewayTrafficTOP at 1 Hz
 
 /// liveMapDataTOP.roadLevel: which of two roads one over the other the map has the car on. either: not known
@@ -182,6 +183,7 @@ class TopState {
   String assistState = 'disabled'; // disabled, inactive, preActive, pending, adapting, active
   bool assistActive = false;
   double? preActiveSince;
+  double planReceivedAt = -1; // not since it was last taken back
   bool sccVisionEnabled = false;
   bool sccVisionActive = false;
   double? sccVisionSince;
@@ -296,7 +298,8 @@ class TopState {
     alkaActive = _b(data['alkaActive']);
   }
 
-  void applyLongitudinalPlanTOP(Map<String, dynamic> data) {
+  void applyLongitudinalPlanTOP(Map<String, dynamic> data, {double? now}) {
+    planReceivedAt = now ?? topNow();
     final accel = data['accelPersonality'];
     final index = accel is num ? accel.toInt() : accelPersonalities.indexOf('$accel');
     accelPersonality = index >= 0 && index < accelPersonalities.length ? index : null;
@@ -328,6 +331,19 @@ class TopState {
     sccNavEnabled = _b(nav['enabled']);
     sccNavActive = _b(nav['active']);
     sccNavSince = sccNavActive ? (sccNavSince ?? topNow()) : null;
+  }
+
+  /// what the device stopped sending isn't so any more, as on its own screens: before each drawing
+  void expire([double? now]) {
+    final t = now ?? topNow();
+    if (!_mapComes(t)) {
+      roadName = '';
+      speedLimitAheadValid = false;
+    }
+    if (planReceivedAt >= 0 && t - planReceivedAt >= _planStaleSeconds) {
+      applyLongitudinalPlanTOP(const {});
+      planReceivedAt = -1;
+    }
   }
 
   void applyLiveMapDataTOP(Map<String, dynamic> data, {double? now}) {

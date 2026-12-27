@@ -6,6 +6,7 @@
 
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:opview/top/api/answers.dart' show numberOf;
 import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_state.dart';
@@ -251,6 +252,7 @@ class UIState extends ChangeNotifier {
     throttleBlend = throttleBlend + k * (target - throttleBlend);
 
     _updateStopGo();
+    top.expire();
     _notify();  // data-driven: render on modelV2 arrival
   }
 
@@ -262,7 +264,7 @@ class UIState extends ChangeNotifier {
       gear: gearShifter,
       gas: gasPressed,
       enabled: enabled,
-      lead: leadPresent(leadOne) ? (leadOne!['dRel'] as num?)?.toDouble() : null,
+      lead: leadPresent(leadOne) ? numberOf(leadOne!['dRel'])?.toDouble() : null,
       pathEnd: pathX.isEmpty ? 0 : pathX.last,
       speedAhead: speedIn6s(pathX),
     );

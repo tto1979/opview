@@ -113,10 +113,23 @@ void main() {
     await over(tester);
   });
 
+  testWidgets('one that is not a TOP device: told of, it has no pairing', (tester) async {
+    for (final (top, told) in [(null, [_host]), ({'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}}, <String>[])]) {
+      final hosts = <String>[];
+      start(tester, top: () => top);
+      manager.onNoPairing = hosts.add;
+      await tester.pump();
+      await tester.pump();
+      expect(state.isConnected, isTrue);
+      expect(hosts, told);
+      await over(tester);
+    }
+  });
+
   group('pairing code', () {
     Map<String, Object> top({bool? needed}) =>
         {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}, if (needed != null) 'stream_pairing': needed};
-    const paired = {'last_known_host': _host, 'opview_pairing_abc123': '123456'};
+    const paired = {'last_known_host': _host, 'opview_pairing_abc123': '123456', 'opview_keyless_abc123': 'none'};
 
     testWidgets('not needed (off, or a TOP version before it): sent if there is one, not asked for', (tester) async {
       for (final needed in [false, null]) {
@@ -180,7 +193,7 @@ void main() {
       await pass(tester, 40); // tried again now and then, without another dialog
       expect(asked, [_host]);
       expect(transport.connects, isEmpty);
-      await PairingStore.save('abc123', '654321');
+      await PairingStore.save('abc123', '654321', keyless: Keyless.none);
       manager.paired();
       await tester.pump();
       await tester.pump();
@@ -324,8 +337,7 @@ void main() {
       await scan(tester, [device]);
       expect(asked, [mine]);
       expect(device.codes, isEmpty); // the old one isn't tried
-      await PairingStore.save('abc123', '654321'); // entered (pairing.dart)
-      await PairingStore.saveKey('abc123', otherKey);
+      await PairingStore.save('abc123', '654321', key: otherKey); // entered (pairing.dart)
       manager.paired();
       await pass(tester, 1);
       expect(transport.connects, [(mine, '654321')]);
@@ -352,19 +364,29 @@ void main() {
       await over(tester);
     });
 
-    testWidgets('paired before it had a key: the code as ever, and it is asked for the key', (tester) async {
-      final device = FakeDevice(mine, key: key);
-      await look(tester, [device], prefs: {'opview_pairing_abc123': '123456'});
-      expect(transport.connects, [(mine, '123456')]);
-      await pass(tester, 1);
-      expect(await PairingStore.loadKey('abc123'), key);
-      await over(tester);
-      // an older TOP has none
-      final old = FakeDevice(mine);
-      await look(tester, [old], prefs: {'opview_pairing_abc123': '123456'});
-      await pass(tester, 1);
-      expect(transport.connects, [(mine, '123456')]);
-      expect(old.timesAsked('/api/device_key'), 0);
+    testWidgets('paired before this app kept its key: not the code by itself, confirmed first', (tester) async {
+      // whatever answers: one that says it has an older TOP may be another one too
+      for (final (key, keyless) in [(key, null), (null, null), (key, 'none')]) {
+        final device = FakeDevice(mine, key: key);
+        await look(tester, [device], prefs: {'opview_pairing_abc123': '123456', if (keyless != null) 'opview_keyless_abc123': keyless});
+        expect(transport.connects, isEmpty, reason: '$keyless');
+        expect(asked, [mine]);
+        expect(device.codes, isEmpty);
+        await over(tester);
+      }
+      // as it was when the driver entered it: an older TOP, or a key that proves nothing from here
+      for (final (key, keyless) in [(null, 'none'), (null, 'unproven'), (key, 'unproven')]) {
+        final device = FakeDevice(mine, key: key, provesAt: other);
+        await look(tester, [device], prefs: {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': keyless});
+        expect(transport.connects, [(mine, '123456')], reason: '$keyless');
+        expect(asked, isEmpty);
+        expect(device.timesAsked('/api/device_key'), 0);
+        await over(tester);
+      }
+      // no code needed: none sent, and nothing asked
+      await look(tester, [FakeDevice(mine, key: key, streamPairing: false)], prefs: {'opview_pairing_abc123': '123456'});
+      expect(transport.connects, [(mine, null)]);
+      expect(asked, isEmpty);
       await over(tester);
     });
 
@@ -389,22 +411,6 @@ void main() {
         expect(transport.connects, isEmpty);
         await over(tester);
       }
-    });
-
-    testWidgets('its key asked for: only kept if it proves it now, and the code is still the one it was asked with', (tester) async {
-      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
-      state = UIState();
-      Future<void> ask(FakeDevice device, String code) =>
-          TopLive(state, client: MockClient(network([device])), lookup: (_) async => const []).keepKey(mine, 'abc123', code);
-      await ask(FakeDevice(mine, key: key, provesAt: other), '123456');
-      expect(await PairingStore.loadKey('abc123'), isNull);
-      await ask(FakeDevice(mine, key: key, code: '654321'), '654321'); // paired again since
-      expect(await PairingStore.loadKey('abc123'), isNull);
-      await ask(FakeDevice(mine, key: key), '654321'); // it doesn't take it
-      expect(await PairingStore.loadKey('abc123'), isNull);
-      await ask(FakeDevice(mine, key: key), '123456');
-      expect(await PairingStore.loadKey('abc123'), key);
-      state.dispose();
     });
   });
 

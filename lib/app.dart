@@ -17,7 +17,7 @@ import 'package:opview/top/services/share_receiver.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
-import 'package:opview/top/ui/pairing.dart' show ensurePaired;
+import 'package:opview/top/ui/pairing.dart' show ensurePaired, tellNoPairing;
 import 'package:opview/top/ui/share_destination.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
@@ -68,6 +68,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _connectionManager = (widget.connection?.call(_uiState) ?? ConnectionManager(_uiState))..onPairingNeeded = _onPairingNeeded;
     _connectionManager
       ..onBackgroundIdle = _endBackground
+      ..onNoPairing = _onNoPairing
       ..onParked = _onParked;
     _uiState.onReminder = (reminder) {
       if (Reminders.instance.sounds) Reminders.instance.play(reminder);
@@ -168,6 +169,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       _pairing = null;
       if (mounted) setState(() {}); // the button for it, when it was given up
     });
+  }
+
+  /// a live view that anyone's device could show: said once, below it
+  Future<void> _onNoPairing(String host) async {
+    if (!await tellNoPairing(host)) return;
+    final context = _navigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.noPairing(host)), duration: const Duration(seconds: 10)));
   }
 
   Future<void> _pairLiveView(String host) async {

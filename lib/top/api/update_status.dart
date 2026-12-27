@@ -164,6 +164,9 @@ class UpdateStatus {
   /// what the driver is asked about: a release, and only with the car off
   TopUpdate? get offer => offroad && !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;
 
+  /// what's downloaded is older than what the device has: got on the device itself, by picking its branch
+  bool get readyIsOlder => readyVersion != null && isNewer(version, readyVersion!);
+
   /// downloaded already: the device only has to restart
   bool isReady(TopUpdate update) => readyVersion != null && readyBranch == update.branch && readyCommit == update.commit;
 

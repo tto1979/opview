@@ -13,23 +13,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<bool> ensurePaired(BuildContext context, DeviceApi api, {bool Function()? stillWanted}) async {
   await api.loadPairing();
   if (api.token != null) {
+    if (await api.pairingWorks()) return true;
+    await PairingStore.clear(api.deviceKey); // it isn't the device's any more
+  }
+  String? error;
+  var kept = api.toConfirm;
+  while (true) {
+    if (!context.mounted || stillWanted?.call() == false) return false;
+    final code = await showPairingDialog(context, api, error: error, kept: kept);
+    if (code == null || code.isEmpty) return false;
+    api.token = code;
     if (await api.pairingWorks()) {
       await api.keepPairing();
       return true;
     }
-    await PairingStore.clear(api.deviceKey); // it isn't the device's any more
-  }
-  String? error;
-  while (true) {
-    if (!context.mounted || stillWanted?.call() == false) return false;
-    final code = await showPairingDialog(context, api, error: error);
-    if (code == null || code.isEmpty) return false;
-    api.token = code;
-    if (await api.pairingWorks()) {
-      await api.keepPairing(anew: true);
-      return true;
-    }
-    api.token = null;
+    api.token = kept = null;
     error = T.pairingWrong;
   }
 }
@@ -42,8 +40,9 @@ String _who(DeviceApi api) {
   return ['${kind.isEmpty ? '' : '$kind · '}${api.host}', if (dongle.isNotEmpty) 'Dongle ID: $dongle'].join('\n');
 }
 
-Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? error}) {
-  final controller = TextEditingController();
+/// [kept]: the code entered before, for a device that can't prove it's the same one: only to be confirmed
+Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? error, String? kept}) {
+  final controller = TextEditingController(text: kept);
   return showDialog<String>(
     context: context,
     builder: (context) {
@@ -58,6 +57,9 @@ Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? 
             if (api.unproven) ...[
               Text(T.unprovenWhy, style: TextStyle(color: theme.colorScheme.error)),
               const SizedBox(height: 12),
+            ] else if (kept != null) ...[
+              Text(T.confirmDevice),
+              const SizedBox(height: 12),
             ],
             Text(_who(api), style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
@@ -67,7 +69,7 @@ Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? 
             const SizedBox(height: 12),
             TextField(
               controller: controller,
-              autofocus: !api.unproven, // read first
+              autofocus: !api.unproven && kept == null, // read first
               keyboardType: TextInputType.number,
               maxLength: 6,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -86,11 +88,22 @@ Future<String?> showPairingDialog(BuildContext context, DeviceApi api, {String? 
   );
 }
 
+String _dashyKey(String host) => 'opview_dashy_$host';
+
+/// whether to say of the live view of [host], which isn't a TOP device, that it has no pairing: once, and not after it was accepted
+Future<bool> tellNoPairing(String host) async {
+  final prefs = await SharedPreferences.getInstance();
+  final key = 'opview_dashy_live_$host';
+  if ((prefs.getBool(_dashyKey(host)) ?? false) || (prefs.getBool(key) ?? false)) return false;
+  await prefs.setBool(key, true);
+  return true;
+}
+
 /// dashy (dragonpilot) has no pairing: anyone on the network can see the drives and change the settings. Said once for each device, since
 /// it's also what's left of a TOP device whose own port doesn't answer, or of another one in its place
 Future<bool> acceptDashy(BuildContext context, DeviceApi api) async {
   if (api.flavor != ApiFlavor.dashy) return true;
-  final key = 'opview_dashy_${api.host}';
+  final key = _dashyKey(api.host);
   final prefs = await SharedPreferences.getInstance();
   if (prefs.getBool(key) ?? false) return true;
   if (!context.mounted) return false;

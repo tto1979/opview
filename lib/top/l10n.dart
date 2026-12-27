@@ -53,6 +53,13 @@ class T {
   static String get unprovenWhy => _t('它說自己是你配對過的裝置，但沒有通過驗證，所以沒有把配對碼給它。剛在車上重設過配對碼，或裝回較舊的 TOP，才會這樣：請輸入車上現在的配對碼。都沒有的話請按取消，可能是別的裝置冒充。',
       'It says it\'s the device you paired with, but couldn\'t prove it, so it wasn\'t sent the pairing code. That\'s expected if the code was '
           'reset or an older TOP was installed: enter the code the device shows now. Otherwise cancel: another device may be posing as it.');
+  static String get confirmDevice => _t('以前配對時沒有留下這台裝置的驗證資料，這次請確認是你的裝置，再按確定。TOP 有驗證功能的話，之後就不用再確認。',
+      'Nothing was kept of this device to know it by when it was paired. Make sure it\'s yours this time, then OK. With a TOP that can '
+          'prove it, you won\'t be asked again.');
+  static String get confirmLive => _t('即時畫面要先確認是你的裝置', 'The live view: confirm first that it\'s your device');
+  static String noPairing(String host) => _t(
+      '$host 沒有配對保護（可能是 dragonpilot）：同一個網路的人都看得到畫面，也無法確認它是不是你的裝置。',
+      '$host has no pairing (it may be dragonpilot): anyone on the network can see its live view, and there\'s no telling whether it\'s yours.');
   static String get dashyTitle => _t('這台裝置沒有配對保護', 'This device has no pairing');
   static String dashyWhy(String host) => _t(
       '$host 是 dragonpilot 的 dashy，不用配對碼：同一個網路的人都能看行程、改設定，也無法確認它是不是你的裝置。\n\n如果你的裝置裝的是 TOP，請按取消，確認 IP 和 TOP 設定裡的 opview 有打開。',
@@ -104,6 +111,8 @@ class T {
       'The TOP on the device can\'t be updated from the phone yet. Update it once on the device (Settings, Software), from then on here.');
   static String get updateRestart => _t('重開機換上', 'Restart and install');
   static String updateDownloaded(String version) => _t('已下載 $version', '$version is downloaded');
+  static String get updateOlder => _t('比車機現在的版本舊，這裡不換。要換的話，請在車機的「設定 → 軟體」操作。',
+      'Older than what the device has: not from here. To go back to it, use Settings, Software on the device.');
   static String updateState(String state) => switch (state) {
         'starting' => _t('準備下載…', 'Getting ready…'),
         'downloading' => _t('車機下載中…', 'The device is downloading…'),
@@ -264,6 +273,7 @@ class T {
         503 => _t('裝置正在傳其他檔案，請稍後再試', 'the device is busy sending other files, try again later'),
         _ => 'HTTP $reason',
       };
+  static String get downloadNoRoom => _t('手機空間不夠（會留 1 GB 給手機自己用）', 'not enough room on the phone (1 GB is left for the phone itself)');
   static String get downloadTooBig => _t('檔案太大（超過 2 GB）', 'the file is too big (over 2 GB)');
   static String downloadFailed(String e) => _t('下載失敗：$e', 'Download failed: $e');
 

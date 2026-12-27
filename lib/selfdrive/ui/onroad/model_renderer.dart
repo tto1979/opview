@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/common/transformations.dart';
+import 'package:opview/top/api/answers.dart' show numberOf;
 import 'package:opview/top/onroad/top_model.dart';
 import 'package:opview/top/onroad/top_state.dart';
 
@@ -96,8 +97,9 @@ class ModelRendererPainter extends CustomPainter {
     ));
 
     // project path (shorten for lead vehicle)
-    if (leadPresent(state.leadOne)) {
-      final leadD = (state.leadOne!['dRel'] as num).toDouble() * 2.0;
+    final leadDistance = leadPresent(state.leadOne) ? numberOf(state.leadOne!['dRel']) : null;
+    if (leadDistance != null) {
+      final leadD = leadDistance.toDouble() * 2.0;
       maxDist = (leadD - min(leadD * 0.35, 10.0)).clamp(0.0, maxDist);
     }
     final pathMaxIdx = _getPathLengthIdx(pathX, maxDist);
@@ -205,9 +207,10 @@ class ModelRendererPainter extends CustomPainter {
     for (final lead in leads) {
       if (lead == null || !leadPresent(lead)) continue;
 
-      final dRel = (lead['dRel'] as num).toDouble();
-      final vRel = (lead['vRel'] as num).toDouble();
-      final yRel = (lead['yRel'] as num).toDouble();
+      final dRel = numberOf(lead['dRel'])?.toDouble();
+      final vRel = numberOf(lead['vRel'])?.toDouble();
+      final yRel = numberOf(lead['yRel'])?.toDouble();
+      if (dRel == null || vRel == null || yRel == null) continue; // NaN comes as null
       final idx = _getPathLengthIdx(pathX, dRel);
 
       final z = (idx < state.pathZ.length) ? state.pathZ[idx] : 0.0;
