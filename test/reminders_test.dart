@@ -395,6 +395,8 @@ void main() {
       await tester.pumpAndSettle();
       expect((calls.single.arguments as Map)['online'], isTrue);
       expect(reminders.unspoken, isNull);
+      await tester.pump(const Duration(seconds: 9)); // the message before is gone
+      await tester.pumpAndSettle();
       // no voice at all: another reason
       speaks = 'missing';
       await tester.tap(find.text(T.tryIt));

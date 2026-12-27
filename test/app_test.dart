@@ -358,8 +358,10 @@ void main() {
         await lifecycle(tester, back);
         await _settle(tester);
         expect(await shown(), 1);
+        await tester.pump(const Duration(seconds: 1)); // its time starts once it's all there
         await tester.pump(const Duration(seconds: 11));
         await _settle(tester);
+        expect(find.text(T.voiceOnlyOnline), findsNothing);
         expect(await shown(), 0); // said already
       });
     });
