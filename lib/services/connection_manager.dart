@@ -132,6 +132,7 @@ class ConnectionManager {
   Timer? _watchTimer; // every second while the live view is open
   int _idle = 0; // s without anything to see
   bool _background = false;
+  bool _pictured = true; // the device sends its pictures on this connection (_askPicture)
   bool _screenOn = true;
   String _streamType = 'road';
   String? _switchingTo; // the camera asked for on this connection
@@ -271,6 +272,7 @@ class ConnectionManager {
       _retryCount = 0;
       _pairingAsked = _pairingTold = false;
       _codeless = null;
+      _pictured = true;
       _listenData();
       _listenState();
       _setConnected(true);
@@ -357,6 +359,7 @@ class ConnectionManager {
         return;
       }
       _adapter.apply(_uiState, chunk);
+      _askPicture(); // connected again behind another app: the data channel's open now
       _switchStreamIfNeeded();
     });
   }
@@ -373,7 +376,7 @@ class ConnectionManager {
   /// switch camera based on experimental mode + speed hysteresis
   /// (augmented_road_view.py:122-136)
   void _switchStreamIfNeeded() {
-    if (!_uiState.stateReceived) return;
+    if (!_uiState.stateReceived || !_pictured) return; // it changes with a picture of the other camera
     String target;
     if (_uiState.experimentalMode) {
       final vEgo = _uiState.vEgo;
@@ -393,10 +396,16 @@ class ConnectionManager {
     if (_topLive.cameraSwitch && _transport.send(jsonEncode(request))) {
       // on this connection: the picture stays, until the other camera's comes with the answer (_onCameraSwitched)
       _switchingTo = target;
-      _switchTimer = Timer(_switchTime, () => _reconnectFor(target));
+      _waitForSwitch();
       return;
     }
     _reconnectFor(target);
+  }
+
+  void _waitForSwitch() {
+    final target = _switchingTo;
+    _switchTimer?.cancel();
+    _switchTimer = target == null || !_pictured ? null : Timer(_switchTime, () => _reconnectFor(target));
   }
 
   /// the pictures are the other camera's from now on, and the lanes are drawn for it
@@ -581,7 +590,19 @@ class ConnectionManager {
     _idle = 0;
     if (on) _stopDiscovery();
     _transport.showVideo(!on);
+    _askPicture();
     if (!on && _watchTimer != null) _keepScreenOn(true);
+  }
+
+  /// the device's pictures only while they're looked at: behind another app, connected for the reminders, it went on encoding
+  /// and sending them, about 30 % of one of its cores
+  void _askPicture() {
+    final wanted = !_background;
+    if (wanted == _pictured || !_topLive.livePicture || !_uiState.isConnected) return;
+    final ask = {'type': 'livestreamPicture', 'data': {'enabled': wanted}};
+    if (!_transport.send(jsonEncode(ask))) return; // with the next message
+    _pictured = wanted;
+    _waitForSwitch(); // a camera asked for comes with its first picture: when they're back
   }
 
   /// stop all activity — call when app goes to background

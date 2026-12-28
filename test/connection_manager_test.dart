@@ -614,8 +614,8 @@ void main() {
     late int ended;
 
     /// connected to a car that drives, then left
-    Future<void> leave(WidgetTester tester) async {
-      start(tester);
+    Future<void> leave(WidgetTester tester, {Map<String, Object>? Function()? top, Future<void> Function()? before}) async {
+      start(tester, top: top);
       ended = 0;
       manager.onBackgroundIdle = () => ended++;
       await tester.pump();
@@ -624,6 +624,7 @@ void main() {
       transport.data.add(_drive);
       await tester.pump();
       expect(state.feed, Feed.live);
+      await before?.call();
       screen.clear();
       manager.setBackground(true);
     }
@@ -656,6 +657,87 @@ void main() {
       expect(state.isConnected, isTrue);
       expect(transport.video, isFalse);
       expect(ended, 0);
+      await over(tester);
+    });
+
+    Map<String, Object> top({bool picture = true}) =>
+        {'api': 1, 'dongle_id': 'abc123', 'hud': <String, Object>{}, 'camera_switch': true, if (picture) 'live_picture': true};
+    // as the device reads it (webrtcd.py's livestreamPicture)
+    String picture(bool on) => '{"type":"livestreamPicture","data":{"enabled":$on}}';
+    String camera(String camera) => jsonEncode({'type': 'livestreamCameraSwitch', 'data': {'camera': camera}});
+    // experimental mode shows the wide camera below 10 m/s
+    Future<void> drive(WidgetTester tester, double speed) async {
+      transport.data.add(jsonEncode({'type': 'selfdriveState', 'data': {'experimentalMode': true}}));
+      transport.data.add(jsonEncode({'type': 'carState', 'data': {'vEgo': speed}}));
+      await tester.pump();
+    }
+
+    testWidgets('the device does not send its pictures meanwhile, on a new connection either', (tester) async {
+      await leave(tester, top: top);
+      expect(transport.sent, [picture(false)]);
+      transport.data.add(_drive);
+      await pass(tester, 3);
+      expect(transport.sent, [picture(false)]); // once
+      transport.states.add(TransportState.failed);
+      await pass(tester, 5);
+      expect(transport.connects.length, 2);
+      transport.open = false; // the data channel isn't yet
+      transport.data.add(_drive);
+      await tester.pump();
+      expect(transport.sent, [picture(false)]);
+      transport.open = true;
+      transport.data.add(_drive);
+      await tester.pump();
+      expect(transport.sent, [picture(false), picture(false)]);
+      manager.setBackground(false);
+      expect(transport.sent, [picture(false), picture(false), picture(true)]);
+      transport.data.add(_drive);
+      await pass(tester, 2);
+      expect(transport.sent.length, 3);
+      // left for good: the connection's over, nothing to ask
+      manager.pause();
+      expect(transport.sent.length, 3);
+      await over(tester);
+    });
+
+    testWidgets('a device that does not say it can: as before', (tester) async {
+      await leave(tester, top: () => top(picture: false));
+      await drive(tester, 3);
+      expect(transport.sent, [camera('wideRoad')]);
+      manager.setBackground(false);
+      expect(transport.sent, [camera('wideRoad')]);
+      await over(tester);
+    });
+
+    testWidgets('no camera asked for without pictures: it comes with one, and was connected for anew', (tester) async {
+      await leave(tester, top: top);
+      await drive(tester, 3);
+      await pass(tester, 10);
+      expect(transport.sent, [picture(false)]);
+      expect(transport.cameras, ['road']);
+      manager.setBackground(false);
+      await drive(tester, 3);
+      expect(transport.sent, [picture(false), picture(true), camera('wideRoad')]);
+      await over(tester);
+    });
+
+    testWidgets('left with a camera asked for: waited for when it is back', (tester) async {
+      await leave(tester, top: top, before: () => drive(tester, 3));
+      expect(transport.sent, [camera('wideRoad'), picture(false)]);
+      await pass(tester, 10);
+      expect(transport.cameras, ['road']);
+      manager.setBackground(false);
+      await pass(tester, 2);
+      transport.data.add('{"type": "livestreamCamera", "data": {"camera": "wideRoad"}}');
+      await pass(tester, 5);
+      expect(state.streamType, 'wideRoad');
+      expect(transport.cameras, ['road']);
+      await over(tester);
+      // no answer then either: a new connection, as ever
+      await leave(tester, top: top, before: () => drive(tester, 3));
+      manager.setBackground(false);
+      await pass(tester, 5);
+      expect(transport.cameras, ['road', 'wideRoad']);
       await over(tester);
     });
 

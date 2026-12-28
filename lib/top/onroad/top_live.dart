@@ -66,6 +66,10 @@ class TopLive {
   /// before it, and other devices)
   bool cameraSwitch = false;
 
+  /// from the last check: the device stops sending its pictures and starts again on the same connection (not in TOP
+  /// versions before it, and other devices)
+  bool livePicture = false;
+
   /// a TOP device answered with the car off, and its TOP's version: with every look at it
   void Function(String host, String version)? onParked;
 
@@ -103,6 +107,7 @@ class TopLive {
     streamPairing = top?['stream_pairing'] == true;
     dongleId = dongleIdOf(top?['dongle_id']);
     cameraSwitch = top?['camera_switch'] == true;
+    livePicture = top?['live_picture'] == true;
   }
 
   Future<KeptPairing> _keptOf(String host, String address, Map<String, dynamic> top, String nonce) => PairingStore.forDevice(
