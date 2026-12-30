@@ -161,6 +161,8 @@ class HomeDevice {
       '/api/home' when hasHome => _ok(_home),
       '/api/settings' => _ok({'settings': _sections}),
       '/api/routes' => _ok({'routes': <Object>[]}),
+      '/api/files' => _ok({'files': <Object>[]}),
+      '/api/device_key' => _ok({'key': key}),
       '/api/nav' => _ok(<String, Object>{}),
       '/api/update' => _ok({'offroad': true, 'version': '1.0.0.1 DEV.', 'branch': 'perf-1.0.0.1', 'commit': 'c3a6fe3', 'updates': <Object>[]}),
       _ => _ok({'error': 'not found'}, 404),
