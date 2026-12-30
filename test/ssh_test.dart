@@ -206,7 +206,7 @@ void main() {
 
     testWidgets('why not, and tried again', (tester) async {
       await show(tester);
-      for (final (code, why) in [('onroad', T.sshOnroad), ('ssh_busy', T.sshBusy)]) {
+      for (final (code, why) in [('onroad', T.sshOnroad), ('ssh_busy', T.sshBusy), ('ssh_wait', T.sshWait)]) {
         device.sshRefuses = code;
         await tester.tap(find.text(T.sshAsk));
         await settle(tester);

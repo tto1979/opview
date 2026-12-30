@@ -546,8 +546,13 @@ class T {
   static String get goOnline => _t('切回在線', 'Go online');
   static String get goOfflineWhat => _t('openpilot 會停止運作，車子發動著也不會啟動，直到你切回在線，或車機重新開機。',
       'openpilot stops, and doesn\'t start with the car on either, until you go back online or the device restarts.');
-  static String get goOnlineWhat => _t('車子發動著的話，openpilot 會馬上啟動。', 'With the car on, openpilot starts right away.');
+  static String get goOnlineWhat => _t('車子發動著的話，openpilot 會馬上啟動，所以要在 P 檔才能切換。',
+      'With the car on, openpilot starts right away: the car has to be in P for it.');
   static String get offroadEngaged => _t('openpilot 正在控制方向，請先解除再切換。', 'openpilot is steering: disengage it first.');
+  static String get offroadUnknown => _t('車機沒有回報 openpilot 有沒有在控制方向（可能正在啟動），所以沒有切換。請稍候再試，或在車機上操作。',
+      'The device doesn\'t say whether openpilot is steering (it may be starting), so nothing was changed. Try again in a moment, or do it on the device.');
+  static String get offroadNotParked => _t('切回在線後 openpilot 會馬上啟動，但沒有確認到車子在 P 檔，所以沒有切換。請停好車、排入 P 檔再試，或在車機上操作。',
+      'openpilot would start right away, and the car isn\'t known to be in P, so nothing was changed. Park it in P and try again, or do it on the device.');
   static String get homeNeedsTop => _t('車機的 TOP 還沒有這個功能，請先更新 TOP。', 'The TOP on the device doesn\'t have this yet: update it first.');
   static String get notWhileDriving => _t('行駛中不能操作，請停車熄火後再試。', 'Not while driving: turn the car off first.');
   static String get carPhoto => _t('換成自己的照片', 'Use a photo of yours');
@@ -567,13 +572,14 @@ class T {
   static String get sshAsk => _t('請車機允許', 'Ask the device');
   static String get sshAllow => _t('請到車機上按「允許」', 'Allow it on the device');
   static String get sshAllowHow => _t(
-      '先把車子熄火，確認車機顯示的代碼跟上面一樣：\n\n• C3／C3X：設定 → T.O.P，最上面的「手機 SSH」，按「允許」\n• C4：TOP 設定裡的「允許手機 SSH」，點進去滑動\n\n代碼不一樣就不要允許。10 分鐘內有效。',
+      '先把車子熄火，確認車機顯示的代碼跟上面一樣：\n\n• C3／C3X：設定 → T.O.P，最上面的「手機 SSH」，按「允許」\n• C4：TOP 設定最前面的「允許 SSH」，點進去滑動\n\n代碼不一樣就不要允許。10 分鐘內有效。',
       'With the car off, check that the device shows the code above:\n\n• C3/C3X: Settings, T.O.P, "SSH from the Phone" at the top, ALLOW\n'
-          '• C4: "allow phone SSH" in the TOP settings, then slide\n\nDon\'t allow it when the code is another one. Good for 10 minutes.');
+          '• C4: "allow SSH", the first of the TOP settings, then slide\n\nDon\'t allow it when the code is another one. Good for 10 minutes.');
   static String get sshConnecting => _t('SSH 連線中…', 'Connecting over SSH…');
   static String get sshOnroad => _t('行駛中不能允許新的手機，請停車熄火後再試。', 'A phone can\'t be allowed while driving: turn the car off first.');
   static String get sshBusy => _t('車機正在等另一支手機的允許。先在車機上處理，或等 10 分鐘後再試。',
       'The device is asking about another phone: answer that one there first, or try again in 10 minutes.');
+  static String get sshWait => _t('10 分鐘內沒有人在車機上允許。請等 1 分鐘後再試。', 'Nobody allowed it on the device within 10 minutes: try again in a minute.');
   static String get sshOff => _t('車機的 SSH 關著。請在車機的「設定 → 開發人員」打開 SSH。', 'SSH is off on the device: turn it on there under Settings, Developer.');
   static String get sshStarting => _t('車機的 SSH 還沒準備好，請稍等幾秒再試。', 'SSH on the device isn\'t ready yet: try again in a few seconds.');
   static String get sshNoAnswer => _t('連不到車機的 SSH。請確認手機和車機在同一個網路，車機的 SSH 有打開。',

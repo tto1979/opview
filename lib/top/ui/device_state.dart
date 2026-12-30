@@ -202,7 +202,12 @@ class DeviceState extends ChangeNotifier {
         onUnpaired();
         return T.pairingWrong;
       }
-      return e.code == 'engaged' ? T.offroadEngaged : (e.status == 0 ? T.networkError : e.message);
+      return switch (e.code) {
+        'engaged' => T.offroadEngaged,
+        'steering_unknown' => T.offroadUnknown,
+        'not_parked' => T.offroadNotParked,
+        _ => e.status == 0 ? T.networkError : e.message,
+      };
     }
   }
 }

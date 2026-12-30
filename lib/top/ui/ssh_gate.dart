@@ -66,6 +66,7 @@ class _SshGateState extends State<SshGate> {
   static String _explain(ApiException e) => switch (e.code) {
         'onroad' => T.sshOnroad,
         'ssh_busy' => T.sshBusy,
+        'ssh_wait' => T.sshWait,
         'ssh_off' => T.sshStarting,
         'unpaired' => T.pairingWrong,
         'network' || 'timeout' => T.networkError,

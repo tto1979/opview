@@ -38,6 +38,8 @@ const _timeout = Duration(seconds: 8);
 const _probeTimeout = Duration(seconds: 4);
 // first /api/settings builds the car list on the device
 const _settingsTimeout = Duration(seconds: 40);
+// it may look at the car's messages for a few seconds, and load what reads them first
+const _offroadTimeout = Duration(seconds: 15);
 // a short link is followed (up to 5 redirects), or Mapbox asked, by the device
 const _navSearchTimeout = Duration(seconds: 25);
 
@@ -647,9 +649,10 @@ class DeviceApi {
 
   Future<HomeStatus> homeStatus() async => _read(await _json('GET', '/api/home'), HomeStatus.fromJson);
 
-  /// openpilot kept off with the car on, as "Go Offroad" on the device. Refused while it steers
-  Future<HomeStatus> setOffroadMode(bool enabled) async =>
-      _read(await _json('POST', '/api/home/offroad_mode', body: {'enabled': enabled}), HomeStatus.fromJson);
+  /// openpilot kept off with the car on, as "Go Offroad" on the device. Refused while it steers (or that isn't known), and the way back with
+  /// the car on anywhere but in P
+  Future<HomeStatus> setOffroadMode(bool enabled) async => _read(
+      await _json('POST', '/api/home/offroad_mode', body: {'enabled': enabled}, timeout: _offroadTimeout), HomeStatus.fromJson);
 
   /// how it is with this phone's public key on the device
   Future<SshStatus> sshStatus(String key) async => _read(await _json('POST', '/api/ssh/key', body: {'key': key}), SshStatus.fromJson);

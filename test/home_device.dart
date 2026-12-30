@@ -29,6 +29,7 @@ class HomeDevice {
   String ssh = 'none'; // this phone's key: none, waiting, allowed
   bool sshOn = true;
   String? sshRefuses; // a code
+  String? homeRefuses; // one for /api/home/offroad_mode
   String hostKey = 'ssh-ed25519 AAAA';
   String key = 'ab' * 32; // it proves with
   String dongleId = 'abc123';
@@ -148,6 +149,7 @@ class HomeDevice {
       posts.add((path, req.body));
       if (path == '/api/home/offroad_mode') {
         if (engaged && body['enabled'] == true) return _ok({'error': 'x', 'code': 'engaged'}, 409);
+        if (homeRefuses != null) return _ok({'error': 'x', 'code': homeRefuses}, 409);
         offroadMode = body['enabled'] == true;
         return _ok(_home);
       }

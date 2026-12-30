@@ -144,8 +144,21 @@ void main() {
     expect(find.text(T.offroadEngaged), findsOneWidget);
     expect(find.text(T.onlineDriving), findsOneWidget);
     device.engaged = false;
+    Future<void> refused(String shortcut, String code, String why) async {
+      await tester.pumpAndSettle(const Duration(seconds: 5)); // the one said before is gone
+      device.homeRefuses = code;
+      await go(shortcut);
+      expect(find.text(why), findsOneWidget);
+      device.homeRefuses = null;
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    }
+
+    await refused(T.goOffline, 'steering_unknown', T.offroadUnknown);
+    expect(find.text(T.onlineDriving), findsOneWidget);
     await go(T.goOffline);
     expect(device.posts.last, ('/api/home/offroad_mode', '{"enabled":true}'));
+    expect(find.text(T.offroadModeOn), findsOneWidget);
+    await refused(T.goOnline, 'not_parked', T.offroadNotParked);
     expect(find.text(T.offroadModeOn), findsOneWidget);
     await go(T.goOnline);
     expect(device.posts.last, ('/api/home/offroad_mode', '{"enabled":false}'));
