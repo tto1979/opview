@@ -421,7 +421,14 @@ class DeviceApi {
 
   ApiFlavor flavor = ApiFlavor.top;
   String? token;
-  DeviceInfo? info;
+  DeviceInfo? _info;
+  DeviceInfo? get info => _info;
+
+  /// what it's called from then on, too
+  set info(DeviceInfo? info) {
+    _info = info;
+    if (info != null) T.device = deviceModel(info.deviceType);
+  }
 
   /// this one didn't prove to be the device this phone was paired with (loadPairing): the code kept wasn't taken for it, and it's only paired
   /// again when the driver says so. The device's code was reset, it has an older TOP now, or it's another device

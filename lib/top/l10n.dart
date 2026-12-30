@@ -6,7 +6,19 @@ import 'dart:ui' show PlatformDispatcher;
 class T {
   static bool zh = PlatformDispatcher.instance.locale.languageCode == 'zh';
 
-  static String _t(String zhText, String enText) => zh ? zhText : enText;
+  /// the connected device's model, "C3X", '' while it isn't known (DeviceApi). It's what the driver calls it by
+  static String device = '';
+
+  static final _afterWord = RegExp('(?<=[\u4e00-\u9fff])車機'), _beforeWord = RegExp('車機(?=[\u4e00-\u9fff])');
+
+  /// 車機 in a text, and with it "the device" in the English one, is that device: its model is shown, 裝置 without one. A text about any
+  /// device, or one that isn't known to be the driver's yet, says 裝置 itself
+  static String _t(String zhText, String enText) {
+    if (!zhText.contains('車機')) return zh ? zhText : enText;
+    if (!zh) return device.isEmpty ? enText : enText.replaceAll('the device', 'the $device').replaceAll('The device', 'The $device');
+    if (device.isEmpty) return zhText.replaceAll('車機', '裝置');
+    return zhText.replaceAll(_afterWord, ' 車機').replaceAll(_beforeWord, '車機 ').replaceAll('車機', device);
+  }
 
   static String get menu => _t('行程與設定', 'Drives & settings');
   static String get drives => _t('行程', 'Drives');
@@ -36,10 +48,10 @@ class T {
           '(C3/C3X: "Enable opview"; C4: "opview phone display"), wait about 10 seconds and retry, and check that '
           'this IP is the device\'s.');
   static String get probeNotFound => _t(
-      '裝置上的 TOP 版本沒有 opview API，請把 TOP 更新到最新版。',
+      '車機上的 TOP 版本沒有 opview API，請把 TOP 更新到最新版。',
       'The TOP version on the device has no opview API: update TOP to the latest version.');
-  static String get networkError => _t('連不到裝置', 'Can\'t reach the device');
-  static String get badAnswer => _t('裝置的回應看不懂，請更新 TOP 或 topview 後再試', 'The device\'s answer makes no sense here: update TOP or topview and try again');
+  static String get networkError => _t('連不到車機', 'Can\'t reach the device');
+  static String get badAnswer => _t('車機的回應看不懂，請更新 TOP 或 topview 後再試', 'The device\'s answer makes no sense here: update TOP or topview and try again');
   static String get notLocal => _t('只能連同一個網路裡的裝置（內容沒有加密，不經過網際網路）。請輸入裝置在 Wi-Fi 或熱點上的 IP。',
       'Only a device on the same network can be used: nothing is encrypted, so not over the internet. Enter its IP on the Wi-Fi or the hotspot.');
   static String get pairingTitle => _t('輸入配對碼', 'Enter the pairing code');
@@ -66,7 +78,7 @@ class T {
       '$host is dragonpilot\'s dashy, which asks for no pairing code: anyone on the network can see its drives and change its settings, and there\'s '
           'no telling whether it\'s your device.\n\nIf yours runs TOP, cancel, and check the IP and that opview is on in its TOP settings.');
   static String get dashyGo => _t('繼續', 'Go on');
-  static String get onlyOnDevice => _t('為了安全，只能在裝置上關閉。', 'For security, this can only be turned off on the device.');
+  static String get onlyOnDevice => _t('為了安全，只能在車機上關閉。', 'For security, this can only be turned off on the device.');
   static String get pairingWrong => _t('配對碼不對', 'Wrong pairing code');
   static String get pairAgain => _t('重新配對', 'Pair again');
   static String pairingLocked(int seconds) {
@@ -78,7 +90,7 @@ class T {
   static String get watchedElsewhere => _t('另一支手機正在看即時畫面', 'Another phone has the live view');
   static String get watchHere => _t('改在這支手機看', 'Watch on this phone');
   static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
-  static String get deviceTop => _t('裝置上的 TOP', 'TOP on the device');
+  static String get deviceTop => _t('車機上的 TOP', 'TOP on the device');
 
   // software updates (update_prompt.dart, update_page.dart)
   static String get update => _t('軟體更新', 'Software update');
@@ -292,10 +304,10 @@ class T {
   /// why the device refused a download (its HTTP status)
   static String downloadReason(int reason) => switch (reason) {
         401 => _t('配對碼失效，請重新配對', 'the pairing code is no longer valid, pair again'),
-        404 => _t('裝置上找不到這個檔案', 'the file isn\'t on the device'),
+        404 => _t('車機上找不到這個檔案', 'the file isn\'t on the device'),
         409 => _t('行駛中無法下載', 'not available while driving'),
         429 => _t('配對碼猜錯太多次，請稍後再試', 'too many wrong pairing codes, try again later'),
-        503 => _t('裝置正在傳其他檔案，請稍後再試', 'the device is busy sending other files, try again later'),
+        503 => _t('車機正在傳其他檔案，請稍後再試', 'the device is busy sending other files, try again later'),
         _ => 'HTTP $reason',
       };
   static String get downloadAndroid => _t('iPhone 版還不能下載，請用 Android 手機或電腦', 'Downloads aren\'t there on the iPhone yet: use an Android phone or a computer');
@@ -305,7 +317,7 @@ class T {
 
   // navigation (TOP: /api/nav), same words as the device's /nav page
   static String get nav => _t('導航', 'Navigation');
-  static String get navEnabled => _t('在裝置上導航', 'Navigation on the device');
+  static String get navEnabled => _t('在車機上導航', 'Navigation on the device');
   static String get navEnabledHint => _t(
       '在行駛畫面顯示轉彎指示和路線地圖。只做顯示，openpilot 不會依導航轉向或煞車。',
       'Turn-by-turn directions and a route map on the driving screen. Display only: openpilot doesn\'t steer or '
@@ -333,10 +345,10 @@ class T {
   static String get navSave => _t('儲存', 'Save');
   static String get navTokenSaved => _t('金鑰已儲存', 'Token saved');
   static String get navTokenUnverified =>
-      _t('金鑰已儲存，但裝置沒有網路，還沒向 Mapbox 確認', 'Token saved; the device has no internet to check it with Mapbox yet');
+      _t('金鑰已儲存，但車機沒有網路，還沒向 Mapbox 確認', 'Token saved; the device has no internet to check it with Mapbox yet');
   static String get navTokenRemoved => _t('金鑰已移除', 'Token removed');
   static String get navOfflineMap => _t('離線地圖', 'Offline map');
-  static String navOfflinePresent(String size) => _t('裝置上已有（$size），會優先使用', 'On the device ($size), used first');
+  static String navOfflinePresent(String size) => _t('車機上已有（$size），會優先使用', 'On the device ($size), used first');
   static String get navOfflineMapd => _t('使用 mapd 的離線地圖（TOP 設定「離線地圖」選的國家），完全不用連網',
       'Using mapd\'s offline maps (the country picked under Offline maps in the TOP settings), without any network');
   static String get navOfflineMissing => _t(
@@ -344,20 +356,20 @@ class T {
       'None: pick a country under Offline maps in the TOP settings (mapd), or copy a Protomaps file to '
           '/data/navigation/offline.pmtiles.');
   static String get navNeedsUpdate =>
-      _t('裝置上的 TOP 版本沒有導航，請把 TOP 更新到最新版。', 'The TOP version on the device has no navigation: update TOP.');
+      _t('車機上的 TOP 版本沒有導航，請把 TOP 更新到最新版。', 'The TOP version on the device has no navigation: update TOP.');
 
   /// why the device refused (its error code), null for others
   static String? navError(String? code) => switch (code) {
         'bad_coordinates' => _t('不是地圖上的位置。', 'Not a place on the map.'),
         'query_required' => _t('請輸入要找的地點。', 'Type something to search for.'),
         'link_away' => _t('只接受 Google Maps 和 Apple Maps 的連結。', 'Only Google Maps and Apple Maps links.'),
-        'link_failed' => _t('打不開連結（裝置沒有網路？）。', 'Couldn\'t open the link (no internet on the device?).'),
+        'link_failed' => _t('打不開連結（車機沒有網路？）。', 'Couldn\'t open the link (no internet on the device?).'),
         'link_no_map' => _t('這個連結沒有指向地圖。', 'The link doesn\'t lead to a map.'),
         'link_no_place' => _t('連結裡沒有地點。', 'No place in the link.'),
         'needs_token' => _t('用名稱搜尋需要在下方填入 Mapbox 金鑰。貼 Google Maps 連結或座標則不需要。',
             'Searching by name needs a Mapbox token below. A Google Maps link or coordinates work without one.'),
         'token_refused' => _t('Mapbox 拒絕了這個金鑰。', 'Mapbox refused the token.'),
-        'search_failed' => _t('搜尋失敗（裝置沒有網路？）。', 'The search didn\'t work (no internet on the device?).'),
+        'search_failed' => _t('搜尋失敗（車機沒有網路？）。', 'The search didn\'t work (no internet on the device?).'),
         'token_format' => _t('這不是 Mapbox 公開金鑰（pk. 開頭）。', 'That isn\'t a Mapbox public token (pk.…).'),
         'token_invalid' => _t('Mapbox 說這個金鑰無效。', 'Mapbox says the token isn\'t valid.'),
         'favorites_full' => _t('最愛已滿。', 'Favorites are full.'),
@@ -388,7 +400,7 @@ class T {
   // the traffic ahead on Taiwan's freeways (freeway.dart, nav_view.dart): the same words as the device's
   static String get freewayTraffic => _t('國道即時路況', 'Freeway traffic (Taiwan)');
   static String get freewayEnabled => _t('顯示國道前方路況', 'Show the traffic ahead on freeways');
-  static String get freewayHint => _t('在國道上，裝置和這裡的即時畫面會顯示前方的車多、壅塞、事故和施工。高速公路局的資料不用金鑰。',
+  static String get freewayHint => _t('在國道上，車機和這裡的即時畫面會顯示前方的車多、壅塞、事故和施工。高速公路局的資料不用金鑰。',
       'On a freeway in Taiwan, the device and the live view here show the slow stretches, accidents and roadworks ahead. The Freeway '
           'Bureau\'s data needs no key.');
   static String get tdxTitle => _t('TDX 金鑰（可不填）', 'TDX key (optional)');
@@ -400,7 +412,7 @@ class T {
       'Free with a membership of the Ministry of Transportation\'s TDX (tdx.transportdata.tw → Member Center → API keys). With it, '
           'accidents and roadworks say which lanes are blocked, and TDX stands in when the Freeway Bureau doesn\'t answer.');
   static String get tdxUnverified =>
-      _t('金鑰已儲存，但裝置沒有網路，還沒向 TDX 確認', 'Key saved; the device has no internet to check it with TDX yet');
+      _t('金鑰已儲存，但車機沒有網路，還沒向 TDX 確認', 'Key saved; the device has no internet to check it with TDX yet');
 
   /// null for one this version doesn't know
   static String? freewayKind(String kind) => switch (kind) {
@@ -524,7 +536,7 @@ class T {
   }
 
   static String get cameraVoiceDone => _t('換好了，下次發動就用這個聲音。', 'Done. The device speaks with it from the next drive on.');
-  static String get cameraVoiceOff => _t('車機的「測速點語音」沒有打開，或車機語言不是中文，所以現在不會唸出來。',
+  static String get cameraVoiceOff => _t('車機的「測速點語音」沒有打開，或車機的語言不是中文，所以現在不會唸出來。',
       'The device doesn\'t say anything now: its "Speed Camera Voice" is off, or its language isn\'t Chinese.');
   static String get cameraVoiceOnroad => _t('行駛中不能換，請停車熄火後再試。', 'Not while driving: park and turn the car off first.');
   static String get cameraVoiceUse => _t('換成這個聲音', 'Use this voice');
@@ -609,7 +621,7 @@ class T {
   static String get sshNoAnswer => _t('連不到車機的 SSH。請確認手機和車機在同一個網路，車機的 SSH 有打開。',
       'The device\'s SSH doesn\'t answer. Check that both are on the same network, and that SSH is on.');
   static String get sshRefused => _t('車機不接受這支手機的金鑰。請重試，並在車機上再允許一次。', 'The device doesn\'t take this phone\'s key: try again, and allow it there once more.');
-  static String get sshUnproven => _t('無法確認這是你配對過的車機，所以沒有連線。請到首頁右上角選單「重新配對」後再試。',
+  static String get sshUnproven => _t('無法確認這是你配對過的裝置，所以沒有連線。請到首頁右上角選單「重新配對」後再試。',
       'This couldn\'t be proved to be the device you paired with, so it wasn\'t connected to. Pair again (the menu at the top of the first page) and retry.');
   static String get sshLost => _t('SSH 連線結束了', 'The SSH connection has ended');
   static String get sshForget => _t('撤銷這支手機的 SSH', 'Take back this phone\'s SSH');
@@ -664,7 +676,7 @@ class T {
   // the settings kept on this phone (backup_page.dart)
   static String get backup => _t('備份／還原', 'Backup');
   static String get backupWhat => _t(
-      '把車機上的設定存到這支手機，重灌 TOP 或換車機後可以還原。不包含 Wi-Fi、配對碼、金鑰、自己輸入的文字、離線地圖和行程。存最近 10 份；移除 topview 會一起刪掉，要留久一點請「存成檔案」。',
+      '把車機上的設定存到這支手機，重灌 TOP 或換裝置後可以還原。不包含 Wi-Fi、配對碼、金鑰、自己輸入的文字、離線地圖和行程。存最近 10 份；移除 topview 會一起刪掉，要留久一點請「存成檔案」。',
       'Keeps the device\'s settings on this phone, to put them back after TOP was installed anew or on another device. Without Wi-Fi, pairing codes, '
           'keys, texts you typed in, offline maps and drives. The last 10 are kept, and are gone with topview: save one as a file to keep it longer.');
   static String get backupNow => _t('備份現在的設定', 'Back up now');
