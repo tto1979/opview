@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dartssh2/dartssh2.dart';
 import 'package:opview/top/services/secrets.dart';
-import 'package:pinenacl/ed25519.dart' show SigningKey;
+import 'package:pinenacl/ed25519.dart' show ByteListExtension, SigningKey;
 
 const _store = 'opview_ssh_seed';
 

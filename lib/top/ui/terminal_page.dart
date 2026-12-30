@@ -79,7 +79,7 @@ class _TerminalPaneState extends State<TerminalPane> {
         output.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen(_terminal.write, onError: (Object _) {});
       }
       await session.done;
-      if (mounted && !widget.client.isClosed) widget.client.close(); // "exit": over, as if the connection was lost
+      if (mounted && !widget.client.isClosed) unawaited(widget.client.close()); // "exit": over, as if the connection was lost
     } catch (_) {
       // the connection: SshGate says so
     }

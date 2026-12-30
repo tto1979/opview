@@ -35,7 +35,7 @@ class _Client extends Fake implements SSHClient {
   bool get isClosed => _done.isCompleted;
 
   @override
-  void close() {
+  Future<void> close() async {
     if (!_done.isCompleted) _done.complete();
   }
 }

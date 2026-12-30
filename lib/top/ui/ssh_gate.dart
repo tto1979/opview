@@ -51,7 +51,7 @@ class _SshGateState extends State<SshGate> {
   @override
   void dispose() {
     _timer?.cancel();
-    _client?.close();
+    unawaited(_client?.close());
     super.dispose();
   }
 
@@ -136,7 +136,7 @@ class _SshGateState extends State<SshGate> {
       try {
         final client = await widget.connect(widget.api, _key!, status);
         if (!mounted) {
-          client.close();
+          unawaited(client.close());
           return;
         }
         setState(() {

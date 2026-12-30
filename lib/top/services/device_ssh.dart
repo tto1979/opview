@@ -17,7 +17,7 @@ const _timeout = Duration(seconds: 10);
 /// an ApiException's: nothing answers there (SSH is off, or only starts)
 const sshNoAnswerCode = 'ssh_no_answer';
 
-/// whether [server], as SSH sends it, is [hostKey] ("ssh-ed25519 <base64>")
+/// whether [server], as SSH sends it, is [hostKey] (its type, and the same in base64)
 bool isHostKey(Uint8List server, String hostKey) {
   final parts = hostKey.split(' ');
   return parts.length == 2 && base64Encode(server) == parts[1];
@@ -41,7 +41,7 @@ Future<SSHClient> connectSsh(DeviceApi api, PhoneKey key, SshStatus status) asyn
     await client.authenticated;
     return client;
   } catch (e) {
-    client?.close();
+    unawaited(client?.close());
     final why = sshError(e);
     throw ApiException(0, why, code: why == T.sshNoAnswer ? sshNoAnswerCode : 'ssh');
   }

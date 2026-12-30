@@ -2,7 +2,6 @@
 // a backup of the settings), then the settings by category, each on a page of its own (section_page.dart), and topview's own ones
 
 import 'dart:async';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
