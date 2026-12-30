@@ -234,7 +234,7 @@ void main() {
 
   testWidgets('two categories of the same name: each has its page', (tester) async {
     device.twins = true;
-    await show(tester);
+    await show(tester, size: const Size(393, 1600));
     for (final (n, inside) in [(0, 'First'), (1, 'Second')]) {
       await tester.tap(find.widgetWithText(ListTile, 'Twins').at(n));
       await tester.pumpAndSettle();
@@ -250,22 +250,24 @@ void main() {
         ..physicalSize = const Size(393, 873)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      Future<void> settle() async {
+        for (var i = 0; i < 15; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
       await tester.pumpWidget(const MaterialApp(home: DevicePage(host: '10.0.0.2', language: 'en')));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
+      await settle();
       await tester.tap(find.text(T.updateTab));
-      await tester.pump(const Duration(seconds: 1));
+      await settle();
       expect(find.text('1.0.0.1 DEV.'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
       await tester.tap(find.text(T.pairAgain));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
+      await settle();
       await tester.enterText(find.byType(TextField), '123456');
       await tester.tap(find.widgetWithText(FilledButton, T.ok));
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 200));
-      }
+      await settle();
       expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
       expect(find.text('1.0.0.1 DEV.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
