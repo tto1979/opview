@@ -155,6 +155,9 @@ class T {
   static String get topviewHow => _t('下載後點開安裝就好，設定和配對碼都會留著。', 'Open the download to install it. Settings and the pairing code stay.');
   static String get topviewFits => _t('和車機的 TOP 相符', 'Goes with the TOP on the device');
   static String topviewNotOut(String version) => _t('車機搭配的 topview $version 還沒發布', 'topview $version for this TOP isn\'t out yet');
+  static String topviewNotLooked(String version) => _t('車機搭配的是 topview $version', 'This TOP goes with topview $version');
+  static String get topviewLooksParked => _t('車機開機後還沒檢查它發布了沒，停車熄火時才會檢查。',
+      'The device hasn\'t looked yet whether it\'s out, since it was started: it only does with the car off.');
   static String topviewGet(String version) => _t('下載 topview $version', 'Get topview $version');
   static String get topviewPage => _t('看發布頁', 'See the releases');
   static String get linkCopied => _t('打不開瀏覽器，已複製連結', 'Couldn\'t open a browser, the link is copied');

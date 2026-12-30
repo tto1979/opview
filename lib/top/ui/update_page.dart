@@ -326,11 +326,15 @@ class _UpdateViewState extends State<UpdateView> {
     final settled = status != null && !status.working && !_away;
     final needed = settled ? status.topviewFor(widget.app) : null;
     final fits = settled && needed == null && status.topview.isNotEmpty && widget.app.isNotEmpty;
+    // not known to be out: as it was when the device last looked, which it hasn't while the car's been on since it was started
+    final looked = status?.checkedAgo;
     return [
       ListTile(title: Text(appVersion), subtitle: fits ? Text(T.topviewFits) : null),
       if (needed != null && status!.topviewDownload(android: true) != null)
-        _note(Icons.phone_android, status.topviewOut ? T.topviewOld : T.topviewNotOut(needed),
-            hint: status.topviewOut ? T.topviewWhy(shortVersion(status.version), needed, widget.app) : null,
+        _note(Icons.phone_android, status.topviewOut ? T.topviewOld : (looked == null ? T.topviewNotLooked(needed) : T.topviewNotOut(needed)),
+            hint: status.topviewOut
+                ? T.topviewWhy(shortVersion(status.version), needed, widget.app)
+                : (looked == null ? T.topviewLooksParked : T.updateChecked(looked)),
             color: Theme.of(context).colorScheme.primary,
             button: status.topviewOut
                 ? FilledButton(onPressed: () => getTopview(context, status), child: Text(topviewButton(needed)))

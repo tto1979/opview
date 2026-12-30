@@ -555,6 +555,20 @@ void main() {
       expect(opened, ['open https://github.com/CT921/opview/releases']);
     });
 
+    testWidgets('a topview the device hasn\'t looked for, started with the car on: not said to be not out', (tester) async {
+      device.says = answer(installed: {..._new, 'topview_out': false}, more: {..._nothing, 'offroad': false, 'checked_ago': null});
+      await show(tester);
+      expect(find.text(T.topviewNotLooked('0.2.2')), findsOneWidget);
+      expect(find.text(T.topviewLooksParked), findsOneWidget);
+      expect(find.text(T.topviewNotOut('0.2.2')), findsNothing);
+      // parked, and it has
+      device.says = answer(installed: _new, more: _nothing);
+      await settle(tester, 61);
+      expect(find.text(T.topviewLooksParked), findsNothing);
+      expect(find.text(T.topviewOld), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('it fits: upright, turned, in both languages', (tester) async {
       for (final zh in [true, false]) {
         T.zh = zh;
