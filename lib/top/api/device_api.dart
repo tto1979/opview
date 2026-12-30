@@ -745,6 +745,13 @@ class DeviceApi {
   Future<UpdateStatus> installUpdate(String branch, String commit) async =>
       _read(await _json('POST', '/api/update/install', body: {'branch': branch, 'commit': commit}), UpdateStatus.fromJson);
 
+  /// got ready while driving, for the next boot (UpdateStatus.hasNext). [metered]: its AGNOS too, over a hotspot
+  Future<UpdateStatus> updateWithNextBoot(String branch, String commit, {bool metered = false}) async => _read(
+      await _json('POST', '/api/update/later', body: {'branch': branch, 'commit': commit, if (metered) 'metered': true}), UpdateStatus.fromJson);
+
+  Future<UpdateStatus> cancelNextBoot() async =>
+      _read(await _json('POST', '/api/update/cancel', body: const <String, dynamic>{}), UpdateStatus.fromJson);
+
   // the speed camera's words in this phone's voice
   bool get hasCameraVoice => info?.cameraVoice ?? false;
 

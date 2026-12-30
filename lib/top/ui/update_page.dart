@@ -121,7 +121,7 @@ class _UpdateViewState extends State<UpdateView> {
     _stayAwake();
     if (_stopped || !widget.active && _before == null) return;
     final status = _status;
-    final busy = _before != null || status != null && (status.checking || status.working);
+    final busy = _before != null || status != null && (status.checking || status.working || status.next?.busy == true);
     _timer = Timer(busy ? _busy : _quiet, _refresh);
   }
 
@@ -167,12 +167,16 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   void _answered(UpdateStatus status) {
+    final had = _told?.commit ?? '';
     _told = status;
     unawaited(TopReleases.instance.remember(status));
     _missing = false;
     _error = null;
     final before = _before;
-    if (before == null) {
+    if (before == null && had.isNotEmpty && status.commit.isNotEmpty && had != status.commit) {
+      _done = status.version; // it was off and on again, with the one that was ready
+      widget.onUpdated?.call();
+    } else if (before == null) {
       if (status.working) _before = status.commit;
     } else if (status.commit.isNotEmpty && status.commit != before) {
       _before = null;
@@ -231,7 +235,7 @@ class _UpdateViewState extends State<UpdateView> {
 
   Future<void> _start(TopUpdate update) async {
     _stillOffline = false;
-    await _send(() => _startThere(update));
+    await _send(() => update.nextBoot ? widget.api.updateWithNextBoot(update.branch, update.commit) : _startThere(update));
     if (mounted) setState(() => _preparing = false);
   }
 
@@ -305,7 +309,48 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   Future<void> _confirmAndStart(UpdateStatus status, TopUpdate update) async {
-    if (await confirmUpdate(context, status, update) && mounted) await _start(update.accepted(carOn: !status.offroad));
+    if (!await confirmUpdate(context, status, update) || !mounted) return;
+    await _start(status.offroad ? update : update.accepted(carOn: !status.hasNext, nextBoot: status.hasNext));
+  }
+
+  /// right now, and not with the next boot
+  Future<void> _restartWith(UpdateStatus status, NextTop next) async {
+    if (!await confirmNext(context, status, next) || !mounted) return;
+    await _start(TopUpdate(branch: next.branch, commit: next.commit, version: next.version, carOn: !status.offroad));
+  }
+
+  /// the one that's got ready while driving
+  Widget _nextBoot(UpdateStatus status, NextTop next, bool can) {
+    final colors = Theme.of(context).colorScheme;
+    final cancel = OutlinedButton(onPressed: _sending ? null : () => _send(widget.api.cancelNextBoot), child: Text(T.cancel));
+    final bytes = next.bytes ?? 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _note(next.ready ? Icons.download_done : Icons.downloading, next.ready ? next.name : T.nextTitle(next.name),
+            hint: next.ready && next.state != 'installing'
+                ? T.nextReady
+                : (next.ask ? T.nextAsk(bytes) : '${T.nextState(next.state, next.percent)}\n${T.nextGoesOn}'),
+            color: colors.primary),
+        if (next.busy)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
+            child: LinearProgressIndicator(value: next.percent == null ? null : next.percent! / 100),
+          ),
+        if (next.state != 'installing')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
+            child: Wrap(spacing: 12, runSpacing: 8, children: [
+              if (next.ask)
+                FilledButton(
+                    onPressed: _sending ? null : () => _send(() => widget.api.updateWithNextBoot(next.branch, next.commit, metered: true)),
+                    child: Text(T.nextUseThis)),
+              if (next.ready) FilledButton(onPressed: can ? () => _restartWith(status, next) : null, child: Text(T.updateRestart)),
+              cancel,
+            ]),
+          ),
+      ],
+    );
   }
 
   Future<void> _confirmReady(UpdateStatus status) async {
@@ -359,8 +404,10 @@ class _UpdateViewState extends State<UpdateView> {
     }
     final done = _done;
     final restart = status.offroad && !status.disabled && !_sending; // with what's downloaded
-    final can = restart || widget.api.hasHomeApi && !status.disabled && !_sending; // offroad mode with the car on
-    final ready = status.readyVersion;
+    // with the car on: ready for the next boot, or in offroad mode
+    final can = restart || (status.hasNext || widget.api.hasHomeApi) && !status.disabled && !_sending;
+    final ready = status.readyVersion, next = status.next;
+    final updates = [for (final u in status.updates) if (next == null || !next.isFor(u)) u];
     return [
       ListTile(
         title: Text(status.version.isEmpty ? status.branch : status.version),
@@ -377,15 +424,16 @@ class _UpdateViewState extends State<UpdateView> {
           _note(Icons.error_outline, T.updateFailed(status.failed, status.error, withNextBoot: status.withNextBoot), color: colors.error),
         if (status.disabled)
           _note(Icons.block, T.updateDisabled)
-        else if (!status.offroad && (status.updates.isNotEmpty || ready != null))
+        else if (!status.offroad && !status.hasNext && (updates.isNotEmpty || ready != null))
           _note(Icons.directions_car, widget.api.hasHomeApi ? T.updateParked : T.updateOnroad),
-        for (final update in status.updates)
+        if (next != null) _nextBoot(status, next, can),
+        for (final update in updates)
           _note(Icons.system_update, update.name,
               hint: update.detail,
               color: colors.primary,
               button: FilledButton(
                 onPressed: can ? () => _confirmAndStart(status, update) : null,
-                child: Text(status.isReady(update) ? T.updateRestart : T.updateNow),
+                child: Text(!status.offroad && status.hasNext ? T.updateNextBoot : (status.isReady(update) ? T.updateRestart : T.updateNow)),
               )),
         // downloaded by itself, or asked for on the device, and not one of those
         if (ready != null && !status.updates.any(status.isReady))

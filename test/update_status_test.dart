@@ -93,6 +93,19 @@ void main() {
     expect((other.name, other.detail), ('main-1.0.0.1', 'Freeway traffic: more · ccccccc'));
   });
 
+  test('one that is got ready while driving', () {
+    expect((UpdateStatus.fromJson(answer()).hasNext, UpdateStatus.fromJson(answer(more: {'later': null})).hasNext), (false, true));
+    final status = UpdateStatus.fromJson(answer(more: {
+      'later': {'branch': 'TOP1002', 'commit': '1a2b3c4', 'version': '1.0.0.2 DEV.', 'state': 'downloading', 'percent': 45, 'agnos': true, 'bytes': 5, 'ask': true},
+    }));
+    final next = status.next!;
+    expect((next.name, next.busy, next.percent, next.ready, next.ask, next.bytes), ('TOP 1.0.0.2', true, 45, false, true, 5));
+    expect((next.isFor(status.updates.single), status.withUpdates(const []).next), (true, next));
+    final odd = UpdateStatus.fromJson(answer(more: {'later': {'branch': 5, 'percent': 'x', 'ready': 'yes'}})).next!;
+    expect((odd.name, odd.busy, odd.percent, odd.ready, odd.isFor(status.updates.single)), ('5', false, null, false, false));
+    expect(UpdateStatus.fromJson(answer(more: {'later': 'x'})).next, isNull);
+  });
+
   test('downloaded already', () {
     bool ready(String branch, String commit) {
       final status = UpdateStatus.fromJson(answer(more: {'ready': {'version': '1.0.0.2 DEV.', 'branch': branch, 'commit': commit}}));

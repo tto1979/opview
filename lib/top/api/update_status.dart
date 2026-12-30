@@ -44,6 +44,7 @@ class TopUpdate {
   final bool release; // not a development branch
   final bool onDevice; // the device found it. Else the phone did
   final bool carOn; // the driver said yes to it with the car on: openpilot is kept offroad for it
+  final bool nextBoot; // got ready while driving, for the next boot
 
   const TopUpdate({
     this.kind = 'release',
@@ -56,10 +57,11 @@ class TopUpdate {
     this.release = true,
     this.onDevice = true,
     this.carOn = false,
+    this.nextBoot = false,
   });
 
   /// the driver said yes
-  TopUpdate accepted({required bool carOn}) => TopUpdate(
+  TopUpdate accepted({bool carOn = false, bool nextBoot = false}) => TopUpdate(
       kind: kind,
       branch: branch,
       commit: commit,
@@ -69,7 +71,8 @@ class TopUpdate {
       summary: summary,
       release: release,
       onDevice: onDevice,
-      carOn: carOn);
+      carOn: carOn,
+      nextBoot: nextBoot);
 
   factory TopUpdate.fromJson(Map<String, dynamic> j) {
     final date = numberOf(j['date']);
@@ -110,6 +113,50 @@ class TopUpdate {
       ].where((s) => s.isNotEmpty).join(' · ');
 }
 
+/// one that the device gets ready while driving, over as many drives as it takes, and has with the next boot (update_ahead.py)
+class NextTop {
+  final String branch;
+  final String commit;
+  final String version; // '' until it's downloaded
+  final String state; // waiting, downloading, preparing, installing
+  final bool ready;
+  final int? percent;
+  final bool agnos; // the device's AGNOS changes with it
+  final int? bytes; // of that one still to come, null while it isn't known
+  final bool ask; // which waits for a yes to a metered connection
+
+  const NextTop(
+      {this.branch = '',
+      this.commit = '',
+      this.version = '',
+      this.state = '',
+      this.ready = false,
+      this.percent,
+      this.agnos = false,
+      this.bytes,
+      this.ask = false});
+
+  static NextTop? fromJson(dynamic j) => j is! Map
+      ? null
+      : NextTop(
+          branch: '${j['branch'] ?? ''}',
+          commit: '${j['commit'] ?? ''}',
+          version: '${j['version'] ?? ''}',
+          state: '${j['state'] ?? ''}',
+          ready: j['ready'] == true,
+          percent: intOf(j['percent']),
+          agnos: j['agnos'] == true,
+          bytes: intOf(j['bytes']),
+          ask: j['ask'] == true);
+
+  bool get busy => state == 'downloading' || state == 'preparing' || state == 'installing';
+
+  bool isFor(TopUpdate update) => branch == update.branch && commit == update.commit;
+
+  /// "TOP 1.0.0.2", its branch until that's known
+  String get name => version.isEmpty ? branch : 'TOP ${shortVersion(version)}';
+}
+
 class UpdateStatus {
   final bool offroad;
   final bool disabled; // DisableUpdates on the device
@@ -132,6 +179,8 @@ class UpdateStatus {
   final String readyCommit;
   final String failed; // how the last update ended, a code
   final String error;
+  final bool hasNext; // the device can get one ready while driving
+  final NextTop? next;
 
   const UpdateStatus({
     this.offroad = true,
@@ -155,6 +204,8 @@ class UpdateStatus {
     this.readyCommit = '',
     this.failed = '',
     this.error = '',
+    this.hasNext = false,
+    this.next,
   });
 
   factory UpdateStatus.fromJson(dynamic j) {
@@ -190,6 +241,8 @@ class UpdateStatus {
       readyCommit: ready is Map ? '${ready['commit'] ?? ''}' : '',
       failed: '${m['failed'] ?? ''}',
       error: '${m['error'] ?? ''}',
+      hasNext: m.containsKey('later'),
+      next: NextTop.fromJson(m['later']),
     );
   }
 
@@ -214,7 +267,9 @@ class UpdateStatus {
       readyBranch: readyBranch,
       readyCommit: readyCommit,
       failed: failed,
-      error: error);
+      error: error,
+      hasNext: hasNext,
+      next: next);
 
   /// what it has, and what it found, for fromJson()
   Map<String, dynamic> get installedJson => {

@@ -106,6 +106,34 @@ class T {
       '車子發動中：請先停好、排入 P 檔。車機會切到離線模式（openpilot 停止運作），下載新版後自己重開機換上，通常要幾分鐘。換好之前請不要開車。',
       'The car is on: park it in P first. The device goes offline (openpilot stops), downloads the new one and restarts by itself, usually within '
           'minutes. Don\'t drive until it\'s done.');
+  static String get updateNextBootHow => _t('車機會在開車時下載並準備好，不影響使用，熄火斷電也沒關係，下次會接著做。準備好之後，下次開機就是新版。',
+      'The device downloads it and gets it ready while you drive, without getting in the way. It may lose its power at any time, and goes on the '
+          'next time. Once it\'s ready, the device has it with the next start.');
+  static String get updateNextBoot => _t('開始更新', 'Update');
+  static String nextTitle(String version) => _t('正在更新到 $version', 'Updating to $version');
+  static String nextState(String state, int? percent) {
+    final done = percent == null ? '' : ' $percent%';
+    return switch (state) {
+      'downloading' => _t('下載中$done', 'Downloading$done'),
+      'preparing' => _t('準備中$done', 'Getting it ready$done'),
+      'installing' => _t('車機即將重開機…', 'The device is about to restart…'),
+      _ => _t('等待網路。連上網路後會自動繼續。', 'Waiting for the internet: it goes on by itself then.'),
+    };
+  }
+
+  static String get nextGoesOn => _t('可以離開這一頁，也可以照常開車。', 'You can leave this page, and drive as ever.');
+  static String get nextReady => _t('準備好了，車機下次開機就是新版。', 'Ready: the device has it with its next start.');
+  static String nextAsk(int bytes) {
+    final size = '${(bytes / 1e9).toStringAsFixed(1)} GB';
+    return _t('這一版也要更新車機的系統（AGNOS），還要下載約 $size。現在用的是手機熱點或行動網路，要用它下載嗎？不要的話，會等到連上 Wi-Fi。',
+        'This one takes another system (AGNOS) too: about $size more to download. The device is on a hotspot or a mobile connection: use that? '
+            'Otherwise it waits for a Wi-Fi.');
+  }
+
+  static String get nextUseThis => _t('用現在的網路下載', 'Use this connection');
+  static String get nextWait => _t('等 Wi-Fi', 'Wait for a Wi-Fi');
+  static String get nextRestartOnroadHow => _t('車子發動中：請先停好、排入 P 檔。車機會切到離線模式（openpilot 停止運作），重開機後就是新版，約 1 分鐘。',
+      'The car is on: park it in P first. The device goes offline (openpilot stops) and restarts with the new one, in about a minute.');
   static String get updateWhenOff => _t('要熄火後才能更新。熄火後連上車機，會再提示一次。', 'It takes the car to be off. You\'ll be asked again then, once connected.');
   static String get updatePreparing => _t('車機準備中…', 'The device is getting ready…');
   static String get updateStay => _t('請留在這一頁，直到車機開始下載。', 'Stay on this page until the device downloads.');
@@ -163,6 +191,7 @@ class T {
         'update_no_answer' => _t('車機的更新程式沒有回應。請確認車機有網路，重開機後再試。', 'The device\'s updater doesn\'t answer. Check its internet connection, restart it and try again.'),
         'update_changed' => _t('下載期間又有新版，車機下載到的不是剛才確認的那一版，所以沒有重開機。請看下面的版本，再確認一次。',
             'A newer one came out during the download: what the device has isn\'t the one you confirmed, so it didn\'t restart. See below and confirm again.'),
+        'update_gone' => _t('這一版已經不是最新的，沒有更新。請再檢查一次。', 'That one isn\'t the newest any more, nothing was updated. Check again.'),
         'update_disabled' => _t('更新停止，沒有重開機。目前的版本不受影響。', 'Stopped, without a restart. The version on it stays.'),
         _ => _t('更新失敗，目前的版本不受影響。', 'The update failed. The version on it stays.') + (error.isEmpty ? '' : '\n$error'),
       };

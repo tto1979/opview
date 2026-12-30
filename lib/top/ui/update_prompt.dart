@@ -30,8 +30,13 @@ Future<void> _turn() async {
 
 enum _Answer { now, later, skip }
 
-/// how a TOP gets on the device: right away, with openpilot kept offroad for it, not before the car is off, or not from here at all
-enum _How { parked, carOn, carOff, onDevice }
+/// how a TOP gets on the device: right away, ready for the next boot, with openpilot kept offroad for it, not before the car is off, or not
+/// from here at all
+enum _How { parked, nextBoot, carOn, carOff, onDevice }
+
+/// of a device that can be updated from here: hardly any is on with the car off, so ready for the next boot if it can do that
+_How _howOn(UpdateStatus status, {bool home = true}) =>
+    status.offroad ? _How.parked : (status.hasNext ? _How.nextBoot : (home ? _How.carOn : _How.carOff));
 
 /// a newer TOP for this device, by the phone's own look: at once, and with the car on too. A phone that can't look waits for the
 /// device's. Then the driver is asked, if there's one. [onUpdate]: wants it. [stillWanted]: no longer when another page is open
@@ -62,7 +67,10 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   status = tops.on(status);
   final update = status.offer;
   // with the car on it takes offline mode
-  final how = old ? _How.onDevice : (status.offroad ? _How.parked : (api.hasHomeApi ? _How.carOn : _How.carOff));
+  final next = status.next;
+  if (next != null && next.ask) return await _askMetered(context, api, next, stillWanted: stillWanted);
+  if (update != null && next != null && next.isFor(update)) return true; // it's on its way
+  final how = old ? _How.onDevice : _howOn(status, home: api.hasHomeApi);
   final id = update == null ? '' : (how == _How.carOff ? '${update.id} once the car is off' : update.id);
   if (update != null && await UpdatePrompts.instance.wants(update.id) && await UpdatePrompts.instance.wants(id)) {
     if (_open != null) {
@@ -74,7 +82,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
     final answer = await _askTop(context, status, update, how);
     switch (answer) {
       case _Answer.now:
-        onUpdate(update.accepted(carOn: how == _How.carOn));
+        onUpdate(update.accepted(carOn: how == _How.carOn, nextBoot: how == _How.nextBoot));
       case _Answer.skip:
         await UpdatePrompts.instance.skip(update.id);
       case _Answer.later:
@@ -85,6 +93,25 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   }
   if (!context.mounted || !wanted()) return false;
   await offerTopview(context, status: status, stillWanted: stillWanted, app: app);
+  return true;
+}
+
+/// the AGNOS of the one that's got ready, over a hotspot. "Wait": asked again when the app is next opened, it may never see a Wi-Fi
+Future<bool> _askMetered(BuildContext context, DeviceApi api, NextTop next, {bool Function()? stillWanted}) async {
+  final id = 'top ${next.branch} ${next.commit} metered';
+  do {
+    await _turn();
+    if (!await UpdatePrompts.instance.wants(id)) return true;
+  } while (_open != null);
+  if (!context.mounted || stillWanted?.call() == false) return false;
+  final answer = await _ask(context, title: T.updateFound, head: next.name, body: [T.nextAsk(next.bytes ?? 0)], yes: T.nextUseThis, no: T.nextWait);
+  if (answer != null) UpdatePrompts.instance.later(id);
+  if (answer != _Answer.now) return true;
+  try {
+    await api.updateWithNextBoot(next.branch, next.commit, metered: true);
+  } on ApiException {
+    // the update page shows how it is
+  }
   return true;
 }
 
@@ -168,8 +195,18 @@ Future<void> getTopview(BuildContext context, String? version) async {
 /// asked on the update page, where it was tapped: only to be sure
 Future<bool> confirmUpdate(BuildContext context, UpdateStatus status, TopUpdate update) async {
   UpdatePrompts.instance.later(update.id); // seen: not asked about by itself any more
-  return await _askTop(context, status, update, status.offroad ? _How.parked : _How.carOn, tapped: true) == _Answer.now;
+  return await _askTop(context, status, update, _howOn(status), tapped: true) == _Answer.now;
 }
+
+/// the one that's ready, right now and not with the next boot
+Future<bool> confirmNext(BuildContext context, UpdateStatus status, NextTop next) async =>
+    await _ask(context,
+        title: T.update,
+        head: next.name,
+        body: [status.offroad ? T.updateReadyHow : T.nextRestartOnroadHow],
+        yes: T.updateRestart,
+        tapped: true) ==
+    _Answer.now;
 
 /// [status]'s downloaded one, that isn't one of the updates found: its version doesn't say that it's newer
 Future<bool> confirmReady(BuildContext context, UpdateStatus status) async {
@@ -191,7 +228,7 @@ Future<bool> confirmReady(BuildContext context, UpdateStatus status) async {
 }
 
 Future<_Answer?> _askTop(BuildContext context, UpdateStatus status, TopUpdate update, _How how, {bool tapped = false}) {
-  final ready = status.isReady(update), can = how == _How.parked || how == _How.carOn;
+  final ready = status.isReady(update), can = how != _How.carOff && how != _How.onDevice;
   final again = update.version.isNotEmpty && shortVersion(update.version) == shortVersion(status.version);
   return _ask(
     context,
@@ -202,19 +239,20 @@ Future<_Answer?> _askTop(BuildContext context, UpdateStatus status, TopUpdate up
       again ? T.updateAgainHow : T.updateFrom(status.version.isEmpty ? status.branch : 'TOP ${shortVersion(status.version)}'),
       switch (how) {
         _How.parked => ready ? T.updateReadyHow : T.updateHow,
+        _How.nextBoot => T.updateNextBootHow,
         _How.carOn => T.updateOnroadHow,
         _How.carOff => T.updateWhenOff,
         _How.onDevice => T.updateNeedsDevice,
       },
-      if (status.metered && !ready && can) T.updateMetered,
+      if (status.metered && !ready && can && how != _How.nextBoot) T.updateMetered, // that one asks when it comes to it
     ],
-    yes: can ? (ready ? T.updateRestart : T.updateNow) : null,
+    yes: how == _How.nextBoot ? T.updateNextBoot : (can ? (ready ? T.updateRestart : T.updateNow) : null),
     tapped: tapped,
   );
 }
 
 Future<_Answer?> _ask(BuildContext context,
-    {required String title, String? head, String? detail, required List<String> body, required String? yes, bool tapped = false}) {
+    {required String title, String? head, String? detail, required List<String> body, required String? yes, String? no, bool tapped = false}) {
   final open = _open = Completer<void>();
   void gone() {
     if (!open.isCompleted) open.complete();
@@ -243,8 +281,8 @@ Future<_Answer?> _ask(BuildContext context,
             if (tapped)
               TextButton(onPressed: () => Navigator.pop(context, _Answer.later), child: Text(T.cancel))
             else ...[
-              TextButton(onPressed: () => Navigator.pop(context, _Answer.skip), child: Text(T.updateSkip)),
-              if (yes != null) TextButton(onPressed: () => Navigator.pop(context, _Answer.later), child: Text(T.updateLater)),
+              if (no == null) TextButton(onPressed: () => Navigator.pop(context, _Answer.skip), child: Text(T.updateSkip)),
+              if (yes != null) TextButton(onPressed: () => Navigator.pop(context, _Answer.later), child: Text(no ?? T.updateLater)),
             ],
             if (yes != null)
               FilledButton(onPressed: () => Navigator.pop(context, _Answer.now), child: Text(yes))
