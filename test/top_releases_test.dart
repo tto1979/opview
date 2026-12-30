@@ -105,6 +105,9 @@ void main() {
 
   test('the last device is known without it', () async {
     expect(await tops.remembered(), isNull);
+    await tops.remember(status(more: {}));
+    final found = (await tops.remembered())!.offer!; // by the device: the phone may not get to it
+    expect((found.id, found.detail, found.version), ('top TOP1002 1a2b3c4', '2026-12-30 · Beetle Model · TOP1002', '1.0.0.2 DEV. - 2026.12.30'));
     await tops.remember(status(installed: {'topview': '0.2.2'}, more: {'disabled': true}));
     await tops.remember(const UpdateStatus()); // one that doesn't say what it has
     final kept = (await tops.remembered())!;

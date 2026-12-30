@@ -85,6 +85,17 @@ class TopUpdate {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'branch': branch,
+        'commit': commit,
+        'version': version,
+        'model': model,
+        'date': date == null ? null : date!.millisecondsSinceEpoch ~/ 1000,
+        'summary': summary,
+        'release': release,
+      };
+
   /// what "skip this one" is kept under
   String get id => 'top $branch $commit';
 
@@ -205,9 +216,10 @@ class UpdateStatus {
       failed: failed,
       error: error);
 
-  /// what it has, for fromJson()
+  /// what it has, and what it found, for fromJson()
   Map<String, dynamic> get installedJson => {
         'disabled': disabled,
+        'updates': [for (final update in updates) update.toJson()],
         'installed': {'version': version, 'branch': branch, 'commit': commit, 'topview': topview, 'topview_url': topviewUrl},
       };
 
