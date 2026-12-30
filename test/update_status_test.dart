@@ -106,6 +106,19 @@ void main() {
     expect(UpdateStatus.fromJson(answer(more: {'later': 'x'})).next, isNull);
   });
 
+  test('which are got ready while driving: releases, by a device that can', () {
+    const development = {'kind': 'branch', 'branch': 'main-1.0.0.2', 'commit': 'ccccccc', 'version': '', 'summary': 'more', 'release': false};
+    const downloaded = {'ready': {'version': '1.0.0.2 DEV.', 'branch': 'TOP1002', 'commit': '1a2b3c4'}};
+    bool can(Map<String, dynamic> more, {bool dev = false}) {
+      final status = UpdateStatus.fromJson(answer(more: {...more, 'updates': dev ? [development] : answer()['updates']}));
+      return status.nextBootFor(status.updates.single);
+    }
+
+    expect([can({'later': null}), can({'later': null, 'offroad': false}), can({}), can({'offroad': false})], [true, true, false, false]);
+    expect([can({'later': null}, dev: true), can({'later': null, 'offroad': false}, dev: true)], [false, false]); // refused there
+    expect([can({'later': null, ...downloaded}), can({'later': null, 'offroad': false, ...downloaded})], [false, true]); // only a restart
+  });
+
   test('downloaded already', () {
     bool ready(String branch, String commit) {
       final status = UpdateStatus.fromJson(answer(more: {'ready': {'version': '1.0.0.2 DEV.', 'branch': branch, 'commit': commit}}));

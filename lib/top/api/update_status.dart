@@ -124,6 +124,7 @@ class NextTop {
   final bool agnos; // the device's AGNOS changes with it
   final int? bytes; // of that one still to come, null while it isn't known
   final bool ask; // which waits for a yes to a metered connection
+  final String error; // what it waits for that doesn't come by itself, a code
 
   const NextTop(
       {this.branch = '',
@@ -134,7 +135,8 @@ class NextTop {
       this.percent,
       this.agnos = false,
       this.bytes,
-      this.ask = false});
+      this.ask = false,
+      this.error = ''});
 
   static NextTop? fromJson(dynamic j) => j is! Map
       ? null
@@ -147,7 +149,8 @@ class NextTop {
           percent: intOf(j['percent']),
           agnos: j['agnos'] == true,
           bytes: intOf(j['bytes']),
-          ask: j['ask'] == true);
+          ask: j['ask'] == true,
+          error: '${j['error'] ?? ''}');
 
   bool get busy => state == 'downloading' || state == 'preparing' || state == 'installing';
 
@@ -290,6 +293,9 @@ class UpdateStatus {
 
   /// what's downloaded is older than what the device has: got on the device itself, by picking its branch
   bool get readyIsOlder => readyVersion != null && isNewer(version, readyVersion!);
+
+  /// the device gets [update] ready for its next boot. Releases only (it refuses the others), and not one that only takes a restart
+  bool nextBootFor(TopUpdate update) => hasNext && update.release && !(offroad && isReady(update));
 
   /// downloaded already: the device only has to restart
   bool isReady(TopUpdate update) => readyVersion != null && readyBranch == update.branch && readyCommit == update.commit;

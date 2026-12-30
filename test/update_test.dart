@@ -964,6 +964,73 @@ void main() {
       }, () => device.client);
     });
 
+    testWidgets('a development branch\'s commit: not while driving, which the device refuses', (tester) async {
+      const development = {'kind': 'branch', 'branch': 'main-1.0.0.2', 'commit': 'ccccccc', 'version': '', 'summary': 'More', 'date': 1, 'release': false};
+      await http.runWithClient(() async {
+        for (final offroad in [true, false]) {
+          device
+            ..home = true
+            ..posts.clear()
+            ..says = answer(installed: {'branch': 'main-1.0.0.2'}, more: {'later': null, 'offroad': offroad, 'updates': [development]})
+            ..answers = (path, body) {
+              if (path == '/api/update/later') return {'error': 'not a release', 'code': 'update_gone'};
+              if (path.endsWith('offroad_mode')) device.says = {...device.says, 'offroad': body['enabled']};
+              if (path == '/api/update/start' && device.says['offroad'] != true) return {'error': 'x', 'code': 'onroad'};
+              if (path == '/api/update/start') device.says = {...device.says, 'state': 'downloading'};
+              return null;
+            };
+          await open(tester, tags: ['v0.2.1']);
+          expect(find.byType(AlertDialog), findsNothing); // only listed
+          await tester.tap(find.text(T.updateTab));
+          await settle(tester);
+          expect(find.text(T.updateParked), offroad ? findsNothing : findsOneWidget);
+          await tester.tap(find.widgetWithText(FilledButton, T.updateNow));
+          await settle(tester);
+          expect(find.text(offroad ? T.updateHow : T.updateOnroadHow), findsOneWidget);
+          await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.updateNow)));
+          await settle(tester, 3);
+          expect(posted(), offroad ? [('start', null)] : [('start', null), ('offroad_mode', true), ('start', null)]);
+          expect(find.text(T.updateState('downloading')), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, () => device.client);
+    });
+
+    testWidgets('ready with the car off: it restarts by itself, and is waited for', (tester) async {
+      github.tops = top1002;
+      device.says = next(ready: true, offroad: true);
+      await http.runWithClient(() async {
+        await open(tester);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester);
+        device.says = {...next(ready: true, state: 'installing', offroad: true), 'state': 'restarting'};
+        await settle(tester, 3); // seen in the seconds before it's gone
+        expect(find.text(T.updateState('restarting')), findsOneWidget);
+        device.away = true;
+        await settle(tester, 6);
+        expect(find.text(T.updateAway), findsOneWidget);
+        device
+          ..away = false
+          ..says = answer(installed: _new, more: {..._nothing, 'later': null});
+        await settle(tester, 6);
+        expect(find.text(T.updateDone('TOP 1.0.0.2')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('no space on the device: said so', (tester) async {
+      github.tops = top1002;
+      final says = next();
+      device.says = {...says, 'later': {...says['later'] as Map, 'error': 'space'}};
+      await http.runWithClient(() async {
+        await open(tester);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester);
+        expect(find.text(T.nextNoSpace), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
     testWidgets('ready: right now too, and called off', (tester) async {
       github.tops = top1002;
       device

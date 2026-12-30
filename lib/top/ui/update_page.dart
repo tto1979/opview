@@ -121,7 +121,9 @@ class _UpdateViewState extends State<UpdateView> {
     _stayAwake();
     if (_stopped || !widget.active && _before == null) return;
     final status = _status;
-    final busy = _before != null || status != null && (status.checking || status.working || status.next?.busy == true);
+    final next = status?.next;
+    final busy = _before != null ||
+        status != null && (status.checking || status.working || next != null && (next.busy || next.ready && status.offroad)); // it restarts then
     _timer = Timer(busy ? _busy : _quiet, _refresh);
   }
 
@@ -309,9 +311,8 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   Future<void> _confirmAndStart(UpdateStatus status, TopUpdate update) async {
-    if (!await confirmUpdate(context, status, update) || !mounted) return;
-    final restart = status.offroad && status.isReady(update); // it's downloaded already
-    await _start(update.accepted(carOn: !status.offroad, nextBoot: status.hasNext && !restart));
+    if (!await confirmUpdate(context, widget.api, status, update) || !mounted) return;
+    await _start(update.accepted(carOn: !status.offroad, nextBoot: status.nextBootFor(update)));
   }
 
   /// right now, and not with the next boot
@@ -331,7 +332,9 @@ class _UpdateViewState extends State<UpdateView> {
         _note(next.ready ? Icons.download_done : Icons.downloading, next.ready ? next.name : T.nextTitle(next.name),
             hint: next.ready && next.state != 'installing'
                 ? T.nextReady
-                : (next.ask ? T.nextAsk(bytes) : '${T.nextState(next.state, next.percent)}\n${T.nextGoesOn}'),
+                : (next.ask
+                    ? T.nextAsk(bytes)
+                    : (next.error == 'space' ? T.nextNoSpace : '${T.nextState(next.state, next.percent)}\n${T.nextGoesOn}')),
             color: colors.primary),
         if (next.busy)
           Padding(
@@ -405,8 +408,7 @@ class _UpdateViewState extends State<UpdateView> {
     }
     final done = _done;
     final restart = status.offroad && !status.disabled && !_sending; // with what's downloaded
-    // with the car on: ready for the next boot, or in offroad mode
-    final can = restart || (status.hasNext || widget.api.hasHomeApi) && !status.disabled && !_sending;
+    final can = restart || widget.api.hasHomeApi && !status.disabled && !_sending; // in offroad mode with the car on
     final ready = status.readyVersion, next = status.next;
     final updates = [for (final u in status.updates) if (next == null || !next.isFor(u)) u];
     return [
@@ -418,14 +420,14 @@ class _UpdateViewState extends State<UpdateView> {
       if (done != null) _note(Icons.check_circle, T.updateDone('TOP ${shortVersion(done)}'), color: colors.primary),
       if (_stillOffline && status.offroad) _note(Icons.warning_amber, T.updateStillOffline, color: colors.error),
       if (status.working)
-        _progress(T.updateState(status.state), _keptOffline ? T.updateKeepParked : T.updateKeepOff)
+        _progress(T.updateState(status.state), _keptOffline || status.state == 'parking' ? T.updateKeepParked : T.updateKeepOff)
       else ...[
         if (_same) _note(Icons.error_outline, T.updateSame, color: colors.error),
         if (status.failed.isNotEmpty)
           _note(Icons.error_outline, T.updateFailed(status.failed, status.error, withNextBoot: status.withNextBoot), color: colors.error),
         if (status.disabled)
           _note(Icons.block, T.updateDisabled)
-        else if (!status.offroad && !status.hasNext && (updates.isNotEmpty || ready != null))
+        else if (!status.offroad && (updates.any((u) => !status.nextBootFor(u)) || ready != null))
           _note(Icons.directions_car, widget.api.hasHomeApi ? T.updateParked : T.updateOnroad),
         if (next != null) _nextBoot(status, next, can),
         for (final update in updates)
@@ -433,8 +435,8 @@ class _UpdateViewState extends State<UpdateView> {
               hint: update.detail,
               color: colors.primary,
               button: FilledButton(
-                onPressed: can ? () => _confirmAndStart(status, update) : null,
-                child: Text(status.isReady(update) && (status.offroad || !status.hasNext) ? T.updateRestart : T.updateNow),
+                onPressed: can || status.nextBootFor(update) && !status.disabled && !_sending ? () => _confirmAndStart(status, update) : null,
+                child: Text(status.isReady(update) && !status.nextBootFor(update) ? T.updateRestart : T.updateNow),
               )),
         // downloaded by itself, or asked for on the device, and not one of those
         if (ready != null && !status.updates.any(status.isReady))

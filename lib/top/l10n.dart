@@ -119,6 +119,8 @@ class T {
     };
   }
 
+  static String get nextNoSpace => _t('車機空間不足，要留 2 GB。請刪除一些行程，空出來就會自動繼續。',
+      'Not enough space on the device: 2 GB have to stay free. Delete some drives, it goes on by itself then.');
   static String get nextGoesOn => _t('可以離開這一頁，也可以照常開車。', 'You can leave this page, and drive as ever.');
   static String get nextReady => _t('下載完成，車機會在下一次重新開機時進行系統更新。', 'Downloaded: the device updates with its next restart.');
   static String nextAsk(int bytes) {
@@ -172,6 +174,7 @@ class T {
         'starting' => _t('準備下載…', 'Getting ready…'),
         'downloading' => _t('車機下載中…', 'The device is downloading…'),
         'finalizing' => _t('下載好了，整理中…', 'Downloaded, getting it ready…'),
+        'parking' => _t('等車子停好、排入 P 檔，車機就會重開機換上。', 'The device restarts with it once the car is in P.'),
         'restarting' => _t('車機即將重開機…', 'The device is about to restart…'),
         _ => state,
       };
