@@ -137,9 +137,9 @@ class _TerminalPaneState extends State<TerminalPane> {
     Widget key(Widget child, VoidCallback onTap, {bool lit = false}) => InkWell(
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minWidth: 44),
+            constraints: const BoxConstraints(minWidth: 40),
             height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
             color: lit ? colors.primaryContainer : null,
             child: child,
@@ -159,9 +159,9 @@ class _TerminalPaneState extends State<TerminalPane> {
           icon(Icons.keyboard_arrow_down, TerminalKey.arrowDown),
           icon(Icons.keyboard_arrow_left, TerminalKey.arrowLeft),
           icon(Icons.keyboard_arrow_right, TerminalKey.arrowRight),
-          for (final sign in ['/', '-', '|', '~']) key(Text(sign), () => _type(sign)),
-          key(const Icon(Icons.copy, size: 18), _copy),
           key(const Icon(Icons.paste, size: 18), _paste),
+          key(const Icon(Icons.copy, size: 18), _copy),
+          for (final sign in ['/', '-', '|', '~']) key(Text(sign), () => _type(sign)),
         ]),
       ),
     );

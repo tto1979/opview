@@ -4,7 +4,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -273,6 +272,8 @@ void main() {
     expect(session.sent, ['\x04', 'd']); // for one key
     session.sent.clear();
     for (final key in [find.text('Esc'), find.text('Tab'), find.text('^C'), find.byIcon(Icons.keyboard_arrow_up), find.text('/')]) {
+      await tester.ensureVisible(key);
+      await tester.pump();
       await tester.tap(key);
       await tester.pump();
     }
