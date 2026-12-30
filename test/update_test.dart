@@ -37,6 +37,7 @@ class _Device {
   final posts = <(String, Object?)>[];
   int gets = 0;
   int refused = 0; // however it was
+  final others = <String>[]; // what else was asked for
 
   /// after so many looks at it
   final after = <int, void Function()>{};
@@ -44,7 +45,10 @@ class _Device {
   late final client = MockClient((req) async {
     if (away) throw http.ClientException('Connection refused');
     if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200, headers: _headers);
-    if (!req.url.path.startsWith('/api/update')) return http.Response(jsonEncode({'settings': [], 'routes': []}), 200, headers: _headers);
+    if (!req.url.path.startsWith('/api/update')) {
+      others.add(req.url.path);
+      return http.Response(jsonEncode({'settings': [], 'routes': []}), 200, headers: _headers);
+    }
     if (status != 200) refused++;
     if (status != 200) return http.Response(jsonEncode({'error': 'x', if (status == 401) 'code': 'unpaired'}), status, headers: _headers);
     if (req.method == 'POST') {
@@ -557,6 +561,40 @@ void main() {
         final left = device.gets;
         await settle(tester, 40);
         expect(device.gets, left);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('said yes to: on its tab, watched from the others too, and those loaded anew once the device has it', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
+      tester.view
+        ..physicalSize = const Size(393, 873)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: DevicePage(host: '10.0.0.2', language: 'en')));
+        await settle(tester);
+        device.says = answer(more: {'state': 'downloading'});
+        await tester.tap(find.text(T.updateNow));
+        await settle(tester);
+        expect(device.posts.single.$1, '/api/update/start');
+        expect(find.text(T.updateState('downloading')), findsOneWidget);
+        await tester.tap(find.text(T.settings));
+        await settle(tester);
+        expect(find.text(T.updateState('downloading')), findsNothing);
+        device.away = true; // it restarts
+        await settle(tester, 20);
+        expect(find.text(T.deviceAway), findsOneWidget);
+        final routes = device.others.where((p) => p == '/api/routes').length;
+        device
+          ..away = false
+          ..says = answer(installed: {..._new, 'topview': null}, more: _nothing);
+        await settle(tester, 10);
+        expect(find.text(T.onlineParked), findsOneWidget);
+        expect(device.others.where((p) => p == '/api/routes').length, routes + 1);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester);
+        expect(find.text(T.updateDone('TOP 1.0.0.2')), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       }, () => device.client);
     });
