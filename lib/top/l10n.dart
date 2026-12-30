@@ -106,10 +106,8 @@ class T {
       '車子發動中：請先停好、排入 P 檔。車機會切到離線模式（openpilot 停止運作），下載新版後自己重開機換上，通常要幾分鐘。換好之前請不要開車。',
       'The car is on: park it in P first. The device goes offline (openpilot stops), downloads the new one and restarts by itself, usually within '
           'minutes. Don\'t drive until it\'s done.');
-  static String get updateNextBootHow => _t('車機會在開車時下載並準備好，不影響使用，熄火斷電也沒關係，下次會接著做。準備好之後，下次開機就是新版。',
-      'The device downloads it and gets it ready while you drive, without getting in the way. It may lose its power at any time, and goes on the '
-          'next time. Once it\'s ready, the device has it with the next start.');
-  static String get updateNextBoot => _t('開始更新', 'Update');
+  static String get updateNextBootHow => _t('車機會在背景下載新版，並於下載完成後的下一次重新開機進行系統更新。',
+      'The device downloads it in the background, and updates with its next restart after that.');
   static String nextTitle(String version) => _t('正在更新到 $version', 'Updating to $version');
   static String nextState(String state, int? percent) {
     final done = percent == null ? '' : ' $percent%';
@@ -122,7 +120,7 @@ class T {
   }
 
   static String get nextGoesOn => _t('可以離開這一頁，也可以照常開車。', 'You can leave this page, and drive as ever.');
-  static String get nextReady => _t('準備好了，車機下次開機就是新版。', 'Ready: the device has it with its next start.');
+  static String get nextReady => _t('下載完成，車機會在下一次重新開機時進行系統更新。', 'Downloaded: the device updates with its next restart.');
   static String nextAsk(int bytes) {
     final size = '${(bytes / 1e9).toStringAsFixed(1)} GB';
     return _t('這一版也要更新車機的系統（AGNOS），還要下載約 $size。現在用的是手機熱點或行動網路，要用它下載嗎？不要的話，會等到連上 Wi-Fi。',

@@ -310,7 +310,8 @@ class _UpdateViewState extends State<UpdateView> {
 
   Future<void> _confirmAndStart(UpdateStatus status, TopUpdate update) async {
     if (!await confirmUpdate(context, status, update) || !mounted) return;
-    await _start(status.offroad ? update : update.accepted(carOn: !status.hasNext, nextBoot: status.hasNext));
+    final restart = status.offroad && status.isReady(update); // it's downloaded already
+    await _start(update.accepted(carOn: !status.offroad, nextBoot: status.hasNext && !restart));
   }
 
   /// right now, and not with the next boot
@@ -433,7 +434,7 @@ class _UpdateViewState extends State<UpdateView> {
               color: colors.primary,
               button: FilledButton(
                 onPressed: can ? () => _confirmAndStart(status, update) : null,
-                child: Text(!status.offroad && status.hasNext ? T.updateNextBoot : (status.isReady(update) ? T.updateRestart : T.updateNow)),
+                child: Text(status.isReady(update) && (status.offroad || !status.hasNext) ? T.updateRestart : T.updateNow),
               )),
         // downloaded by itself, or asked for on the device, and not one of those
         if (ready != null && !status.updates.any(status.isReady))

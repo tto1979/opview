@@ -914,14 +914,14 @@ void main() {
         await open(tester);
         expect(find.text(T.updateNextBootHow), findsOneWidget);
         expect(find.text(T.updateOnroadHow), findsNothing); // no P, nothing offline
-        await tester.tap(find.widgetWithText(FilledButton, T.updateNextBoot));
+        await tester.tap(find.widgetWithText(FilledButton, T.updateNow));
         await settle(tester);
         expect(device.posts.single.$1, '/api/update/later');
         expect(device.posts.single.$2, {'branch': 'TOP1002', 'commit': '1a2b3c4'});
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.text(T.nextTitle('TOP 1.0.0.2')), findsOneWidget);
         expect(find.textContaining(T.nextState('downloading', 5)), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, T.updateNextBoot), findsNothing); // not offered again
+        expect(find.widgetWithText(FilledButton, T.updateNow), findsNothing); // not offered again
         device.says = next(state: 'preparing', percent: 60);
         await settle(tester, 3);
         expect(find.textContaining(T.nextState('preparing', 60)), findsOneWidget);
@@ -940,6 +940,27 @@ void main() {
         expect(find.text(T.updateDone('TOP 1.0.0.2')), findsOneWidget);
         expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.topviewGet('0.3.0'))), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('got ready with the car off too, but one that is downloaded already only takes a restart', (tester) async {
+      github.tops = top1002;
+      await http.runWithClient(() async {
+        for (final downloaded in [false, true]) {
+          UpdatePrompts.instance.forgetLater();
+          device
+            ..posts.clear()
+            ..says = answer(more: {
+              'later': null,
+              if (downloaded) 'ready': {'version': '1.0.0.2', 'branch': 'TOP1002', 'commit': '1a2b3c4'},
+            });
+          await open(tester);
+          expect(find.text(downloaded ? T.updateReadyHow : T.updateNextBootHow), findsOneWidget);
+          await tester.tap(find.text(downloaded ? T.updateRestart : T.updateNow));
+          await settle(tester);
+          expect(device.posts.first.$1, downloaded ? '/api/update/start' : '/api/update/later');
+          await tester.pumpWidget(const SizedBox());
+        }
       }, () => device.client);
     });
 

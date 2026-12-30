@@ -17,6 +17,7 @@ void main() {
     T.device = 'C3X';
     expect(T.updateFrom('TOP 1.0.0.1'), 'C3X 目前是 TOP 1.0.0.1');
     expect(T.updateHow, startsWith('C3X 會下載新版，'));
+    expect(T.updateNextBootHow, 'C3X 會在背景下載新版，並於下載完成後的下一次重新開機進行系統更新。');
     expect(T.updateDisabled, '這台 C3X 關閉了更新（DisableUpdates）。');
     expect(T.deviceTop, 'C3X 上的 TOP');
     expect(T.sshNoAnswer, '連不到 C3X 的 SSH。請確認手機和 C3X 在同一個網路，C3X 的 SSH 有打開。');

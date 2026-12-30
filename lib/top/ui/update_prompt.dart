@@ -34,9 +34,12 @@ enum _Answer { now, later, skip }
 /// from here at all
 enum _How { parked, nextBoot, carOn, carOff, onDevice }
 
-/// of a device that can be updated from here: hardly any is on with the car off, so ready for the next boot if it can do that
-_How _howOn(UpdateStatus status, {bool home = true}) =>
-    status.offroad ? _How.parked : (status.hasNext ? _How.nextBoot : (home ? _How.carOn : _How.carOff));
+/// of a device that can be updated from here: ready for the next boot if it can do that, whether the car is on or not. Unless it only has
+/// to restart
+_How _howOn(UpdateStatus status, TopUpdate? update, {bool home = true}) {
+  if (status.hasNext && !(status.offroad && update != null && status.isReady(update))) return _How.nextBoot;
+  return status.offroad ? _How.parked : (home ? _How.carOn : _How.carOff);
+}
 
 /// a newer TOP for this device, by the phone's own look: at once, and with the car on too. A phone that can't look waits for the
 /// device's. Then the driver is asked, if there's one. [onUpdate]: wants it. [stillWanted]: no longer when another page is open
@@ -70,7 +73,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   final next = status.next;
   if (next != null && next.ask) return await _askMetered(context, api, next, stillWanted: stillWanted);
   if (update != null && next != null && next.isFor(update)) return true; // it's on its way
-  final how = old ? _How.onDevice : _howOn(status, home: api.hasHomeApi);
+  final how = old ? _How.onDevice : _howOn(status, update, home: api.hasHomeApi);
   final id = update == null ? '' : (how == _How.carOff ? '${update.id} once the car is off' : update.id);
   if (update != null && await UpdatePrompts.instance.wants(update.id) && await UpdatePrompts.instance.wants(id)) {
     if (_open != null) {
@@ -195,7 +198,7 @@ Future<void> getTopview(BuildContext context, String? version) async {
 /// asked on the update page, where it was tapped: only to be sure
 Future<bool> confirmUpdate(BuildContext context, UpdateStatus status, TopUpdate update) async {
   UpdatePrompts.instance.later(update.id); // seen: not asked about by itself any more
-  return await _askTop(context, status, update, _howOn(status), tapped: true) == _Answer.now;
+  return await _askTop(context, status, update, _howOn(status, update), tapped: true) == _Answer.now;
 }
 
 /// the one that's ready, right now and not with the next boot
@@ -246,7 +249,7 @@ Future<_Answer?> _askTop(BuildContext context, UpdateStatus status, TopUpdate up
       },
       if (status.metered && !ready && can && how != _How.nextBoot) T.updateMetered, // that one asks when it comes to it
     ],
-    yes: how == _How.nextBoot ? T.updateNextBoot : (can ? (ready ? T.updateRestart : T.updateNow) : null),
+    yes: can ? (ready && how != _How.nextBoot ? T.updateRestart : T.updateNow) : null,
     tapped: tapped,
   );
 }
