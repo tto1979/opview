@@ -16,6 +16,9 @@ String _when(DateTime time) {
   return '${time.year}-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
 }
 
+/// Download/topview/backup: only backups are there, not the drives' files too
+const _folder = 'backup';
+
 class BackupPage extends StatefulWidget {
   final DeviceState state;
 
@@ -67,7 +70,7 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<void> _fromFile() async {
     try {
-      final picked = await pickFile(saved: 'json', largest: largestBackup);
+      final picked = await pickFile(saved: 'json', folder: _folder, largest: largestBackup);
       if (picked == null) return;
       final SettingsBackup? backup;
       try {
@@ -88,7 +91,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _toFile(SettingsBackup backup) async {
     final when = _when(backup.time).replaceAll(':', '').replaceAll(' ', '_');
     try {
-      final saved = await saveFile('topview_settings_$when.json', backup.toFile());
+      final saved = await saveFile('topview_settings_$when.json', backup.toFile(), folder: _folder);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(downloadsSnackBar(T.downloaded(saved)));
     } on DownloadException catch (e) {
       _say(e.message);

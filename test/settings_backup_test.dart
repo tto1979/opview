@@ -233,7 +233,7 @@ void main() {
       device.values.addAll({'CarModel': 'TOYOTA_PRIUS_V', 'SmoothStops': false, 'NNFF': false, 'LagLearningOff': false});
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async {
-        expect(call.arguments, {'type': '*/*', 'saved': 'json', 'largest': largestBackup});
+        expect(call.arguments, {'type': '*/*', 'saved': 'json', 'folder': 'backup', 'largest': largestBackup});
         return {'path': file.path, 'name': 'x.json'};
       });
       addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
@@ -254,6 +254,39 @@ void main() {
       await settle(tester);
       expect(find.text(T.restored(3)), findsOneWidget);
       expect((device.values['CarModel'], device.values['SmoothStops'], device.values['LagLearningOff']), ('TOYOTA_PRIUS_V', true, true));
+    });
+
+    testWidgets('saved as a file: where it\'s looked for to be put back', (tester) async {
+      const saved = MethodChannel('com.ct921.topview/download');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final folder = Directory.systemTemp.createTempSync('topview_backup');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      Map<Object?, Object?>? asked;
+      SettingsBackup? written;
+      messenger.setMockMethodCallHandler(saved, (call) async {
+        if (call.method == 'cacheDir') return folder.path;
+        if (call.method != 'saveToDownloads') return null;
+        asked = call.arguments as Map<Object?, Object?>;
+        written = SettingsBackup.fromFile(File(asked!['path'] as String).readAsBytesSync());
+        return 'Download/topview/backup/${asked!['name']}';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(saved, null));
+      await BackupStore.add(
+          SettingsBackup(time: DateTime(2026, 12, 30, 13, 5), settings: const [SavedSetting(key: 'NNFF', title: 'NNFF', value: true, shown: 'On')]));
+      await show(tester);
+      await tester.tap(find.byType(PopupMenuButton<VoidCallback>));
+      await settle(tester);
+      await tester.tap(find.text(T.backupToFile));
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30))); // the file is written
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect((asked?['folder'], asked?['name']), ('backup', 'topview_settings_2026-12-30_1305.json'));
+      expect(written?.settings.single.key, 'NNFF');
+      expect(find.textContaining('Download/topview/backup/topview_settings_'), findsOneWidget);
+      expect(folder.listSync(), isEmpty); // the copy in the cache
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
     });
 
     testWidgets('a file that isn\'t one', (tester) async {

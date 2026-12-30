@@ -65,15 +65,16 @@ class MainActivity: FlutterActivity() {
     }
 
     /**
-     * TOP: puts a file the app downloaded (into its cache) into Download/topview, returns where it went.
+     * TOP: puts a file the app downloaded (into its cache) into Download/topview, or [folder] in it, returns where it went.
      * The app downloads itself rather than through the system's download manager, which runs in another process
      * on its own network choice and stalled on the device's LAN address while the app reached it fine.
      */
-    private fun saveToDownloads(file: File, name: String): String {
+    private fun saveToDownloads(file: File, name: String, folder: String?): String {
+        val into = pathOf(folder)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_FOLDER")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$into")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -93,22 +94,43 @@ class MainActivity: FlutterActivity() {
             contentResolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) saved = c.getString(0) ?: name
             }
-            return "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_FOLDER/$saved"
+            return "${Environment.DIRECTORY_DOWNLOADS}/$into/$saved"
         }
         // before Android 10 the public Downloads folder needs a storage permission: the app's own
-        val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, DOWNLOAD_FOLDER)
+        val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, into)
         dir.mkdirs()
         val dest = File(dir, name)
         file.copyTo(dest, overwrite = true)
         return dest.absolutePath
     }
 
-    /** TOP: the folder of saveToDownloads, for the system's picker to open in. While there's none yet it opens as ever. Null before Android 8 */
-    private fun savedFolder(): Uri? {
+    private fun pathOf(folder: String?) = if (folder != null) "$DOWNLOAD_FOLDER/$folder" else DOWNLOAD_FOLDER
+
+    /**
+     * TOP: the folder of saveToDownloads, for the system's picker to open in. While there's no [folder] in topview's, that one: what was saved
+     * before is there. Without that either it opens as ever. Null before Android 8
+     */
+    private fun savedFolder(folder: String?): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         val parent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "" else "Android/data/$packageName/files/"
+        val path = pathOf(folder?.takeIf { isSavedIn(it) })
         return DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", "primary:$parent${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_FOLDER")
+            "com.android.externalstorage.documents", "primary:$parent${Environment.DIRECTORY_DOWNLOADS}/$path")
+    }
+
+    /** whether there's a [folder] in topview's. An app may not be shown a public folder itself, but always knows its own files */
+    @Suppress("DEPRECATION")
+    private fun isSavedIn(folder: String): Boolean {
+        val path = pathOf(folder)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), path).isDirectory
+        if (File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), path).isDirectory) return true
+        return try {
+            contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.RELATIVE_PATH} = ?", arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$path/"), null)
+                ?.use { it.moveToFirst() } ?: false
+        } catch (e: Exception) {
+            false // the picker opens all the same
+        }
     }
 
     /** TOP: what the phone calls files with [extension]: by its own list, which knows no json before Android 10; other apps may know more */
@@ -291,7 +313,7 @@ class MainActivity: FlutterActivity() {
                         // copying tens of MB: not on the UI thread
                         Thread {
                             try {
-                                val where = saveToDownloads(File(path), name)
+                                val where = saveToDownloads(File(path), name, call.argument<String>("folder"))
                                 runOnUiThread { result.success(where) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("save", e.message, null) }
@@ -318,7 +340,7 @@ class MainActivity: FlutterActivity() {
                 "pick" -> {
                     val saved = call.argument<String>("saved") // the extension of what topview saved
                     filePicker.pick(if (saved != null) typesOf(saved) else listOf(call.argument<String>("type") ?: "*/*"),
-                        call.argument<Number>("largest")?.toLong(), if (saved != null) savedFolder() else null, result)
+                        call.argument<Number>("largest")?.toLong(), if (saved != null) savedFolder(call.argument<String>("folder")) else null, result)
                 }
                 else -> result.notImplemented()
             }

@@ -61,9 +61,9 @@ Future<int?> _freeSpace() async {
   }
 }
 
-Future<String> _saveToDownloads(String tempPath, String name) async {
+Future<String> _saveToDownloads(String tempPath, String name, [String? folder]) async {
   try {
-    return await _channel.invokeMethod<String>('saveToDownloads', {'path': tempPath, 'name': name}) ?? '';
+    return await _channel.invokeMethod<String>('saveToDownloads', {'path': tempPath, 'name': name, if (folder != null) 'folder': folder}) ?? '';
   } on MissingPluginException {
     throw DownloadException('not supported on this platform');
   } on PlatformException catch (e) {
@@ -171,12 +171,12 @@ class FileDownloader {
   }
 }
 
-/// a file made here ([bytes]) into the phone's downloads, returns where
-Future<String> saveFile(String name, List<int> bytes) async {
+/// a file made here ([bytes]) into the phone's downloads, into a [folder] of its own in topview's there, returns where
+Future<String> saveFile(String name, List<int> bytes, {required String folder}) async {
   final temp = File('${await cacheDir()}/${_ownName()}');
   try {
     await temp.writeAsBytes(bytes, flush: true);
-    return await _saveToDownloads(temp.path, safeFileName(name));
+    return await _saveToDownloads(temp.path, safeFileName(name), folder);
   } finally {
     if (await temp.exists()) await temp.delete();
   }
