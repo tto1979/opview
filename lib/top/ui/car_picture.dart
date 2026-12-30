@@ -1,11 +1,12 @@
-// the car on the first page: a photo of the driver's own from this phone, or a drawing of its kind of car (topview's own drawings, of no
-// make: photos of the cars belong to their makers)
+// the car on the first page: a photo of the driver's own from this phone, or its illustration (assets/cars). For a car without one a drawing of
+// its kind of car, topview's own and of no make
 
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:opview/top/api/home_status.dart';
+import 'package:opview/top/ui/car_pictures.dart';
 
 /// a drawing on a 400 x 150 canvas, the car's front to the right. Paths as SVG writes them: M, L, C and Z, absolute
 class _Drawing {
@@ -164,6 +165,37 @@ Path drawnPath(String path) {
     }
   }
   return parsed;
+}
+
+/// [model]'s illustration, null when it has none
+String? carPictureOf(String model) {
+  final picture = carPictures[model.toUpperCase().replaceAll(RegExp(r'[\s-]+'), '_')];
+  return picture == null ? null : 'assets/cars/$picture.webp';
+}
+
+/// the car as it's illustrated, else as its kind is drawn
+class CarIllustration extends StatelessWidget {
+  final String model;
+
+  const CarIllustration({super.key, required this.model});
+
+  Widget _drawing() => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: CarDrawing(body: bodyOf(model)))),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = carPictureOf(model);
+    if (picture == null) return _drawing();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio: 16 / 10,
+        child: Image.asset(picture, fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, __, ___) => _drawing()),
+      ),
+    );
+  }
 }
 
 class CarDrawing extends StatelessWidget {

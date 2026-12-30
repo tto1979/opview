@@ -58,7 +58,7 @@ TOP 版的 App 名稱是 **topview**（套件 `com.ct921.topview`），可以和
 2. App 右上角「行程與設定」（未連線時一直顯示，行駛中點一下畫面就會出現）
 3. 第一次會要求配對碼：「啟用 opview」說明最後一行的 6 位數字（C4：opview pairing code 卡片）
 
-- **首頁（設定）**：最上面是車型（點一下換車，停車時才能改）和狀態：在線（停車中／行駛中）、離線模式、沒有連線。下面是車子的圖：預設是 topview 自己畫的插圖，依車型選轎車、掀背、旅行車、SUV、皮卡或廂型車；右下角的按鈕可以換成自己的照片（Android，只存在這支手機）。再來是四個快捷鍵，然後是照 TOP 分類的設定，一類一頁。最下面切換設定、導航、行程、更新。
+- **首頁（設定）**：最上面是車型（點一下換車，停車時才能改）和狀態：在線（停車中／行駛中）、離線模式、沒有連線。下面是車子的圖：預設是那款車的插圖（openpilot 認得的 253 個車型代號都有，同一款車的不同代號可能共用一張）；沒有插圖的車，依車型畫轎車、掀背、旅行車、SUV、皮卡或廂型車；右下角的按鈕可以換成自己的照片（Android，只存在這支手機）。再來是四個快捷鍵，然後是照 TOP 分類的設定，一類一頁。最下面切換設定、導航、行程、更新。
 - **切為離線**（TOP 要有首頁的 API，`perf-1.0.0.1` 起）：跟車機的「離線模式」一樣，車子發動著也不啟動 openpilot，直到切回在線或車機重新開機。openpilot 正在控制方向、或車機沒回報有沒有在控制時不能切；車子發動著要切回在線，得在 P 檔。
 - **SSH 和檔案**（TOP 同上）：終端機，以及瀏覽、下載、上傳、刪除車機的檔案（下載到「下載/topview」；下載和上傳只有 Android）。第一次用時，手機替這台車機產生一組金鑰（每台車機不同），私鑰只留在手機、不進備份，只把公鑰送給車機；要有人在車機上（熄火時，TOP 設定頁的「手機 SSH」）確認兩邊的代碼一樣，按「允許」才能用。配對碼不能開 SSH。連線前先驗證車機的 SSH 金鑰，不是配對過的那台就不連。檔案傳輸和刪除在行駛中不能用，進行到一半車子發動就會停下（每 5 秒確認一次）。上傳前會先問，並顯示大小和車機剩餘空間，要留 1 GB。檔案頁不會刪除 `/data/openpilot`、`/data/params`、行程資料夾這些車機需要的資料夾本身；裡面的檔案可以刪除或蓋掉，屬於 TOP 的會先警告（經由捷徑連結進去的也一樣）。終端機沒有這些限制，能做 SSH 能做的任何事：車機在行駛中不會關掉 SSH，所以打開時若車子沒有停車熄火會先警告；一次貼上多行會先給你看過。右上角選單可以撤銷這支手機的 SSH，在車機的同一頁也可以移除手機。
 - **備份／還原**：把車機的設定存在手機（最近 10 份，也可以存成檔案，放在 `Download/topview/backup`；從檔案還原時，Android 8 起直接開在那個資料夾，Android 10 起只能選 .json），還原前先列出會改變的項目（車機現在沒有顯示的另外列出），不想改的可以取消勾選；車型、實驗模式這類會影響駕駛的會標明，從檔案還原時預設不勾選。不包含 Wi-Fi、配對碼、金鑰、自己輸入的文字、離線地圖和行程。停車時才能還原，還原前和每一項之前都會向車機確認。
@@ -90,12 +90,14 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 ```
 ├── assets/
 │   ├── logo.png                           # 來源圖示（產生所有 app icon）
+│   ├── cars/                              # 車款插圖（scripts/update_car_pictures.py）
 │   └── fonts/                             # 車機的字型（scripts/update_font.py）
 ├── scripts/
 │   ├── build.sh                           # 建置腳本（Android/iOS）
 │   ├── release.sh                         # 版本升級、標籤、推送（CI 自動發布）
 │   ├── version_defines.sh                 # App 顯示的版本與 commit，給 flutter build
 │   ├── update_font.py                     # 從 TOP 的 openpilot 取字型檔
+│   ├── update_car_pictures.py             # 從插圖壓縮檔產生 assets/cars 和車款對照
 │   ├── screenshots.sh                     # 產生比對用的截圖
 │   ├── test_kotlin.sh                     # 不依賴 Android 的 Kotlin 測試
 │   ├── check_apk.sh                       # CI 簽章前檢查 APK 是不是這個 commit 的
@@ -170,6 +172,7 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 │           ├── device_state.dart          # 各頁共用的設定和車機狀態
 │           ├── home_view.dart             # 首頁：車型、車圖、快捷鍵、設定分類
 │           ├── car_picture.dart           # 車子的插圖與照片
+│           ├── car_pictures.dart          # 哪款車用哪張插圖（自動產生）
 │           ├── routes_view.dart           # 行程清單
 │           ├── route_page.dart            # 一趟行程：影片與下載
 │           ├── section_page.dart          # 一類設定
@@ -241,3 +244,5 @@ scripts/release.sh 0.3.0        # 指定版本號
 ## 授權條款
 
 請參閱 [LICENSE](LICENSE)。
+
+`assets/cars` 的車款插圖由 Muse 繪製。車名與廠徽屬於各車廠，只用來表示是哪一款車。

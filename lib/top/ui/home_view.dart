@@ -296,7 +296,7 @@ class _Shortcut extends StatelessWidget {
   }
 }
 
-/// the driver's own photo, or the drawing. The button on it changes it
+/// the driver's own photo, or the illustration. The button on it changes it
 class CarPicture extends StatefulWidget {
   final String device;
   final String car;
@@ -365,16 +365,9 @@ class _CarPictureState extends State<CarPicture> {
     if (mounted) setState(() => _photo = photo);
   }
 
-  Widget _drawing() => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-        child: Center(
-          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: CarDrawing(body: bodyOf(widget.car))),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
-    final photo = _photo;
+    final photo = _photo, illustration = CarIllustration(model: widget.car);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Stack(children: [
@@ -383,11 +376,11 @@ class _CarPictureState extends State<CarPicture> {
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
               aspectRatio: 16 / 9,
-              child: Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _drawing()), // damaged
+              child: Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => illustration), // damaged
             ),
           )
         else
-          _drawing(),
+          illustration,
         if (canPickFiles)
           Positioned(
             right: 4,

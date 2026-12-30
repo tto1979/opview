@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,6 +16,7 @@ import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/ui/backup_page.dart';
 import 'package:opview/top/ui/car_picture.dart';
+import 'package:opview/top/ui/car_pictures.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/files_page.dart';
 import 'package:opview/top/ui/home_view.dart';
@@ -60,11 +62,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  String pictureShown(WidgetTester tester) {
+    final image = find.descendant(of: find.byType(CarIllustration), matching: find.byType(Image));
+    return (tester.widget<Image>(image).image as AssetImage).assetName;
+  }
+
   testWidgets('the car, what it does, its picture, the shortcuts, then the settings as TOP sorts them', (tester) async {
     await show(tester);
     double top(Finder what) => tester.getTopLeft(what).dy;
     final parts = [
-      find.text('Toyota Prius v'), find.text(T.onlineParked), find.byType(CarDrawing), find.text(T.goOffline), //
+      find.text('Toyota Prius v'), find.text(T.onlineParked), find.byType(CarIllustration), find.text(T.goOffline), //
       find.widgetWithText(ListTile, 'Device'), find.widgetWithText(ListTile, 'Speed and Following'), find.widgetWithText(ListTile, 'Car'),
     ];
     for (final part in parts) {
@@ -74,7 +81,7 @@ void main() {
     final shortcuts = [for (final text in [T.goOffline, 'SSH', T.files, T.backup]) find.text(text)];
     expect({for (final s in shortcuts) top(s)}, hasLength(1)); // in one row
     expect([for (final s in shortcuts) tester.getCenter(s).dx], orderedEquals([for (final s in shortcuts) tester.getCenter(s).dx]..sort()));
-    expect(tester.widget<CarDrawing>(find.byType(CarDrawing)).body, CarBody.wagon);
+    expect(pictureShown(tester), 'assets/cars/toyota_prius_v.webp');
     expect([for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label],
         [T.settings, T.nav, T.drives, T.updateTab]);
   });
@@ -105,7 +112,7 @@ void main() {
     expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.byType(CarDrawing), findsOneWidget);
+    expect(find.byType(CarIllustration), findsOneWidget);
   });
 
   testWidgets('another car is picked by its name on top', (tester) async {
@@ -119,7 +126,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(device.posts.last, ('/api/settings/params/CarModel', '{"value":"TOYOTA_RAV4_TSS2"}'));
     expect(find.text('Toyota RAV4 TSS2'), findsOneWidget);
-    expect(tester.widget<CarDrawing>(find.byType(CarDrawing)).body, CarBody.suv);
+    expect(pictureShown(tester), 'assets/cars/toyota_rav4.webp');
   });
 
   testWidgets('openpilot kept off, asked first, and not while it steers', (tester) async {
@@ -337,7 +344,7 @@ void main() {
     expect((await PhoneKey.load('abc123')).publicKey, isNot(key));
   });
 
-  testWidgets('a photo of the car that\'s damaged: the drawing', (tester) async {
+  testWidgets('a photo of the car that\'s damaged: the illustration', (tester) async {
     final folder = Directory.systemTemp.createTempSync('topview_photo');
     addTearDown(() => folder.deleteSync(recursive: true));
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -353,8 +360,8 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
     }
-    expect(find.byType(Image), findsOneWidget); // it's what is tried
-    expect(find.byType(CarDrawing), findsOneWidget);
+    expect(find.byType(Image), findsNWidgets(2)); // it's what is tried first
+    expect(pictureShown(tester), 'assets/cars/toyota_prius_v.webp');
   });
 
   testWidgets('a photo is made small, upright as it was taken, and one that\'s too big or none isn\'t taken', (tester) async {
@@ -452,6 +459,30 @@ void main() {
       ('RAM_1500_5TH_GEN', CarBody.pickup), ('HONDA_ODYSSEY', CarBody.van), ('Toyota Alphard', CarBody.van), ('', CarBody.sedan),
     ]) {
       expect(bodyOf(model), body, reason: model);
+    }
+  });
+
+  testWidgets('each car\'s illustration is there and can be shown, and none that no car has', (tester) async {
+    final files = {for (final f in Directory('assets/cars').listSync()) f.path.split('/').last};
+    expect(files, {for (final p in carPictures.values) '$p.webp'});
+    expect(carPictures, hasLength(greaterThan(250)));
+    await tester.runAsync(() async {
+      for (final picture in carPictures.values.toSet()) {
+        final data = await rootBundle.load('assets/cars/$picture.webp');
+        final image = (await (await ui.instantiateImageCodec(data.buffer.asUint8List())).getNextFrame()).image;
+        expect((image.width, image.height), (1080, 675), reason: picture);
+        image.dispose();
+      }
+    });
+  });
+
+  testWidgets('a car without an illustration: its kind is drawn', (tester) async {
+    expect([for (final m in ['TOYOTA_PRIUS_V', 'Toyota Prius v', 'LEXUS_RX_TSS2', 'MOCK', '', 'TOYOTA_HILUX']) carPictureOf(m)],
+        ['assets/cars/toyota_prius_v.webp', 'assets/cars/toyota_prius_v.webp', 'assets/cars/lexus_rx.webp', null, null, null]);
+    for (final (model, body) in [('TOYOTA_HILUX', CarBody.pickup), ('', CarBody.sedan)]) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CarIllustration(model: model))));
+      expect(find.byType(Image), findsNothing);
+      expect(tester.widget<CarDrawing>(find.byType(CarDrawing)).body, body);
     }
   });
 

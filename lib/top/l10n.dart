@@ -557,7 +557,7 @@ class T {
   static String get notWhileDriving => _t('行駛中不能操作，請停車熄火後再試。', 'Not while driving: turn the car off first.');
   static String get carPhoto => _t('換成自己的照片', 'Use a photo of yours');
   static String get carPhotoOther => _t('換一張照片', 'Another photo');
-  static String get carPhotoNone => _t('改回插圖', 'The drawing again');
+  static String get carPhotoNone => _t('改回插圖', 'The illustration again');
   static String get carPhotoFailed => _t('這張照片讀不出來，或是太大，請換一張。', 'That photo can\'t be read, or is too big: try another one.');
   static String get anotherDevice => _t('這個 IP 現在是別的裝置', 'Another device has this IP now');
   static String get settingBusy => _t('上一個動作還沒完成，請稍候', 'The one before isn\'t done yet: wait a moment');

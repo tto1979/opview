@@ -58,7 +58,7 @@ With [TOP](https://github.com/ct921/openpilot) (main-0.11.1 and later) the app a
 2. Tap "Drives & settings" at the top right (always shown while not connected, a tap on the screen away while driving)
 3. Enter the pairing code once: the 6 digits at the end of the "Enable opview" description (C4: the opview pairing code card)
 
-- **First page (settings)**: on top the car (tap it for another one, with the car off) and what it's doing: online (parked, driving), kept offline, or not connected. Then a picture of the car: a drawing of topview's own by its kind (sedan, hatchback, wagon, SUV, pickup, van), or a photo of yours with the button on it (Android, kept on this phone). Then four shortcuts, and the settings by TOP's categories, each on a page of its own. At the bottom: settings, navigation, drives, update.
+- **First page (settings)**: on top the car (tap it for another one, with the car off) and what it's doing: online (parked, driving), kept offline, or not connected. Then a picture of the car: that car's illustration (all 253 cars openpilot knows by name have one, several names of a car may share it; one without is drawn by its kind: sedan, hatchback, wagon, SUV, pickup, van), or a photo of yours with the button on it (Android, kept on this phone). Then four shortcuts, and the settings by TOP's categories, each on a page of its own. At the bottom: settings, navigation, drives, update.
 - **Go offline** (a TOP with the first page's API, from `perf-1.0.0.1`): the device's "Go Offroad": openpilot doesn't start with the car on either, until you go back online or the device restarts. Not while it steers, nor while the device doesn't say whether it does; and back online with the car on only in P.
 - **SSH and files** (the same TOP): a terminal, and the device's files: looked through, downloaded (to Download/topview), sent, deleted (downloads and uploads on Android only). The first time the phone makes a key pair, another one for each device: the private half stays on the phone, in no backup, and the device is sent the public one. Somebody at the device has to allow it (the car off, "SSH from the Phone" in the TOP settings) after comparing the code both show. The pairing code doesn't open SSH. The device's SSH key is checked before connecting: no other device than the paired one is connected to. No transfers or deleting while driving, and they stop halfway when the car is started (asked every 5 seconds). Before a file is sent it's asked about, with its size and what's free on the device, of which 1 GB stays free. The file page doesn't delete the folders the device needs themselves, such as `/data/openpilot`, `/data/params` and the drives' one; files in them can be deleted or written over, TOP's own with a warning (also when they're reached by a link). The terminal has none of these limits, it can do whatever SSH can: the device keeps SSH on while driving, so there's a warning first unless the car is known to be off; several lines pasted at once are shown first. This phone's SSH is taken back in the menu at the top right; phones are also removed on that same page of the device.
 - **Backup**: the device's settings kept on the phone (the last 10, or saved as a file into `Download/topview/backup`, where the picker opens for one from Android 8 on; from Android 10 on only .json files can be picked). Before they're put back it shows what would change (and, apart from that, what the device doesn't show now), each to be left out; those that change how the car drives, such as the car or experimental mode, are marked, and not ticked when the backup comes from a file. Without Wi-Fi, pairing codes, keys, texts you typed in, offline maps and drives. Put back with the car off, which the device is asked about first and before each of them.
@@ -90,12 +90,14 @@ API: `top/system/opview_api/README.md` in TOP.
 ```
 ├── assets/
 │   ├── logo.png                           # Source icon (generates all app icons)
+│   ├── cars/                              # The cars' illustrations (scripts/update_car_pictures.py)
 │   └── fonts/                             # The device's font (scripts/update_font.py)
 ├── scripts/
 │   ├── build.sh                           # Build script (Android/iOS)
 │   ├── release.sh                         # Bump version, tag, push (CI publishes)
 │   ├── version_defines.sh                 # The version and commit the app shows, for flutter build
 │   ├── update_font.py                     # Font files from TOP's openpilot
+│   ├── update_car_pictures.py             # assets/cars and which car has which, from the illustrations' archive
 │   ├── screenshots.sh                     # The golden screenshots
 │   ├── test_kotlin.sh                     # Tests of the Kotlin that has nothing of Android in it
 │   ├── check_apk.sh                       # Whether an APK is this commit's, before CI signs it
@@ -170,6 +172,7 @@ API: `top/system/opview_api/README.md` in TOP.
 │           ├── device_state.dart          # The settings and the device's state, shared by the pages
 │           ├── home_view.dart             # The first page: car, picture, shortcuts, categories
 │           ├── car_picture.dart           # The drawings of the car, or its photo
+│           ├── car_pictures.dart          # Which car has which illustration (generated)
 │           ├── routes_view.dart           # The drives
 │           ├── route_page.dart            # One drive: the video, downloads
 │           ├── section_page.dart          # One category of settings
@@ -241,3 +244,5 @@ This bumps `pubspec.yaml`, commits, tags, and pushes. GitHub Actions CI then bui
 ## License
 
 See [LICENSE](LICENSE).
+
+The cars' illustrations in `assets/cars` were drawn by Muse. The cars' names and emblems belong to their makers and only say which car it is.

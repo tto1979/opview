@@ -269,6 +269,12 @@ void _pageScreenshots() {
         await settle();
         await go(tester, device);
         await settle();
+        await tester.runAsync(() async {
+          for (final element in find.byType(Image).evaluate().toList()) {
+            await precacheImage((element.widget as Image).image, element);
+          }
+        });
+        await settle();
         expect(tester.takeException(), isNull);
         for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
           final family = text.text.style?.fontFamily;
