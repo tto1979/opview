@@ -75,6 +75,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Timer? _aloneTimer;
   int _alone = 0; // looks in a row without a device
   Timer? _parkTimer; // while it's in P with the car on
+  bool _overPark = false; // the question that's open was over a car in P
   bool _drove = false; // the last thing seen of the car: a connection lost on the road isn't a parked car
 
   @override
@@ -135,7 +136,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   }
 
   /// something may be asked over the live view
-  bool get _askable => mounted && !_inDevicePage && !_sharing && _pairing == null && !_left && !_onRoad;
+  bool get _askable => mounted && !_inDevicePage && !_sharing && _pairing == null && !_left && (!_drove || _inPark);
 
   /// a TOP device answers and its car is off, or in P
   Future<void> _onParked(String host, String version) async {
@@ -158,7 +159,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   }
 
   void _onAlone() {
-    if (_uiState.isConnected || _drove || _offering || !_askable) {
+    if (_uiState.isConnected || _offering || !_askable) {
       _alone = 0;
     } else if (++_alone >= 2) {
       _offerTopview();
@@ -168,11 +169,10 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// a newer topview for this phone, which needs no device for it. Never over the road
   Future<void> _offerTopview() async {
     final context = _navigatorKey.currentContext;
-    bool wanted() => _askable && (!_drove || _inPark);
-    if (_offeringTopview || !wanted() || context == null || !context.mounted) return;
+    if (_offeringTopview || !_askable || context == null || !context.mounted) return;
     _offeringTopview = true;
     try {
-      await offerTopview(context, app: widget.app, stillWanted: wanted);
+      await offerTopview(context, app: widget.app, stillWanted: () => _askable);
     } finally {
       _offeringTopview = false;
     }
@@ -217,12 +217,12 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   /// with the car on it needs nothing more from the driver: the live view stays
   Future<void> _getReady(DeviceApi api, TopUpdate update) async {
+    _offerAgain = _offerRetry; // refused, or it comes to need something: a yes to the hotspot, space
     String said;
     try {
       await api.updateWithNextBoot(update.branch, update.commit);
       said = T.updateOnItsWay(update.name);
     } on ApiException catch (e) {
-      _offerAgain = _offerRetry;
       said = e.status == 0 ? T.networkError : e.message;
     }
     final context = _navigatorKey.currentContext;
@@ -236,12 +236,13 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// that car stands in P: something may be asked over it
   bool get _inPark => _driving && _uiState.gearShifter == 'park' && _uiState.standstill;
 
-  bool get _onRoad => _driving && !_inPark;
-
-  /// off with the question open: not over the road
+  /// off with the question open: not over the road. One that was over a car in P goes too when nothing comes from it any more, it may be
+  /// off by then
   void _closeOffer() {
     if (_driving) _drove = true;
-    if (!updatePromptOpen || _inDevicePage || !_onRoad) return;
+    final over = _overPark;
+    _overPark = _inPark && updatePromptOpen && !_inDevicePage;
+    if (!updatePromptOpen || _inDevicePage || _inPark || !(_driving || over)) return;
     final navigator = _navigatorKey.currentState;
     if (navigator == null || !navigator.canPop()) return;
     _offered = ''; // asked again when it's parked

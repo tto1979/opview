@@ -1024,8 +1024,14 @@ void main() {
       device.says = {...says, 'later': {...says['later'] as Map, 'error': 'space'}};
       await http.runWithClient(() async {
         await open(tester);
+        final dialog = find.byType(AlertDialog);
+        expect(find.descendant(of: dialog, matching: find.text(T.nextNoSpace)), findsOneWidget); // by itself, once
+        expect(find.descendant(of: dialog, matching: find.byWidgetPredicate((w) => w is ButtonStyleButton)), findsOneWidget);
+        await tester.tap(find.text(T.ok));
+        await settle(tester);
         await tester.tap(find.text(T.updateTab));
         await settle(tester);
+        expect(dialog, findsNothing);
         expect(find.text(T.nextNoSpace), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       }, () => device.client);

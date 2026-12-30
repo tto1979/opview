@@ -41,7 +41,7 @@ _How _howOn(UpdateStatus status, TopUpdate update, DeviceApi api) => status.next
 
 /// a newer TOP for this device, by the phone's own look: at once, and with the car on too. A phone that can't look waits for the
 /// device's. Then the driver is asked, if there's one. [onUpdate]: wants it. [stillWanted]: no longer when another page is open
-/// meanwhile. False when it came to nothing: no answer, or not wanted any more
+/// meanwhile. False when it came to nothing: no answer, not wanted any more, or it's on its way and may still need something
 Future<bool> offerUpdate(BuildContext context, DeviceApi api,
     {required void Function(TopUpdate update) onUpdate, bool Function()? stillWanted, String app = appVersionNumber}) async {
   if (!api.hasUpdateApi) return false;
@@ -69,8 +69,8 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   final update = status.offer;
   // with the car on it takes offline mode
   final next = status.next;
-  if (next != null && next.ask) return await _askMetered(context, api, next, stillWanted: stillWanted);
-  if (update != null && next != null && next.isFor(update)) return true; // it's on its way
+  if (next != null && (next.ask || next.error == 'space')) return await _askNext(context, api, next, stillWanted: stillWanted);
+  if (update != null && next != null && next.isFor(update)) return next.ready; // else it's on its way
   final how = old || update == null ? _How.onDevice : _howOn(status, update, api);
   final id = update == null ? '' : (how == _How.carOff ? '${update.id} once the car is off' : update.id);
   if (update != null && await UpdatePrompts.instance.wants(update.id) && await UpdatePrompts.instance.wants(id)) {
@@ -97,15 +97,18 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   return true;
 }
 
-/// the AGNOS of the one that's got ready, over a hotspot. "Wait": asked again when the app is next opened, it may never see a Wi-Fi
-Future<bool> _askMetered(BuildContext context, DeviceApi api, NextTop next, {bool Function()? stillWanted}) async {
-  final id = 'top ${next.branch} ${next.commit} metered';
+/// what the one that's got ready waits for: a yes to its AGNOS over a hotspot ("Wait": asked again when the app is next opened, it may
+/// never see a Wi-Fi), or space, which is only said
+Future<bool> _askNext(BuildContext context, DeviceApi api, NextTop next, {bool Function()? stillWanted}) async {
+  final id = 'top ${next.branch} ${next.commit} ${next.ask ? 'metered' : 'space'}';
   do {
     await _turn();
     if (!await UpdatePrompts.instance.wants(id)) return true;
   } while (_open != null);
   if (!context.mounted || stillWanted?.call() == false) return false;
-  final answer = await _ask(context, title: T.updateFound, head: next.name, body: [T.nextAsk(next.bytes ?? 0)], yes: T.nextUseThis, no: T.nextWait);
+  final answer = next.ask
+      ? await _ask(context, title: T.updateFound, head: next.name, body: [T.nextAsk(next.bytes ?? 0)], yes: T.nextUseThis, no: T.nextWait)
+      : await _ask(context, title: T.update, head: next.name, body: [T.nextNoSpace], yes: null, no: T.ok);
   if (answer != null) UpdatePrompts.instance.later(id);
   if (answer != _Answer.now) return true;
   try {

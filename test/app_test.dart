@@ -536,8 +536,8 @@ void main() {
         await _settle(tester);
       }
 
-      Future<void> drive(WidgetTester tester, Future<void> Function() body, {bool later = true, String app = ''}) =>
-          run(tester, transport: transport, init: on, prefs: paired, app: app, onState: (s) => state = s, update: (req) {
+      Future<void> drive(WidgetTester tester, Future<void> Function() body, {bool later = true, String app = '', Future<void>? answered}) =>
+          run(tester, transport: transport, init: on, prefs: paired, app: app, answered: answered, onState: (s) => state = s, update: (req) {
             asked.add('${req.method} ${req.url.path} ${req.body}');
             return answer(more: {'offroad': false, if (later) 'later': null});
           }, refuses: () => refuses, () async {
@@ -588,6 +588,70 @@ void main() {
           await tester.tap(find.text(T.updateLater));
           await _settle(tester);
           await pass(tester, 25);
+          expect(question, findsNothing);
+        });
+      });
+
+      void lose() => transport
+        ..failure = Exception('gone')
+        ..states.add(TransportState.failed);
+
+      testWidgets('its connection lost with the question open: gone, it may be on the road by then', (tester) async {
+        await drive(tester, () async {
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          lose();
+          await _settle(tester);
+          expect(state.isConnected, isFalse);
+          expect(question, findsNothing);
+          await pass(tester, 60);
+          expect(question, findsNothing);
+          transport.failure = null; // there again
+          for (var i = 0; i < 60 && !state.isConnected; i++) {
+            await pass(tester, 1);
+          }
+          expect(state.isConnected, isTrue);
+          await gear(tester, 'drive', speed: 20);
+          await pass(tester, 15);
+          expect(question, findsNothing);
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+        });
+      });
+
+      testWidgets('its data stopped with the question open: gone, and asked again once it comes', (tester) async {
+        await drive(tester, () async {
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          state
+            ..updateFeed(topNow() + 5)
+            ..notifyNow();
+          expect(state.feed, Feed.waiting);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(question, findsNothing);
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+        });
+      });
+
+      testWidgets('its connection lost while the device is still asked: nothing opens', (tester) async {
+        final answered = Completer<void>();
+        await drive(tester, answered: answered.future, () async {
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsNothing);
+          lose();
+          await _settle(tester);
+          expect(state.isConnected, isFalse);
+          answered.complete();
+          await _settle(tester);
+          await pass(tester, 30);
+          expect(asked, contains(startsWith('GET /api/update'))); // it did answer
           expect(question, findsNothing);
         });
       });
@@ -645,6 +709,22 @@ void main() {
           expect(state.isConnected, isFalse);
           expect(topview, findsNothing); // it may be on the road by now
         });
+      });
+    });
+
+    testWidgets('its connection lost with the question open: it stays, the car was off', (tester) async {
+      final transport = FakeTransport();
+      late UIState state;
+      await run(tester, transport: transport, init: open, prefs: paired, onState: (s) => state = s, update: (_) => answer(), () async {
+        expect(find.text(T.updateFound), findsOneWidget);
+        transport
+          ..failure = Exception('gone')
+          ..states.add(TransportState.failed);
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(state.isConnected, isFalse);
+        expect(find.text(T.updateFound), findsOneWidget);
       });
     });
 
