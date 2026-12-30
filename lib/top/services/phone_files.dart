@@ -58,7 +58,7 @@ class CarPhoto {
     }
   }
 
-  /// null: the drawing again. Written beside it first: the app closed halfway leaves the one before
+  /// null: the illustration again. Written beside it first: the app closed halfway leaves the one before
   static Future<void> save(String device, Uint8List? photo) async {
     final file = await _file(device);
     if (file == null) return;

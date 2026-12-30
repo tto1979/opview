@@ -21,6 +21,7 @@ import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/onroad/top_state.dart' show topClock;
 import 'package:opview/top/services/device_files.dart';
+import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/services/settings_backup.dart';
 import 'package:opview/top/theme.dart';
@@ -251,6 +252,7 @@ void _pageScreenshots() {
         // the same key each time, for the same code to compare
         SharedPreferences.setMockInitialValues({'opview_ssh_seed_abc123': base64Encode(List.filled(32, 7)), 'opview_device_key_abc123': 'ab' * 32});
         PhoneKey.close();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phoneFilesChannel, (_) async => null); // no photo of the car
         final device = HomeDevice()..zh = true;
         await tester.pumpWidget(RepaintBoundary(
           key: _screenKey,

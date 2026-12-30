@@ -29,6 +29,7 @@ class DeviceState extends ChangeNotifier {
   /// the last answer, also while the device isn't there
   HomeStatus home;
   bool online = true; // it answers
+  bool _homeSaid = false; // home is the device's own answer
 
   Timer? _timer;
   bool _asking = false;
@@ -138,11 +139,15 @@ class DeviceState extends ChangeNotifier {
         HomeStatus(:final offroad) => (DeviceDoes.on, offroad ? T.onlineParked : T.onlineDriving),
       };
 
-  /// the picked car, or the one that was found. '' before that
-  String get car {
+  /// the picked car, or the one that was found: '' when there's none yet. Null until the device has said
+  String? get car {
     if (home.carModel.isNotEmpty) return home.carModel;
-    final picked = api.hasHomeApi ? null : item('CarModel')?.value; // a TOP without /api/home, or dashy
-    return picked is String && picked.isNotEmpty && picked != carNotPicked ? picked : home.car;
+    if (home.car.isNotEmpty) return home.car;
+    if (api.info == null) return null;
+    if (api.hasHomeApi) return _homeSaid ? '' : null;
+    final picked = item('CarModel')?.value; // a TOP without /api/home, or dashy
+    if (picked is String && picked.isNotEmpty && picked != carNotPicked) return picked;
+    return sections == null && error == null ? null : '';
   }
 
   /// By itself ([asked] false: every few seconds, or when the phone is back at topview) the device is asked who it is first, without the
@@ -157,18 +162,20 @@ class DeviceState extends ChangeNotifier {
     _asking = true;
     try {
       final parked = (await api.check()).isOffroad;
-      final sure = asked || api.proven || api.codeHeader.isEmpty;
-      _have(
-        api.hasHomeApi && sure
-            ? await api.homeStatus()
-            : HomeStatus(offroad: parked, offroadMode: home.offroadMode && parked, carModel: home.carModel, car: home.car),
-        sure: sure,
-      );
+      final sure = asked || api.proven || api.codeHeader.isEmpty, says = api.hasHomeApi && sure;
+      final status = says
+          ? await api.homeStatus()
+          : HomeStatus(offroad: parked, offroadMode: home.offroadMode && parked, carModel: home.carModel, car: home.car);
+      _homeSaid = _homeSaid || says;
+      _have(status, sure: sure);
     } on ApiException catch (e) {
       if (_disposed) return;
       if (e.unpaired) {
         onUnpaired();
-      } else if (e.status == 0 && online) {
+      } else if (e.status != 0) {
+        _homeSaid = true; // it can't: no use in waiting for it
+        _changed();
+      } else if (online) {
         online = false;
         _changed();
       }

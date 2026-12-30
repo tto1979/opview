@@ -43,32 +43,3 @@ String carTitle(String model) {
 
   return model.split(RegExp(r'[_\s]+')).where((w) => w.isNotEmpty).map(word).join(' ').replaceFirst('Prius V', 'Prius v');
 }
-
-/// how a car is drawn (car_picture.dart)
-enum CarBody { sedan, hatchback, wagon, suv, pickup, van }
-
-// by a word of its name. The first that's there, so "Santa Cruz" before "Santa Fe", and "Corolla Cross" before a Corolla
-const _bodies = <(CarBody, String)>[
-  (CarBody.pickup, r'RAM|F_?150|F_?350|SILVERADO|SIERRA|RIDGELINE|MAVERICK|TACOMA|TUNDRA|HILUX|RANGER|SANTA_CRUZ|CYBERTRUCK|R1T|FRONTIER|AMAROK'),
-  (CarBody.van, r'SIENNA|ALPHARD|VELLFIRE|ODYSSEY|STARIA|CARNIVAL|SEDONA|CARAVAN|PACIFICA|TRANSPORTER|CADDY|CRAFTER|MULTIVAN|SHARAN|TOURAN|CUSTIN|TOWNACE|FREED'),
-  (CarBody.wagon, r'PRIUS_V|PRIUS_PLUS|ALLTRACK|LEVORG|OUTBACK|SPORTSVAN|WAGON|MG_5|TOURING_SPORTS|VARIANT|ESTATE'),
-  (
-    CarBody.suv,
-    r'CROSS|RAV4H?|HIGHLANDER|CHR|C_HR|VENZA|BZ4X|SEQUOIA|4RUNNER|LAND_CRUISER|FORTUNER|HARRIER|KLUGER|LEXUS_(NX|RX|UX|LX|GX|TX|LBX|RZ)|CR_?V|HR_?V|PILOT|PASSPORT|PROLOGUE'
-        r'|MDX|RDX|TUCSON|SANTA_FE|PALISADE|KONA|VENUE|CRETA|BAYON|IONIQ_5|SPORTAGE|SORENTO|TELLURIDE|SELTOS|NIRO|EV6|EV9|GV\d\d|FORESTER|CROSSTREK|XV|ASCENT|SOLTERRA'
-        r'|TIGUAN|ATLAS|TAOS|T_?ROC|T_?CROSS|TERAMONT|TOUAREG|KODIAQ|KAROQ|KAMIQ|ATECA|FORMENTOR|Q\d|CX_?\d|ROGUE|X_?TRAIL|QASHQAI|KICKS|ARIYA|ESCALADE|EQUINOX|SUBURBAN'
-        r'|TAHOE|YUKON|TRAILBLAZER|TRAVERSE|ACADIA|BLAZER|TRAX|EXPLORER|ESCAPE|KUGA|BRONCO|EDGE|EXPEDITION|MACH_E|JEEP|CHEROKEE|MODEL_[YX]|R1S?|XT\d|MACAN|CAYENNE|NEXO|ATTO|ADX|ID_?[4-6]|DURANGO|HRV',
-  ),
-  (CarBody.hatchback, r'PRIUS|HATCH|YARIS|AURIS|GOLF|POLO|FABIA|SCALA|LEAF|FIT|JAZZ|BOLT|VOLT|IONIQ(?!_6)|CEED|I[123]0|ID_?3|LEXUS_CTH?|HONDA_E|NBOX|BORN|VELOSTER|IMPREZA|PEUGEOT_208|A3|CIVIC_HB|SPARK|MICRA|NOTE|MAZDA_?2|FOCUS|LEON'),
-];
-
-final _bodyWords = [for (final (body, words) in _bodies) (body, RegExp('(?<![A-Z0-9])($words)(?![A-Z])'))];
-
-/// what kind of car [model] is, by its name. A sedan when that doesn't say
-CarBody bodyOf(String model) {
-  final name = model.toUpperCase().replaceAll(RegExp(r'[\s-]+'), '_');
-  for (final (body, words) in _bodyWords) {
-    if (words.hasMatch(name)) return body;
-  }
-  return CarBody.sedan;
-}

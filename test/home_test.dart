@@ -38,10 +38,12 @@ const _turned =
     '5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCjRRRXOewFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAH//Z';
 
 void main() {
+  final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
   late HomeDevice device;
 
   setUp(() {
     T.zh = false;
+    messenger.setMockMethodCallHandler(phoneFilesChannel, (_) async => null); // no photo of the car
     SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_device_key_abc123': 'ab' * 32});
     PairingStore.close();
     device = HomeDevice();
@@ -347,15 +349,14 @@ void main() {
   testWidgets('a photo of the car that\'s damaged: the illustration', (tester) async {
     final folder = Directory.systemTemp.createTempSync('topview_photo');
     addTearDown(() => folder.deleteSync(recursive: true));
-    final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async => call.method == 'filesDir' ? folder.path : null);
-    addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
     await tester.runAsync(() async {
       await CarPhoto.save('abc123', Uint8List.fromList([1, 2, 3]));
       expect([for (final f in folder.listSync()) f.path.split('/').last], [matches(r'^car_[0-9a-f]{16}\.png$')]); // nothing beside it
       expect(await CarPhoto.load('abc123'), [1, 2, 3]);
     });
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: CarPicture(device: 'abc123', car: 'TOYOTA_PRIUS_V'))));
+    expect(find.byType(Image), findsNothing); // not the illustration, before it's known whether there's a photo
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
@@ -445,21 +446,13 @@ void main() {
     expect([for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label], [T.settings, T.drives]);
   });
 
-  test('a car\'s name and kind', () {
+  test('a car\'s name', () {
     expect([
       for (final m in ['TOYOTA_PRIUS_V', 'TOYOTA_RAV4_TSS2_2022', 'HYUNDAI_SANTA_FE_HEV_2022', 'LEXUS_ES_TSS2', 'TOYOTA_SIENNA_4TH_GEN', 'GMC_ACADIA', ''])
         carTitle(m)
     ], [
       'Toyota Prius v', 'Toyota RAV4 TSS2 2022', 'Hyundai Santa Fe HEV 2022', 'Lexus ES TSS2', 'Toyota Sienna 4th Gen', 'GMC Acadia', '', //
     ]);
-    for (final (model, body) in [
-      ('TOYOTA_PRIUS_V', CarBody.wagon), ('TOYOTA_PRIUS', CarBody.hatchback), ('TOYOTA_COROLLA_TSS2', CarBody.sedan), //
-      ('TOYOTA_RAV4H', CarBody.suv), ('LEXUS_NX', CarBody.suv), ('LEXUS_CTH', CarBody.hatchback), ('TOYOTA_COROLLA_CROSS', CarBody.suv),
-      ('HYUNDAI_IONIQ_5', CarBody.suv), ('HYUNDAI_IONIQ_6', CarBody.sedan), ('HYUNDAI_SANTA_CRUZ_1ST_GEN', CarBody.pickup),
-      ('RAM_1500_5TH_GEN', CarBody.pickup), ('HONDA_ODYSSEY', CarBody.van), ('Toyota Alphard', CarBody.van), ('', CarBody.sedan),
-    ]) {
-      expect(bodyOf(model), body, reason: model);
-    }
   });
 
   testWidgets('each car\'s illustration is there and can be shown, and none that no car has', (tester) async {
@@ -476,22 +469,40 @@ void main() {
     });
   });
 
-  testWidgets('a car without an illustration: its kind is drawn', (tester) async {
+  testWidgets('a car without an illustration, or none found yet: neither has another\'s', (tester) async {
     expect([for (final m in ['TOYOTA_PRIUS_V', 'Toyota Prius v', 'LEXUS_RX_TSS2', 'MOCK', '', 'TOYOTA_HILUX']) carPictureOf(m)],
         ['assets/cars/toyota_prius_v.webp', 'assets/cars/toyota_prius_v.webp', 'assets/cars/lexus_rx.webp', null, null, null]);
-    for (final (model, body) in [('TOYOTA_HILUX', CarBody.pickup), ('', CarBody.sedan)]) {
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CarIllustration(model: model))));
+    for (final (model, icons) in [('TOYOTA_HILUX', 1), ('', 1), (null, 0)]) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 320, child: CarIllustration(model: model)))));
       expect(find.byType(Image), findsNothing);
-      expect(tester.widget<CarDrawing>(find.byType(CarDrawing)).body, body);
+      expect(find.byIcon(Icons.directions_car_outlined), findsNWidgets(icons));
+      expect(tester.getSize(find.byType(CarIllustration)).height, 200); // nothing below it moves once it's there
     }
   });
 
-  testWidgets('each kind of car is drawn', (tester) async {
-    for (final body in CarBody.values) {
-      await tester.pumpWidget(Center(child: SizedBox(width: 400, child: CarDrawing(body: body))));
-      expect(tester.takeException(), isNull);
-      expect(tester.getSize(find.byType(CarDrawing)), const Size(400, 150));
+  testWidgets('before the device has said which car it is, none is shown', (tester) async {
+    for (final hasHome in [true, false]) {
+      device
+        ..hasHome = hasHome
+        ..values['CarModel'] = hasHome ? '[-Not selected-]' : 'TOYOTA_PRIUS_V';
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: DevicePage(language: 'en', connectedApi: device.api())));
+      final shown = <String?>[]; // each one there was
+      for (var i = 0; i < 40; i++) {
+        final model = tester.widget<CarIllustration>(find.byType(CarIllustration)).model;
+        if (shown.isEmpty || shown.last != model) shown.add(model);
+        expect(find.text(T.carUnknown), findsNothing);
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(shown, [null, 'TOYOTA_PRIUS_V'], reason: '$hasHome');
+      await tester.pumpWidget(const SizedBox());
     }
-    expect(drawnPath('M10 20 L30 20 C30 40 20 40 10 40 Z').getBounds(), const Rect.fromLTRB(10, 20, 30, 40));
+    // it says there's none
+    device
+      ..hasHome = true
+      ..values['CarModel'] = '[-Not selected-]'
+      ..car = '';
+    await show(tester);
+    expect(find.text(T.carUnknown), findsOneWidget);
+    expect(tester.widget<CarIllustration>(find.byType(CarIllustration)).model, '');
   });
 }

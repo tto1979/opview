@@ -56,7 +56,7 @@ class HomeHeader extends StatelessWidget {
                 children: [
                   Row(children: [
                     Flexible(
-                      child: Text(car.isEmpty ? T.carUnknown : carTitle(car), style: theme.textTheme.titleLarge, overflow: TextOverflow.ellipsis),
+                      child: Text(car == null ? '' : (car.isEmpty ? T.carUnknown : carTitle(car)), style: theme.textTheme.titleLarge, overflow: TextOverflow.ellipsis),
                     ),
                     if (item != null) const Icon(Icons.expand_more, size: 22),
                   ]),
@@ -299,7 +299,7 @@ class _Shortcut extends StatelessWidget {
 /// the driver's own photo, or the illustration. The button on it changes it
 class CarPicture extends StatefulWidget {
   final String device;
-  final String car;
+  final String? car; // null: not known yet
 
   const CarPicture({super.key, required this.device, required this.car});
 
@@ -309,6 +309,7 @@ class CarPicture extends StatefulWidget {
 
 class _CarPictureState extends State<CarPicture> {
   Uint8List? _photo;
+  bool _looked = false; // whether there's a photo
 
   @override
   void initState() {
@@ -319,12 +320,25 @@ class _CarPictureState extends State<CarPicture> {
   @override
   void didUpdateWidget(CarPicture old) {
     super.didUpdateWidget(old);
-    if (old.device != widget.device) unawaited(_load());
+    if (old.device == widget.device) return;
+    _photo = null;
+    _looked = false;
+    unawaited(_load());
   }
 
   Future<void> _load() async {
-    final device = widget.device, photo = await CarPhoto.load(device);
-    if (mounted && device == widget.device) setState(() => _photo = photo);
+    final device = widget.device;
+    Uint8List? photo;
+    try {
+      photo = await CarPhoto.load(device);
+    } on PlatformException {
+      // the illustration then
+    }
+    if (!mounted || device != widget.device) return;
+    setState(() {
+      _photo = photo;
+      _looked = true;
+    });
   }
 
   Future<void> _change() async {
@@ -367,7 +381,7 @@ class _CarPictureState extends State<CarPicture> {
 
   @override
   Widget build(BuildContext context) {
-    final photo = _photo, illustration = CarIllustration(model: widget.car);
+    final photo = _photo, illustration = CarIllustration(model: _looked ? widget.car : null);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Stack(children: [
