@@ -67,7 +67,7 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<void> _fromFile() async {
     try {
-      final picked = await pickFile(saved: true, largest: largestBackup);
+      final picked = await pickFile(saved: 'json', largest: largestBackup);
       if (picked == null) return;
       final SettingsBackup? backup;
       try {

@@ -233,7 +233,7 @@ void main() {
       device.values.addAll({'CarModel': 'TOYOTA_PRIUS_V', 'SmoothStops': false, 'NNFF': false, 'LagLearningOff': false});
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async {
-        expect(call.arguments, {'type': '*/*', 'saved': true, 'largest': largestBackup});
+        expect(call.arguments, {'type': '*/*', 'saved': 'json', 'largest': largestBackup});
         return {'path': file.path, 'name': 'x.json'};
       });
       addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));

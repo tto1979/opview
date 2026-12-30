@@ -24,10 +24,11 @@ typedef PickedFile = ({File file, String name});
 bool get canPickFiles => defaultTargetPlatform == TargetPlatform.android;
 
 /// with the phone's own picker, which needs no permission. Null when nothing was picked; a PlatformException when it couldn't be read, or has
-/// more than [largest] bytes (null: as many as there's room for). [saved]: one topview saved, so it's opened in the folder where those are
-Future<PickedFile?> pickFile({bool photo = false, bool saved = false, int? largest}) async {
+/// more than [largest] bytes (null: as many as there's room for). [saved]: one topview saved, with this extension: opened in the
+/// folder where those are, and only files with it can be picked
+Future<PickedFile?> pickFile({bool photo = false, String? saved, int? largest}) async {
   final picked = await phoneFilesChannel.invokeMapMethod<String, Object?>(
-      'pick', {'type': photo ? 'image/*' : '*/*', if (saved) 'saved': true, if (largest != null) 'largest': largest});
+      'pick', {'type': photo ? 'image/*' : '*/*', if (saved != null) 'saved': saved, if (largest != null) 'largest': largest});
   final path = picked?['path'], name = picked?['name'];
   if (path is! String) return null;
   return (file: File(path), name: name is String && name.isNotEmpty ? name : 'file');

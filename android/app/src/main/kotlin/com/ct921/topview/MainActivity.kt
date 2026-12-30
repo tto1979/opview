@@ -15,6 +15,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -108,6 +109,12 @@ class MainActivity: FlutterActivity() {
         val parent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "" else "Android/data/$packageName/files/"
         return DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents", "primary:$parent${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_FOLDER")
+    }
+
+    /** TOP: what the phone calls files with [extension]: by its own list, which knows no json before Android 10; other apps may know more */
+    private fun typesOf(extension: String): List<String> {
+        val own = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        return listOfNotNull(own, if (extension == "json") "application/json" else null).distinct()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -308,8 +315,11 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "filesDir" -> result.success(filesDir.absolutePath)
                 "model" -> result.success(Build.MODEL)
-                "pick" -> filePicker.pick(call.argument<String>("type") ?: "*/*", call.argument<Number>("largest")?.toLong(),
-                    if (call.argument<Boolean>("saved") == true) savedFolder() else null, result)
+                "pick" -> {
+                    val saved = call.argument<String>("saved") // the extension of what topview saved
+                    filePicker.pick(if (saved != null) typesOf(saved) else listOf(call.argument<String>("type") ?: "*/*"),
+                        call.argument<Number>("largest")?.toLong(), if (saved != null) savedFolder() else null, result)
+                }
                 else -> result.notImplemented()
             }
         }

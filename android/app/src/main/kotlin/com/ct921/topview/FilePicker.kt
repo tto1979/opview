@@ -24,8 +24,11 @@ class FilePicker(private val activity: Activity) {
     private var asked: MethodChannel.Result? = null // the app waits for the answer
     private var largest = Long.MAX_VALUE // bytes
 
-    /** [largest]: bytes, more aren't read. Null: as many as there's room for. [folder]: opened there, or where it was last without it */
-    fun pick(type: String, largest: Long?, folder: Uri?, result: MethodChannel.Result) {
+    /**
+     * [types]: the files that can be picked, the others are gray. [largest]: bytes, more aren't read. Null: as many as there's room for.
+     * [folder]: opened there, or where it was last without it
+     */
+    fun pick(types: List<String>, largest: Long?, folder: Uri?, result: MethodChannel.Result) {
         answer { it.success(null) } // the picker before went away without one
         asked = result
         this.largest = largest ?: Long.MAX_VALUE
@@ -36,8 +39,10 @@ class FilePicker(private val activity: Activity) {
         )
         var none: ActivityNotFoundException? = null
         for (intent in intents) {
+            intent.setType(types.singleOrNull() ?: "*/*").addCategory(Intent.CATEGORY_OPENABLE)
+            if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             try {
-                activity.startActivityForResult(intent.setType(type).addCategory(Intent.CATEGORY_OPENABLE), REQUEST)
+                activity.startActivityForResult(intent, REQUEST)
                 return
             } catch (e: ActivityNotFoundException) {
                 none = e
