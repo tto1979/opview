@@ -25,6 +25,7 @@ import 'package:opview/top/ui/terminal_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'home_device.dart';
 import 'stuck_store.dart';
+import 'until.dart';
 
 // a JPEG with an orientation
 const _turned =
@@ -357,10 +358,7 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: CarPicture(device: 'abc123', car: 'TOYOTA_PRIUS_V'))));
     expect(find.byType(Image), findsNothing); // not the illustration, before it's known whether there's a photo
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-      await tester.pump();
-    }
+    await until(tester, () => find.byType(Image).evaluate().length == 2); // it's read, and isn't a picture
     expect(find.byType(Image), findsNWidgets(2)); // it's what is tried first
     expect(pictureShown(tester), 'assets/cars/toyota_prius_v.webp');
   });

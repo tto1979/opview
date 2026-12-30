@@ -15,6 +15,7 @@ import 'package:opview/top/services/downloader.dart';
 import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/ui/files_page.dart';
 import 'package:opview/top/ui/terminal_page.dart';
+import 'until.dart';
 
 class _Files extends Fake implements DeviceFiles {
   final folders = <String, List<DeviceFile>>{
@@ -227,12 +228,10 @@ void main() {
     await settle(tester);
 
     Future<void> upload() async {
+      await until(tester, () => !local.existsSync()); // the one before is done with
       local.writeAsStringSync('x');
       await tester.tap(find.text(T.upload));
-      for (var i = 0; i < 5; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20))); // the file is read
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await until(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty || find.byType(SnackBar).evaluate().isNotEmpty); // it's read
       await settle(tester);
     }
 

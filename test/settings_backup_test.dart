@@ -13,6 +13,7 @@ import 'package:opview/top/ui/backup_page.dart';
 import 'package:opview/top/ui/device_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'home_device.dart';
+import 'until.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -239,10 +240,7 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
       await show(tester);
       await tester.tap(find.text(T.backupFromFile));
-      for (var i = 0; i < 5; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30))); // the file is read
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await until(tester, () => find.byType(RestorePage).evaluate().isNotEmpty); // the file is read
       await settle(tester);
       expect(file.existsSync(), isFalse);
       bool ticked(String title) => tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, title)).value!;
@@ -277,10 +275,7 @@ void main() {
       await tester.tap(find.byType(PopupMenuButton<VoidCallback>));
       await settle(tester);
       await tester.tap(find.text(T.backupToFile));
-      for (var i = 0; i < 8; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30))); // the file is written
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await until(tester, () => find.byType(SnackBar).evaluate().isNotEmpty); // the file is written
       expect((asked?['folder'], asked?['name']), ('backup', 'topview_settings_2026-12-30_1305.json'));
       expect(written?.settings.single.key, 'NNFF');
       expect(find.textContaining('Download/topview/backup/topview_settings_'), findsOneWidget);
