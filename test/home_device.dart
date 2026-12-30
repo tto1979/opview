@@ -31,7 +31,7 @@ class HomeDevice {
   String key = 'ab' * 32; // it proves with
 
   final asked = <String>[];
-  final posts = <(String, Object?)>[];
+  final posts = <(String, String)>[]; // where, and the JSON
 
   int times(String path) => asked.where((p) => p == path).length;
 
@@ -117,10 +117,10 @@ class HomeDevice {
       if (refuses != null) return _ok({'error': 'x', 'code': refuses}, 409);
       switch (path.split('/').last) {
         case 'request':
-          posts.add((path, body));
+          posts.add((path, req.body));
           ssh = 'waiting';
         case 'forget':
-          posts.add((path, body));
+          posts.add((path, req.body));
           ssh = 'none';
         case 'host':
           return _ok({'host_key': hostKey, 'proof': sshHostProof(key, '${body['nonce']}', hostKey)});
@@ -128,7 +128,7 @@ class HomeDevice {
       return _ok(_ssh);
     }
     if (req.method == 'POST') {
-      posts.add((path, body));
+      posts.add((path, req.body));
       if (path == '/api/home/offroad_mode') {
         if (engaged && body['enabled'] == true) return _ok({'error': 'x', 'code': 'engaged'}, 409);
         offroadMode = body['enabled'] == true;

@@ -156,7 +156,8 @@ Subsystem sftp internal-sftp
     final file = (await files.list(there.path)).firstWhere((f) => f.path == path);
     var got = 0;
     expect(await files.download(file, downloader, onProgress: (n, total) => got = n), 'Download/topview/行程 1.bin');
-    expect((got, saved), (bytes.length, bytes));
+    expect(got, bytes.length);
+    expect(saved, bytes);
     expect(phone.listSync().map((f) => f.path.split('/').last), ['picked']); // nothing left of it
 
     Future<void> delete(String name) async =>

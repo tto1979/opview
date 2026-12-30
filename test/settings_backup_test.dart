@@ -65,7 +65,8 @@ void main() {
       ('SpeedLimitValueOffset', '0 km/h', '5 km/h', null),
     ]);
     final result = await restoreSettings(b, except: {'CarModel'}, now: () => state.sections!, put: state.set);
-    expect((result.changed, result.left), (4, isEmpty));
+    expect(result.changed, 4);
+    expect(result.left, isEmpty);
     expect([for (final k in ['NNFF', 'LagLearningOff', 'LongitudinalPersonality', 'CarModel', 'SpeedLimitValueOffset']) device.values[k]],
         [true, true, 2, '[-Not selected-]', 5]);
   });
@@ -141,11 +142,12 @@ void main() {
       await tester.tap(find.text(T.backupNow));
       await settle(tester);
       expect(find.text(T.backupNone), findsNothing);
-      expect(find.textContaining(T.backupCount(8)), findsOneWidget);
+      final saved = find.textContaining('TOP 1.0.0.1 DEV.');
+      expect(tester.widget<Text>(saved).data, endsWith(T.backupCount(8)));
       device.values.addAll({'SmoothStops': false, 'IsMetric': false});
       await tester.pumpWidget(const SizedBox());
       await show(tester);
-      await tester.tap(find.textContaining(T.backupCount(8)));
+      await tester.tap(saved);
       await settle(tester);
       expect(find.byType(RestorePage), findsOneWidget);
       expect(find.text('${T.off}  →  ${T.on}'), findsNWidgets(2));
@@ -154,7 +156,7 @@ void main() {
       device.posts.clear();
       await tester.tap(find.text(T.restoreCount(1)));
       await settle(tester);
-      expect(device.posts, [('/api/settings/params/SmoothStops', {'value': true})]);
+      expect(device.posts, [('/api/settings/params/SmoothStops', '{"value":true}')]);
       expect(find.text(T.restored(1)), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -13,6 +13,7 @@ import 'package:opview/top/api/ssh_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/device_files.dart';
 import 'package:opview/top/services/device_ssh.dart';
+import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/ui/ssh_gate.dart';
 import 'package:opview/top/ui/terminal_page.dart';
@@ -126,6 +127,9 @@ void main() {
     }
 
     Future<void> show(WidgetTester tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async => call.method == 'model' ? 'Pixel 8' : null);
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
       await tester.pumpWidget(MaterialApp(
         key: UniqueKey(),
         home: Scaffold(
@@ -151,7 +155,7 @@ void main() {
       await settle(tester);
       final key = await PhoneKey.load();
       expect(device.posts.single.$1, '/api/ssh/request');
-      expect((device.posts.single.$2 as Map)['key'], key.publicKey);
+      expect(jsonDecode(device.posts.single.$2), {'key': key.publicKey, 'name': 'Pixel 8'});
       expect(find.text(key.code), findsOneWidget); // not what the answer says it is
       await settle(tester, 5);
       expect(clients, isEmpty);

@@ -83,7 +83,7 @@ void main() {
     expect(find.byType(SectionPage), findsOneWidget);
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
-    expect(device.posts.last, ('/api/settings/params/ExperimentalMode', {'value': true}));
+    expect(device.posts.last, ('/api/settings/params/ExperimentalMode', '{"value":true}'));
     expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
@@ -99,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Toyota RAV4 TSS2'));
     await tester.pumpAndSettle();
-    expect(device.posts.last, ('/api/settings/params/CarModel', {'value': 'TOYOTA_RAV4_TSS2'}));
+    expect(device.posts.last, ('/api/settings/params/CarModel', '{"value":"TOYOTA_RAV4_TSS2"}'));
     expect(find.text('Toyota RAV4 TSS2'), findsOneWidget);
     expect(tester.widget<CarDrawing>(find.byType(CarDrawing)).body, CarBody.suv);
   });
@@ -128,10 +128,10 @@ void main() {
     expect(find.text(T.onlineDriving), findsOneWidget);
     device.engaged = false;
     await go(T.goOffline);
-    expect(device.posts.last, ('/api/home/offroad_mode', {'enabled': true}));
+    expect(device.posts.last, ('/api/home/offroad_mode', '{"enabled":true}'));
     expect(find.text(T.offroadModeOn), findsOneWidget);
     await go(T.goOnline);
-    expect(device.posts.last, ('/api/home/offroad_mode', {'enabled': false}));
+    expect(device.posts.last, ('/api/home/offroad_mode', '{"enabled":false}'));
     expect(find.text(T.onlineDriving), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 5));
   });
@@ -168,6 +168,7 @@ void main() {
     for (final (text, page) in [('SSH', TerminalPage), (T.files, FilesPage), (T.backup, BackupPage)]) {
       await show(tester);
       await tester.tap(find.text(text));
+      await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(page), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -175,7 +176,9 @@ void main() {
   });
 
   testWidgets('a TOP before it: the car from the settings, and why three of the shortcuts aren\'t there yet', (tester) async {
-    device.hasHome = false;
+    device
+      ..hasHome = false
+      ..values['CarModel'] = 'TOYOTA_PRIUS_V';
     await show(tester);
     expect(find.text('Toyota Prius v'), findsOneWidget);
     expect(find.text(T.onlineParked), findsOneWidget);
