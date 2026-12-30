@@ -17,6 +17,13 @@ dependencies:
   connectivity_plus: ^7.0.0
   shared_preferences: ^2.3.0
   video_player: ^2.9.0
+  # the terminal and the device's files (lib/top/ui/terminal_page.dart, files_page.dart)
+  dartssh2: ^4.6.0
+  pinenacl: '>=0.6.0 <0.8.0' # this phone's SSH key, as dartssh2 has it
+  xterm:
+    git: # its last release (4.0.0) doesn't take the Enter key of Android's keyboards
+      url: https://github.com/TerminalStudio/xterm.dart
+      ref: d35ba2cc72d0b89b0fd19af69d57df2c02f26a16
 
 dev_dependencies:
   flutter_test:
