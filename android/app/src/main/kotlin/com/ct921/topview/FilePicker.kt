@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -23,17 +24,26 @@ class FilePicker(private val activity: Activity) {
     private var asked: MethodChannel.Result? = null // the app waits for the answer
     private var largest = Long.MAX_VALUE // bytes
 
-    /** [largest]: bytes, more aren't read. Null: as many as there's room for */
-    fun pick(type: String, largest: Long?, result: MethodChannel.Result) {
+    /** [largest]: bytes, more aren't read. Null: as many as there's room for. [folder]: opened there, or where it was last without it */
+    fun pick(type: String, largest: Long?, folder: Uri?, result: MethodChannel.Result) {
         answer { it.success(null) } // the picker before went away without one
         asked = result
         this.largest = largest ?: Long.MAX_VALUE
-        val intent = Intent(Intent.ACTION_GET_CONTENT).setType(type).addCategory(Intent.CATEGORY_OPENABLE)
-        try {
-            activity.startActivityForResult(intent, REQUEST)
-        } catch (e: ActivityNotFoundException) {
-            answer { it.error("picker", e.message, null) }
+        val intents = listOfNotNull(
+            // the system's own: other apps, that GET_CONTENT may bring up, don't open where they're told to
+            folder?.let { Intent(Intent.ACTION_OPEN_DOCUMENT).putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) },
+            Intent(Intent.ACTION_GET_CONTENT),
+        )
+        var none: ActivityNotFoundException? = null
+        for (intent in intents) {
+            try {
+                activity.startActivityForResult(intent.setType(type).addCategory(Intent.CATEGORY_OPENABLE), REQUEST)
+                return
+            } catch (e: ActivityNotFoundException) {
+                none = e
+            }
         }
+        answer { it.error("picker", none?.message, null) }
     }
 
     fun onResult(resultCode: Int, data: Intent?) {

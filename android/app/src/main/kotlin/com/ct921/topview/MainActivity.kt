@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
@@ -99,6 +100,14 @@ class MainActivity: FlutterActivity() {
         val dest = File(dir, name)
         file.copyTo(dest, overwrite = true)
         return dest.absolutePath
+    }
+
+    /** TOP: the folder of saveToDownloads, for the system's picker to open in. While there's none yet it opens as ever. Null before Android 8 */
+    private fun savedFolder(): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val parent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "" else "Android/data/$packageName/files/"
+        return DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:$parent${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_FOLDER")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -299,7 +308,8 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "filesDir" -> result.success(filesDir.absolutePath)
                 "model" -> result.success(Build.MODEL)
-                "pick" -> filePicker.pick(call.argument<String>("type") ?: "*/*", call.argument<Number>("largest")?.toLong(), result)
+                "pick" -> filePicker.pick(call.argument<String>("type") ?: "*/*", call.argument<Number>("largest")?.toLong(),
+                    if (call.argument<Boolean>("saved") == true) savedFolder() else null, result)
                 else -> result.notImplemented()
             }
         }
