@@ -164,7 +164,12 @@ class HomeDevice {
       '/api/files' => _ok({'files': <Object>[]}),
       '/api/device_key' => _ok({'key': key}),
       '/api/nav' => _ok(<String, Object>{}),
-      '/api/update' => _ok({'offroad': true, 'version': '1.0.0.1 DEV.', 'branch': 'perf-1.0.0.1', 'commit': 'c3a6fe3', 'updates': <Object>[]}),
+      '/api/update' => _ok({
+          'offroad': true,
+          'installed': {'version': '1.0.0.1 DEV.', 'branch': 'perf-1.0.0.1', 'commit': 'c3a6fe3', 'topview': '0.2.1', 'topview_out': true},
+          'updates': <Object>[],
+          'checked_ago': 42,
+        }),
       _ => _ok({'error': 'not found'}, 404),
     };
   });
