@@ -43,7 +43,8 @@ String safeFileName(String name) {
   return safe.isEmpty ? 'download' : safe;
 }
 
-Future<String> _cacheDir() async {
+/// for what's only there while it's worked on
+Future<String> cacheDir() async {
   try {
     return await _channel.invokeMethod<String>('cacheDir') ?? Directory.systemTemp.path;
   } on MissingPluginException {
@@ -77,36 +78,48 @@ class FileDownloader {
   final SaveDownload _save;
   final Future<int?> Function() _free;
 
-  http.Client? _active;
+  void Function()? _stop; // the active one's
   bool _cancelled = false;
 
   FileDownloader({http.Client Function()? newClient, Future<String> Function()? tempDir, SaveDownload? save, Future<int?> Function()? free})
       : _newClient = newClient ?? http.Client.new,
-        _tempDir = tempDir ?? _cacheDir,
+        _tempDir = tempDir ?? cacheDir,
         _save = save ?? _saveToDownloads,
         _free = free ?? _freeSpace;
 
   /// not on iOS: nothing there puts a file into the phone's downloads
   static bool get available => defaultTargetPlatform == TargetPlatform.android;
 
-  bool get busy => _active != null;
+  bool get busy => _stop != null;
 
   /// downloads [url] as [name], returns where it was saved; [onProgress] gets bytes so far and the total (-1 unknown). More than [largest]
   /// bytes aren't taken, nor more than there's room for: they'd fill the phone
   Future<String> fetch(Uri url, String name,
       {Map<String, String> headers = const {}, int largest = _largest, void Function(int received, int total)? onProgress}) async {
+    final client = _newClient();
+    try {
+      return await take(name, () async {
+        final response = await client.send(requestTo('GET', url, headers)).timeout(_stallTimeout);
+        if (response.statusCode != 200) {
+          throw DownloadException('HTTP ${response.statusCode}', status: response.statusCode); // the rest of it isn't waited for
+        }
+        return (response.stream, response.contentLength ?? -1);
+      }, stop: client.close, largest: largest, onProgress: onProgress);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// the same for what [open] gives: the bytes, and how many there are (-1 unknown). [stop] ends them, when it's cancelled
+  Future<String> take(String name, Future<(Stream<List<int>>, int)> Function() open,
+      {required void Function() stop, int largest = _largest, void Function(int received, int total)? onProgress}) async {
     _cancelled = false;
     name = safeFileName(name);
-    final client = _newClient();
-    _active = client;
+    _stop = stop;
     final temp = File('${await _tempDir()}/$name.part');
     IOSink? sink;
     try {
-      final response = await client.send(requestTo('GET', url, headers)).timeout(_stallTimeout);
-      if (response.statusCode != 200) {
-        throw DownloadException('HTTP ${response.statusCode}', status: response.statusCode); // the rest of it isn't waited for
-      }
-      final total = response.contentLength ?? -1;
+      final (bytes, total) = await open();
       final free = await _free();
       final room = free == null ? largest : max(0, (free - _spare) ~/ 2); // it's there twice while it's put into Download
       void check(int bytes) {
@@ -117,7 +130,8 @@ class FileDownloader {
       check(total);
       sink = temp.openWrite();
       var received = 0;
-      await for (final chunk in response.stream.timeout(_stallTimeout)) {
+      await for (final chunk in bytes.timeout(_stallTimeout)) {
+        if (_cancelled) throw DownloadException('cancelled', cancelled: true);
         received += chunk.length;
         check(received);
         sink.add(chunk);
@@ -125,6 +139,7 @@ class FileDownloader {
       }
       await sink.close();
       sink = null;
+      if (_cancelled) throw DownloadException('cancelled', cancelled: true);
       if (total > 0 && received != total) throw DownloadException('incomplete: $received of $total bytes');
       return await _save(temp.path, name);
     } on DownloadException {
@@ -136,8 +151,7 @@ class FileDownloader {
       throw DownloadException('$e');
     } finally {
       await sink?.close();
-      _active = null;
-      client.close();
+      _stop = null;
       try {
         if (await temp.exists()) await temp.delete();
       } catch (_) {
@@ -148,7 +162,19 @@ class FileDownloader {
 
   void cancel() {
     _cancelled = true;
-    _active?.close();
+    _stop?.call();
+  }
+}
+
+/// a file made here ([bytes]) into the phone's downloads, returns where
+Future<String> saveFile(String name, List<int> bytes) async {
+  name = safeFileName(name);
+  final temp = File('${await cacheDir()}/$name');
+  try {
+    await temp.writeAsBytes(bytes, flush: true);
+    return await _saveToDownloads(temp.path, name);
+  } finally {
+    if (await temp.exists()) await temp.delete();
   }
 }
 

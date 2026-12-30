@@ -29,6 +29,7 @@ class MainActivity: FlutterActivity() {
     private val REMINDER_CHANNEL = "com.ct921.topview/reminders"
     private val LINK_CHANNEL = "com.ct921.topview/link"
     private val VOICE_CHANNEL = "com.ct921.topview/voice"
+    private val FILES_CHANNEL = "com.ct921.topview/files"
 
     companion object {
         /** TOP: ShareActivity's hand-over of a shared text (a place for the navigation destination) */
@@ -47,6 +48,7 @@ class MainActivity: FlutterActivity() {
     private var backgroundTexts: Map<String, String>? = null
     private var notificationAsked: MethodChannel.Result? = null // the app waits for the answer
     private var phoneVoice: PhoneVoice? = null // while the page that uses it is open
+    private val filePicker by lazy { FilePicker(this) }
 
     private var shareChannel: MethodChannel? = null
     private var pendingShare: String? = null  // the share topview was opened with, until the app asks for it
@@ -124,6 +126,11 @@ class MainActivity: FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == ASK_NOTIFICATION) answerNotificationAsked()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FilePicker.REQUEST) filePicker.onResult(resultCode, data)
     }
 
     private fun answerNotificationAsked() {
@@ -284,6 +291,15 @@ class MainActivity: FlutterActivity() {
                         result.error("open", e.message, null)
                     }
                 }
+                else -> result.notImplemented()
+            }
+        }
+        // TOP: a photo or a file from this phone, and where the app keeps the photo (lib/top/services/phone_files.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILES_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "filesDir" -> result.success(filesDir.absolutePath)
+                "model" -> result.success(Build.MODEL)
+                "pick" -> filePicker.pick(call.arguments as? String ?: "*/*", result)
                 else -> result.notImplemented()
             }
         }

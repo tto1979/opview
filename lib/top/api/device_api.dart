@@ -12,6 +12,8 @@ import 'package:http/http.dart' as http;
 import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/camera_voice_status.dart';
 import 'package:opview/top/api/device_identity.dart';
+import 'package:opview/top/api/home_status.dart';
+import 'package:opview/top/api/ssh_status.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/secrets.dart';
@@ -83,12 +85,14 @@ class DeviceInfo {
   final String version;
   final String deviceType;
   final bool cameraVoice; // it takes this phone's voice for the speed camera's words
+  final bool home; // it says which car it is, and lets a phone in over SSH (/api/home, /api/ssh)
   final String? proof; // that it's the device the app was paired with (device_identity.dart)
 
   const DeviceInfo({
     required this.flavor,
     required this.isOffroad,
     this.cameraVoice = false,
+    this.home = false,
     this.proof,
     this.dongleId = '',
     this.version = '',
@@ -105,6 +109,7 @@ class DeviceInfo {
         version: '${top['version'] ?? ''}',
         deviceType: '${top['device_type'] ?? ''}',
         cameraVoice: top['camera_voice'] == true,
+        home: top['home'] == true,
         proof: proofOf(top),
       );
     }
@@ -430,12 +435,15 @@ class DeviceApi {
   bool get needsPairing => flavor == ApiFlavor.top;
   bool get hasRouteApi => flavor == ApiFlavor.top;
 
+  /// where it answered, for what else is asked there (SSH)
+  String get address => _address ?? host;
+
   /// pairing codes are kept per device
   String get deviceKey => pairingKey(info?.dongleId ?? '', host);
 
   Uri uri(String path, [Map<String, String>? query]) => Uri(
         scheme: 'http',
-        host: _address ?? host,
+        host: address,
         port: port,
         path: path,
         queryParameters: (query == null || query.isEmpty) ? null : query,
@@ -475,7 +483,7 @@ class DeviceApi {
     }
     // one that doesn't prove it now wouldn't later either (behind a router that changes its address, say): confirmed each time, then
     final proves = key != null && (_answerer?.provenWith(key) ?? false);
-    await PairingStore.save(deviceKey, code, address: _address ?? host, key: proves ? key : null, keyless: proof == null);
+    await PairingStore.save(deviceKey, code, address: address, key: proves ? key : null, keyless: proof == null);
   }
 
   /// [text], from a player that has the code in the video's address (_manifest), without it
@@ -574,6 +582,36 @@ class DeviceApi {
       if (e.unpaired) return false;
       rethrow;
     }
+  }
+
+  // the first page, and SSH: on a TOP that has them (top.home)
+  bool get hasHomeApi => info?.home ?? false;
+
+  Future<HomeStatus> homeStatus() async => _read(await _json('GET', '/api/home'), HomeStatus.fromJson);
+
+  /// openpilot kept off with the car on, as "Go Offroad" on the device. Refused while it steers
+  Future<HomeStatus> setOffroadMode(bool enabled) async =>
+      _read(await _json('POST', '/api/home/offroad_mode', body: {'enabled': enabled}), HomeStatus.fromJson);
+
+  /// how it is with this phone's public key on the device
+  Future<SshStatus> sshStatus(String key) async => _read(await _json('POST', '/api/ssh/key', body: {'key': key}), SshStatus.fromJson);
+
+  /// asks for [key] to be allowed, by somebody at the device
+  Future<SshStatus> requestSsh(String key, String name) async =>
+      _read(await _json('POST', '/api/ssh/request', body: {'key': key, 'name': name}), SshStatus.fromJson);
+
+  Future<void> forgetSsh(String key) async => _json('POST', '/api/ssh/forget', body: {'key': key});
+
+  /// the key that the device's SSH server has, which it proved to be the paired device with. No other one is connected to
+  Future<String> sshHostKey() async {
+    final nonce = newNonce();
+    final data = await _json('POST', '/api/ssh/host', body: {'nonce': nonce});
+    final hostKey = data is Map ? data['host_key'] : null, proof = data is Map ? data['proof'] : null;
+    final key = await PairingStore.loadKey(deviceKey);
+    if (hostKey is! String || key == null || proof != sshHostProof(key, nonce, hostKey)) {
+      throw ApiException(403, T.sshUnproven, code: 'ssh_unproven');
+    }
+    return hostKey;
   }
 
   // navigation: TOP only, 404 from TOP versions before it

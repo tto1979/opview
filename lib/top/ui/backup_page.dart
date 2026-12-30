@@ -1,0 +1,282 @@
+// the device's settings kept on this phone, and put back (settings_backup.dart): what would change is shown first
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/home_status.dart';
+import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/downloader.dart';
+import 'package:opview/top/services/phone_files.dart';
+import 'package:opview/top/services/settings_backup.dart';
+import 'package:opview/top/ui/device_state.dart';
+import 'package:opview/top/ui/route_page.dart' show downloadsSnackBar;
+
+String _when(DateTime time) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${time.year}-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
+}
+
+class BackupPage extends StatefulWidget {
+  final DeviceState state;
+
+  const BackupPage({super.key, required this.state});
+
+  @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  List<SettingsBackup>? _backups;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_show(BackupStore.load()));
+  }
+
+  Future<void> _show(Future<List<SettingsBackup>> backups) async {
+    final now = await backups;
+    if (mounted) setState(() => _backups = now);
+  }
+
+  void _say(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// as the device has them now, not as they were when the page before was opened
+  Future<void> _backUp() async {
+    setState(() => _saving = true);
+    final state = widget.state;
+    await state.load();
+    final sections = state.sections;
+    if (state.error == null && sections != null) {
+      final info = state.api.info;
+      final backup =
+          SettingsBackup.of(sections, time: DateTime.now(), device: deviceModel(info?.deviceType ?? ''), version: info?.version ?? '');
+      await _show(BackupStore.add(backup));
+      _say(T.backupDone(backup.settings.length));
+    } else {
+      _say(state.error ?? T.networkError);
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _open(SettingsBackup backup) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RestorePage(state: widget.state, backup: backup)));
+
+  Future<void> _fromFile() async {
+    try {
+      final picked = await pickFile();
+      if (picked == null) return;
+      final backup =
+          await picked.file.length() > largestBackup ? null : SettingsBackup.fromFile(await picked.file.readAsBytes());
+      await picked.file.delete();
+      if (backup == null) {
+        _say(T.backupNotOne);
+      } else if (mounted) {
+        await _open(backup);
+      }
+    } catch (_) {
+      _say(T.backupNotRead);
+    }
+  }
+
+  Future<void> _toFile(SettingsBackup backup) async {
+    final when = _when(backup.time).replaceAll(':', '').replaceAll(' ', '_');
+    try {
+      final saved = await saveFile('topview_settings_$when.json', backup.toFile());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(downloadsSnackBar(T.downloaded(saved)));
+    } on DownloadException catch (e) {
+      _say(e.message);
+    }
+  }
+
+  Future<void> _delete(SettingsBackup backup) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(T.backupDelete),
+        content: Text(_when(backup.time)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(T.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(T.delete)),
+        ],
+      ),
+    );
+    if (sure == true) await _show(BackupStore.remove(backup));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final backups = _backups;
+    return Scaffold(
+      appBar: AppBar(title: Text(T.backup), toolbarHeight: 48),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+              Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Text(T.backupWhat)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(spacing: 12, runSpacing: 8, children: [
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _backUp,
+                    icon: const Icon(Icons.save_outlined, size: 20),
+                    label: Text(T.backupNow),
+                  ),
+                  if (canPickFiles)
+                    OutlinedButton.icon(
+                      onPressed: _fromFile,
+                      icon: const Icon(Icons.file_open_outlined, size: 20),
+                      label: Text(T.backupFromFile),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              if (backups != null && backups.isEmpty)
+                Padding(padding: const EdgeInsets.all(24), child: Text(T.backupNone, textAlign: TextAlign.center)),
+              for (final backup in backups ?? const <SettingsBackup>[])
+                ListTile(
+                  leading: const Icon(Icons.settings_backup_restore),
+                  title: Text(_when(backup.time)),
+                  subtitle: Text([
+                    [backup.device, if (backup.version.isNotEmpty) 'TOP ${backup.version}'].where((s) => s.isNotEmpty).join(' · '),
+                    T.backupCount(backup.settings.length),
+                  ].where((s) => s.isNotEmpty).join('\n')),
+                  onTap: () => _open(backup),
+                  trailing: PopupMenuButton<VoidCallback>(
+                    onSelected: (action) => action(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: () => _open(backup), child: Text(T.restore)),
+                      if (FileDownloader.available) PopupMenuItem(value: () => _toFile(backup), child: Text(T.backupToFile)),
+                      PopupMenuItem(value: () => _delete(backup), child: Text(T.delete)),
+                    ],
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// what a backup would change on the device, each to be left out, and how it went
+class RestorePage extends StatefulWidget {
+  final DeviceState state;
+  final SettingsBackup backup;
+
+  const RestorePage({super.key, required this.state, required this.backup});
+
+  @override
+  State<RestorePage> createState() => _RestorePageState();
+}
+
+class _RestorePageState extends State<RestorePage> {
+  final _except = <String>{};
+  int? _done; // while it's being put back: how many are
+  Restored? _result;
+
+  Future<void> _restore() async {
+    final state = widget.state;
+    if (!state.home.offroad) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.notWhileDriving)));
+      return;
+    }
+    setState(() => _done = 0);
+    final result = await restoreSettings(
+      widget.backup,
+      except: _except,
+      now: () => state.sections ?? const <SettingSection>[],
+      put: state.set,
+      progress: (done) {
+        if (mounted) setState(() => _done = done);
+      },
+    );
+    await state.refresh();
+    if (mounted) {
+      setState(() {
+        _done = null;
+        _result = result;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: _done == null, // halfway it's neither the one nor the other
+        child: Scaffold(
+          appBar: AppBar(title: Text(T.restore), toolbarHeight: 48),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListenableBuilder(listenable: widget.state, builder: (context, _) => _body(context)),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _body(BuildContext context) {
+    final theme = Theme.of(context), result = _result, done = _done;
+    if (done != null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(T.restoring(done)),
+        ]),
+      );
+    }
+    final changes = result?.left ?? widget.backup.changes(widget.state.sections ?? const []);
+    final can = [for (final c in changes) if (c.cannot == null) c];
+    final cannot = [for (final c in changes) if (c.cannot != null) c];
+    final chosen = can.where((c) => !_except.contains(c.item.key)).length;
+    return Column(children: [
+      Expanded(
+        child: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              result != null
+                  ? T.restored(result.changed)
+                  : changes.isEmpty
+                      ? T.restoreNothing
+                      : T.restoreWhat(_when(widget.backup.time)),
+              style: result != null ? theme.textTheme.titleMedium : null,
+            ),
+          ),
+          for (final c in can)
+            CheckboxListTile(
+              value: !_except.contains(c.item.key),
+              onChanged: (on) => setState(() => on == true ? _except.remove(c.item.key) : _except.add(c.item.key)),
+              title: Text(c.item.title),
+              subtitle: Text('${c.from}  →  ${c.to}'),
+            ),
+          if (cannot.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(T.restoreCannot, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+            ),
+            for (final c in cannot)
+              ListTile(
+                title: Text(c.item.title),
+                subtitle: Text('${c.from}  →  ${c.to}\n${c.cannot}'),
+              ),
+          ],
+        ]),
+      ),
+      if (result == null && can.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(onPressed: chosen == 0 ? null : _restore, child: Text(T.restoreCount(chosen))),
+          ),
+        ),
+    ]);
+  }
+}

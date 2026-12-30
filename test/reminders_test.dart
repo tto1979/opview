@@ -21,8 +21,8 @@ import 'package:opview/top/onroad/top_hud.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/theme.dart';
-import 'package:opview/top/ui/settings_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'all_settings.dart';
 import 'app_fonts.dart';
 import 'fixed_reminders.dart';
 
@@ -229,7 +229,7 @@ void main() {
             ]
           }), 200, headers: {'content-type': 'application/json; charset=utf-8'})))
         ..info = DeviceInfo.fromInit({'isOffroad': false});
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+      await tester.pumpWidget(MaterialApp(home: AllSettings(api: api)));
       await tester.pumpAndSettle();
     }
 

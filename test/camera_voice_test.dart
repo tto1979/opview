@@ -287,7 +287,7 @@ void main() {
         ..on = on;
       await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: DevicePage(language: 'en', connectedApi: device.api())));
       await settle(tester);
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.widgetWithText(ListTile, 'OSM'));
       await settle(tester);
       expect(find.text('Camera voice'), findsOneWidget);
       expect(find.text('Use this phone\'s Taiwanese voice'), has && on ? findsOneWidget : findsNothing);

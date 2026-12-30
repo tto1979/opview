@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:opview/top/api/answers.dart';
 import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/home_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,7 +36,7 @@ Future<bool> ensurePaired(BuildContext context, DeviceApi api, {bool Function()?
 /// "C3X · 192.168.43.1", and its dongle id: as the device says it, which any other could too
 String _who(DeviceApi api) {
   final info = api.info;
-  final kind = switch (info?.deviceType) { 'tici' => 'C3', 'tizi' => 'C3X', 'mici' => 'C4', _ => '' };
+  final kind = deviceModel(info?.deviceType ?? '');
   final dongle = plainLine(info?.dongleId ?? '');
   return ['${kind.isEmpty ? '' : '$kind · '}${api.host}', if (dongle.isNotEmpty) 'Dongle ID: $dongle'].join('\n');
 }

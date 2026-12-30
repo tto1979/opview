@@ -1,204 +1,69 @@
-// device settings in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
+// one of the settings' sections, in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
 // names, descriptions and why something can't be changed now come translated from the device
-// at the end topview's own ones (the stop-and-go reminders), and the app's version and the device's, copied with a tap (to
-// report a problem)
 
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:opview/top/api/device_api.dart';
+import 'package:opview/top/api/home_status.dart';
 import 'package:opview/top/l10n.dart';
-import 'package:opview/top/onroad/stop_go.dart';
-import 'package:opview/top/services/reminders.dart';
-import 'package:opview/top/version.dart';
+import 'package:opview/top/ui/device_state.dart';
 import 'package:opview/top/ui/freeway_reminders.dart';
 
-class SettingsView extends StatefulWidget {
-  final DeviceApi api;
-  final VoidCallback onUnpaired;
-
-  /// to the software update's page
-  final VoidCallback? onUpdate;
+class SectionPage extends StatefulWidget {
+  final DeviceState state;
+  final String title; // the section's, by which it's found again when the settings are loaded anew
 
   /// the speed camera's words in this phone's voice, null on a device without it
   final VoidCallback? onCameraVoice;
 
-  const SettingsView({super.key, required this.api, required this.onUnpaired, this.onUpdate, this.onCameraVoice});
+  const SectionPage({super.key, required this.state, required this.title, this.onCameraVoice});
 
   @override
-  State<SettingsView> createState() => _SettingsViewState();
+  State<SectionPage> createState() => _SectionPageState();
 }
 
-class _SettingsViewState extends State<SettingsView> {
-  List<SettingSection>? _sections;
-  String? _error;
-  final _busy = <String>{};
+class _SectionPageState extends State<SectionPage> {
   final _expanded = <String>{};
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  int _look = 0;
-
-  Future<void> _load() async {
-    final look = ++_look; // the newest answer counts: one asked for before a setting was changed can come after it
-    try {
-      final sections = await widget.api.settings();
-      if (!mounted || look != _look) return;
-      setState(() {
-        _sections = sections;
-        _error = null;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.unpaired) {
-        widget.onUnpaired();
-        return;
-      }
-      if (look != _look) return;
-      setState(() => _error = e.status == 0 ? T.networkError : e.message);
-    }
-  }
+  DeviceState get _state => widget.state;
 
   Future<void> _set(SettingItem item, dynamic value) async {
-    setState(() => _busy.add(item.key));
-    try {
-      await widget.api.setParam(item.key, value);
-      await _load(); // other settings can change with this one (e.g. NNFF and lag learning)
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.unpaired) {
-        widget.onUnpaired();
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.status == 0 ? T.networkError : e.message)));
-    } finally {
-      if (mounted) setState(() => _busy.remove(item.key));
-    }
+    final why = await _state.set(item, value);
+    if (why != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
   }
-
-  /// how the device's freeway traffic goes: there while it's on, the last of its settings
-  static const _freewayStatus = 'FreewayTrafficStatus';
-  bool get _freewayOn => _sections?.any((s) => s.items.any((i) => i.key == _freewayStatus)) ?? false;
 
   @override
-  Widget build(BuildContext context) {
-    final sections = _sections;
-    if (sections == null) {
-      if (_error == null) return const Center(child: CircularProgressIndicator());
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(T.loadFailed(_error!)),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () {
-                setState(() => _error = null);
-                _load();
-              },
-              child: Text(T.retry),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.title), toolbarHeight: 48),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListenableBuilder(
+                listenable: _state,
+                builder: (context, _) => RefreshIndicator(
+                  onRefresh: _state.load,
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [
+                      for (final item in _state.section(widget.title)?.items ?? const <SettingItem>[]) ...[
+                        _item(item),
+                        if (item.key == freewayStatus) const FreewayReminders(),
+                        if (item.key == 'SpeedCameraVoice' && item.value == true && widget.onCameraVoice != null)
+                          ListTile(title: Text(T.cameraVoiceChange), trailing: const Icon(Icons.chevron_right), onTap: widget.onCameraVoice),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ],
+          ),
         ),
       );
-    }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          for (final section in sections) ...[
-            _title(section.title),
-            for (final item in section.items) ...[
-              _item(item),
-              if (item.key == _freewayStatus) const FreewayReminders(),
-              if (item.key == 'SpeedCameraVoice' && item.value == true && widget.onCameraVoice != null)
-                ListTile(title: Text(T.cameraVoiceChange), trailing: const Icon(Icons.chevron_right), onTap: widget.onCameraVoice),
-            ],
-          ],
-          _title(T.reminders),
-          ListenableBuilder(listenable: Reminders.instance, builder: (context, _) => _reminders()),
-          _title(T.software),
-          if (widget.onUpdate != null)
-            ListTile(title: Text(T.update), trailing: const Icon(Icons.chevron_right), onTap: widget.onUpdate),
-          ..._versions(),
-        ],
-      ),
-    );
-  }
-
-  Widget _title(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
-        ),
-      );
-
-  /// the ones that need another are there with it on
-  Widget _reminders() {
-    final settings = Reminders.instance;
-    Widget toggle(String title, String hint, bool value, ValueChanged<bool> onChanged) =>
-        SwitchListTile(title: Text(title), subtitle: Text(hint), value: value, onChanged: onChanged);
-    Widget listen(String title, Reminder reminder) => OutlinedButton.icon(
-          onPressed: () => settings.play(reminder),
-          icon: const Icon(Icons.volume_up, size: 18),
-          label: Text(title),
-        );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        toggle(T.remindersShown, T.remindersShownHint, settings.shown, (on) => settings.shown = on),
-        if (settings.canSound && settings.shown)
-          toggle(T.reminderSound, T.reminderSoundHint, settings.sound, (on) => settings.sound = on),
-        if (settings.sounds) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Wrap(spacing: 12, runSpacing: 4, children: [
-              listen(T.leadMoved, Reminder.leadMoved),
-              listen(T.greenLight, Reminder.greenLight),
-            ]),
-          ),
-        ],
-        toggle(T.reminderTimer, T.reminderTimerHint, settings.timer, (on) => settings.timer = on),
-        if (settings.sounds || _freewayOn && settings.freewaySounds)
-          toggle(T.reminderBackground, T.reminderBackgroundHint, settings.background, (on) => settings.background = on),
-        if (settings.backgroundBlocked)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-              Text(T.reminderBackgroundOff, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              OutlinedButton(onPressed: settings.openNotificationSettings, child: Text(T.notificationSettings)),
-            ]),
-          ),
-      ],
-    );
-  }
-
-  List<Widget> _versions() {
-    final device = widget.api.info?.version ?? ''; // '': not TOP
-    final versions = [('topview', appVersion), if (device.isNotEmpty) (T.deviceTop, device)];
-
-    Future<void> copy() async {
-      await Clipboard.setData(ClipboardData(text: [for (final (name, version) in versions) '$name: $version'].join('\n')));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.versionsCopied)));
-    }
-
-    return [
-      for (final (name, version) in versions)
-        ListTile(title: Text(name), subtitle: Text(version), trailing: const Icon(Icons.copy, size: 20), onTap: copy),
-    ];
-  }
 
   Widget _item(SettingItem item) {
     final theme = Theme.of(context);
-    final canChange = item.enabled && !_busy.contains(item.key);
+    final canChange = item.enabled && !_state.busy.contains(item.key);
     final description = htmlToText(item.description);
     final expanded = _expanded.contains(item.key);
 
@@ -247,10 +112,11 @@ class _SettingsViewState extends State<SettingsView> {
           trailing = _spinner(item, canChange);
         }
       case 'select_item':
-        trailing = _valueText(item.value);
+        final label = item.key == 'CarModel' ? carLabel : null;
+        trailing = _valueText(label == null ? item.value : label('${item.value}'));
         if (canChange) {
           onTap = () async {
-            final picked = await showSearchPicker(context, item.title, item.options, '${item.value}');
+            final picked = await showSearchPicker(context, item.title, item.options, '${item.value}', label: label);
             if (picked != null && picked != '${item.value}') _set(item, picked);
           };
         }
@@ -290,7 +156,7 @@ class _SettingsViewState extends State<SettingsView> {
       subtitle: subtitle.isEmpty
           ? null
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: subtitle),
-      trailing: _busy.contains(item.key)
+      trailing: _state.busy.contains(item.key)
           ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
           : trailing,
       onTap: onTap,
@@ -385,11 +251,14 @@ class _SettingsViewState extends State<SettingsView> {
   }
 }
 
-/// long option lists (the car model): a dialog with a search box
-Future<String?> showSearchPicker(BuildContext context, String title, List<String> options, String current) {
+/// an option of CarModel as it's shown
+String carLabel(String option) => option == carNotPicked ? T.carAuto : carTitle(option);
+
+/// long option lists (the car model): a dialog with a search box. [label]: an option as it's shown
+Future<String?> showSearchPicker(BuildContext context, String title, List<String> options, String current, {String Function(String option)? label}) {
   return showDialog<String>(
     context: context,
-    builder: (context) => _SearchPicker(title: title, options: options, current: current),
+    builder: (context) => _SearchPicker(title: title, options: options, current: current, label: label ?? (option) => option.replaceAll('_', ' ')),
   );
 }
 
@@ -397,8 +266,9 @@ class _SearchPicker extends StatefulWidget {
   final String title;
   final List<String> options;
   final String current;
+  final String Function(String option) label;
 
-  const _SearchPicker({required this.title, required this.options, required this.current});
+  const _SearchPicker({required this.title, required this.options, required this.current, required this.label});
 
   @override
   State<_SearchPicker> createState() => _SearchPickerState();
@@ -407,12 +277,10 @@ class _SearchPicker extends StatefulWidget {
 class _SearchPickerState extends State<_SearchPicker> {
   String _query = '';
 
-  static String _label(String option) => option.replaceAll('_', ' ');
-
   @override
   Widget build(BuildContext context) {
     final query = _query.toLowerCase().replaceAll('_', ' ');
-    final filtered = widget.options.where((o) => _label(o).toLowerCase().contains(query)).toList();
+    final filtered = widget.options.where((o) => widget.label(o).toLowerCase().contains(query) || o.toLowerCase().replaceAll('_', ' ').contains(query)).toList();
     final size = MediaQuery.of(context).size;
     return Dialog(
       child: SizedBox(
@@ -444,7 +312,7 @@ class _SearchPickerState extends State<_SearchPicker> {
                 itemCount: filtered.length,
                 itemBuilder: (context, i) => ListTile(
                   dense: true,
-                  title: Text(_label(filtered[i])),
+                  title: Text(widget.label(filtered[i])),
                   selected: filtered[i] == widget.current,
                   onTap: () => Navigator.pop(context, filtered[i]),
                 ),

@@ -78,11 +78,11 @@ class T {
   static String get watchedElsewhere => _t('另一支手機正在看即時畫面', 'Another phone has the live view');
   static String get watchHere => _t('改在這支手機看', 'Watch on this phone');
   static String get livePairing => _t('即時畫面需要配對碼', 'The live view needs the pairing code');
-  static String get software => _t('軟體', 'Software');
   static String get deviceTop => _t('裝置上的 TOP', 'TOP on the device');
 
   // software updates (update_prompt.dart, update_page.dart)
   static String get update => _t('軟體更新', 'Software update');
+  static String get updateTab => _t('更新', 'Update');
   static String get updateFound => _t('有新版 TOP', 'A new TOP is out');
   static String updateFrom(String version) => _t('車機目前是 $version', 'The device has $version');
   static String get updateAgain => _t('這版 TOP 有更新', 'This TOP was updated');
@@ -178,7 +178,8 @@ class T {
   static String get standing => _t('停等', 'Stopped');
   static String get leadMoved => _t('前車已起步', 'Car ahead moved');
   static String get greenLight => _t('可能綠燈了', 'Green light?');
-  static String get reminders => _t('提醒（只存在這支手機）', 'Reminders (kept on this phone)');
+  static String get reminders => _t('提醒（這支手機）', 'Reminders (this phone)');
+  static String get remindersWhat => _t('起步提醒、停等計時、提醒音、背景執行', 'Stop-and-go reminders, time stopped, sound, behind other apps');
   static String get remindersShown => _t('起步提醒', 'Stop-and-go reminders');
   static String get remindersShownHint => _t(
       '停等時前車開走，或前方淨空（多半是轉綠燈）時，在即時畫面上提醒。openpilot 控制中不提醒。只是輔助，起步前請自己確認號誌和路況。',
@@ -530,6 +531,108 @@ class T {
       'The phone couldn\'t speak it: try again, or another voice. The device keeps the voice it had.');
   static String get voiceMissing => _t('這支手機現在不能唸中文：車速驟降改用提示音，其他路況不唸。請到手機設定的「文字轉語音」安裝或選用有中文語音的引擎。',
       'This phone can\'t speak English now: a drop in speed has a sound instead, the rest isn\'t said. Install a voice for it in the phone\'s text-to-speech settings.');
+  // the first page (home_view.dart)
+  static String get comma => _t('、', ', ');
+  static String get on => _t('開', 'On');
+  static String get off => _t('關', 'Off');
+  static String get delete => _t('刪除', 'Delete');
+  static String get close => _t('關閉', 'Close');
+  static String get copied => _t('已複製', 'Copied');
+  static String get carAuto => _t('自動辨識', 'Found by itself');
+  static String get carUnknown => _t('還沒辨識車型', 'No car found yet');
+  static String get onlineParked => _t('在線 · 停車中', 'Online · parked');
+  static String get onlineDriving => _t('在線 · 行駛中', 'Online · driving');
+  static String get offroadModeOn => _t('離線模式', 'Kept offline');
+  static String get deviceAway => _t('沒有連線', 'Not connected');
+  static String get goOffline => _t('切為離線', 'Go offline');
+  static String get goOnline => _t('切回在線', 'Go online');
+  static String get goOfflineWhat => _t('openpilot 會停止運作，車子發動著也不會啟動，直到你切回在線，或車機重新開機。',
+      'openpilot stops, and doesn\'t start with the car on either, until you go back online or the device restarts.');
+  static String get goOnlineWhat => _t('車子發動著的話，openpilot 會馬上啟動。', 'With the car on, openpilot starts right away.');
+  static String get offroadEngaged => _t('openpilot 正在控制方向，請先解除再切換。', 'openpilot is steering: disengage it first.');
+  static String get homeNeedsTop => _t('車機的 TOP 還沒有這個功能，請先更新 TOP。', 'The TOP on the device doesn\'t have this yet: update it first.');
+  static String get notWhileDriving => _t('行駛中不能操作，請停車熄火後再試。', 'Not while driving: turn the car off first.');
+  static String get carPhoto => _t('換成自己的照片', 'Use a photo of yours');
+  static String get carPhotoOther => _t('換一張照片', 'Another photo');
+  static String get carPhotoNone => _t('改回插圖', 'The drawing again');
+  static String get carPhotoFailed => _t('這張照片讀不出來，請換一張。', 'That photo can\'t be read: try another one.');
+
+  // the terminal and the files: this phone's key on the device (ssh_gate.dart)
+  static String get sshFirst => _t('第一次使用，要在車機上允許這支手機', 'The first time, this phone has to be allowed on the device');
+  static String get sshFirstWhat => _t(
+      '這支手機會用自己的金鑰連線，不用密碼。私鑰只留在手機，送到車機的是公鑰。\n\n允許之後，這支手機的 topview 可以操作車機上的所有檔案和指令，請只允許自己的手機。',
+      'The phone connects with a key of its own, without a password. The private half stays on the phone, the device gets the public one.\n\n'
+          'Once allowed, topview on this phone can reach all of the device\'s files and run any command there: only allow your own phone.');
+  static String get sshAsk => _t('請車機允許', 'Ask the device');
+  static String get sshAllow => _t('請到車機上按「允許」', 'Allow it on the device');
+  static String get sshAllowHow => _t(
+      '先把車子熄火，確認車機顯示的代碼跟上面一樣：\n\n• C3／C3X：設定 → T.O.P，最上面的「手機 SSH」，按「允許」\n• C4：TOP 設定裡的「允許手機 SSH」，點進去滑動\n\n代碼不一樣就不要允許。10 分鐘內有效。',
+      'With the car off, check that the device shows the code above:\n\n• C3/C3X: Settings, T.O.P, "SSH from the Phone" at the top, ALLOW\n'
+          '• C4: "allow phone SSH" in the TOP settings, then slide\n\nDon\'t allow it when the code is another one. Good for 10 minutes.');
+  static String get sshConnecting => _t('SSH 連線中…', 'Connecting over SSH…');
+  static String get sshOnroad => _t('行駛中不能允許新的手機，請停車熄火後再試。', 'A phone can\'t be allowed while driving: turn the car off first.');
+  static String get sshBusy => _t('車機正在等另一支手機的允許。先在車機上處理，或等 10 分鐘後再試。',
+      'The device is asking about another phone: answer that one there first, or try again in 10 minutes.');
+  static String get sshOff => _t('車機的 SSH 關著。請在車機的「設定 → 開發人員」打開 SSH。', 'SSH is off on the device: turn it on there under Settings, Developer.');
+  static String get sshStarting => _t('車機的 SSH 還沒準備好，請稍等幾秒再試。', 'SSH on the device isn\'t ready yet: try again in a few seconds.');
+  static String get sshNoAnswer => _t('連不到車機的 SSH。請確認手機和車機在同一個網路，車機的 SSH 有打開。',
+      'The device\'s SSH doesn\'t answer. Check that both are on the same network, and that SSH is on.');
+  static String get sshRefused => _t('車機不接受這支手機的金鑰。請重試，並在車機上再允許一次。', 'The device doesn\'t take this phone\'s key: try again, and allow it there once more.');
+  static String get sshUnproven => _t('無法確認這是你配對過的車機，所以沒有連線。請到首頁右上角選單「重新配對」後再試。',
+      'This couldn\'t be proved to be the device you paired with, so it wasn\'t connected to. Pair again (the menu at the top of the first page) and retry.');
+  static String get sshLost => _t('SSH 連線結束了', 'The SSH connection has ended');
+  static String get terminalCopyHow => _t('先長按並拖曳選取文字，再按複製', 'Long-press and drag over the text first, then copy');
+
+  // the device's files (files_page.dart)
+  static String get files => _t('檔案', 'Files');
+  static String get places => _t('常用位置', 'Places');
+  static String get folderEmpty => _t('這個資料夾是空的', 'This folder is empty');
+  static String get isLink => _t('連結', 'link');
+  static String get upload => _t('上傳', 'Upload');
+  static String get overwrite => _t('覆蓋', 'Overwrite');
+  static String uploadTo(String path) => _t('上傳到 $path', 'To $path');
+  static String get uploadOver => _t('那裡已經有同名的檔案，會被蓋掉。', 'There\'s a file of that name already: it\'s replaced.');
+  static String uploading(String name) => _t('上傳 $name', 'Uploading $name');
+  static String uploaded(String path) => _t('已上傳到 $path', 'Uploaded to $path');
+  static String get counting => _t('計算大小…', 'Counting…');
+  static String deleting(String name) => _t('刪除 $name', 'Deleting $name');
+  static String deleteWhat(String name) => _t('刪除「$name」？', 'Delete "$name"?');
+  static String folderHas(int files, String size) => _t('裡面有 $files 個檔案${size.isEmpty ? '' : '，共 $size'}', '$files files in it${size.isEmpty ? '' : ', $size'}');
+  static String get deleteForGood => _t('刪除後無法復原。', 'It can\'t be undone.');
+  static String get partOfTop => _t('這是 TOP 的程式或設定檔，改壞了 openpilot 可能無法啟動。', 'This belongs to TOP itself: openpilot may not start without it.');
+  static String cannotDelete(String path) => _t('$path 是車機運作需要的，不能從手機刪除。', 'The device needs $path: it can\'t be deleted from here.');
+  static String get filesDenied => _t('沒有權限', 'Not permitted');
+  static String get filesGone => _t('找不到，可能已經被刪除', 'Not there any more');
+  static String filesFailed(String why) => _t('車機沒有完成：$why', 'The device couldn\'t: $why');
+  static String get fileNotRead => _t('讀不到選擇的檔案', 'The picked file can\'t be read');
+
+  // the settings kept on this phone (backup_page.dart)
+  static String get backup => _t('備份／還原', 'Backup');
+  static String get backupWhat => _t(
+      '把車機上的設定存到這支手機，重灌 TOP 或換車機後可以還原。不包含 Wi-Fi、配對碼、金鑰、離線地圖和行程。存最近 10 份；移除 topview 會一起刪掉，要留久一點請「存成檔案」。',
+      'Keeps the device\'s settings on this phone, to put them back after TOP was installed anew or on another device. Without Wi-Fi, pairing codes, '
+          'keys, offline maps and drives. The last 10 are kept, and are gone with topview: save one as a file to keep it longer.');
+  static String get backupNow => _t('備份現在的設定', 'Back up now');
+  static String get backupFromFile => _t('從檔案還原', 'From a file');
+  static String get backupToFile => _t('存成檔案', 'Save as a file');
+  static String get backupNone => _t('還沒有備份', 'No backups yet');
+  static String backupDone(int count) => _t('已備份 $count 項設定', '$count settings backed up');
+  static String backupCount(int count) => _t('$count 項設定', '$count settings');
+  static String get backupDelete => _t('刪除這份備份？', 'Delete this backup?');
+  static String get backupNotOne => _t('這不是 topview 的設定備份', 'That isn\'t a backup of topview\'s');
+  static String get backupNotRead => _t('讀不到這個檔案', 'That file can\'t be read');
+  static String get backupLocked => _t('現在不能改', 'It can\'t be changed now');
+  static String get backupNoSuchValue => _t('這版 TOP 沒有這個選項', 'This TOP doesn\'t have that choice');
+  static String get backupTurnedBack => _t('車機沒有接受', 'The device didn\'t take it');
+  static String get restore => _t('還原', 'Restore');
+  static String restoreWhat(String when) => _t('跟 $when 的備份不一樣的設定：現在 → 還原後。不想還原的請取消勾選。',
+      'What isn\'t as in the backup of $when: now → then. Untick what should stay.');
+  static String get restoreNothing => _t('車機現在的設定跟這份備份一樣', 'The settings are as in this backup already');
+  static String get restoreCannot => _t('不能還原的', 'Can\'t be restored');
+  static String restoreCount(int count) => _t('還原 $count 項', 'Restore $count');
+  static String restoring(int count) => _t('還原中，已完成 $count 項…', 'Restoring, $count done…');
+  static String restored(int count) => _t('已還原 $count 項設定', '$count settings restored');
+
   static String loadFailed(String e) => _t('讀取失敗：$e', 'Couldn\'t load: $e');
 
   static String fileLabel(String name) {

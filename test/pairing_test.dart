@@ -10,8 +10,8 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/pairing.dart';
-import 'package:opview/top/ui/settings_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'all_settings.dart';
 import 'fake_device.dart';
 
 final _key = 'ab' * 32, _otherKey = 'cd' * 32;
@@ -209,7 +209,7 @@ void main() {
       return http.Response(jsonEncode({'settings': [{'title': 'TOP', 'settings': items}]}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }))
       ..info = DeviceInfo.fromInit({'isOffroad': false});
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+    await tester.pumpWidget(MaterialApp(home: AllSettings(api: api)));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     for (final i in items) {

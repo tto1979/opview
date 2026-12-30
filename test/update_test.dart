@@ -287,8 +287,10 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(const SizedBox()); // a dialog left open too
       await tester.pumpWidget(MaterialApp(
-        home: UpdatePage(
-            api: device.api(), start: start ? UpdateStatus.fromJson(answer()).offer : null, onUpdated: () => updated++, app: app),
+        home: Scaffold(
+          body: UpdateView(
+              api: device.api(), start: start ? UpdateStatus.fromJson(answer()).offer : null, onUpdated: () => updated++, app: app),
+        ),
       ));
       await settle(tester);
       expect(tester.takeException(), isNull);
@@ -529,7 +531,7 @@ void main() {
   });
 
   group('drives & settings', () {
-    testWidgets('asked about once connected, and there in the menu and the settings', (tester) async {
+    testWidgets('asked about once connected, and a tab of its own', (tester) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       tester.view
         ..physicalSize = const Size(393, 873)
@@ -541,19 +543,20 @@ void main() {
         expect(find.text(T.updateFound), findsOneWidget);
         await tester.tap(find.text(T.updateLater));
         await settle(tester);
-        await tester.tap(find.byIcon(Icons.more_vert));
+        // not looked at, not asked for
+        final gets = device.gets;
+        await settle(tester, 40);
+        expect(device.gets, gets);
+        await tester.tap(find.text(T.updateTab));
         await settle(tester);
-        await tester.tap(find.text(T.update));
+        expect(device.gets, greaterThan(gets));
+        expect(find.widgetWithText(FilledButton, T.updateNow), findsOneWidget);
+        // and not any more once it's left
+        await tester.tap(find.text(T.settings));
         await settle(tester);
-        expect(find.byType(UpdatePage), findsOneWidget);
-        await tester.tap(find.byType(BackButton));
-        await settle(tester);
-        await tester.tap(find.text(T.settings).last);
-        await settle(tester);
-        await tester.scrollUntilVisible(find.widgetWithText(ListTile, T.update), 200, scrollable: find.byType(Scrollable).last);
-        await tester.tap(find.widgetWithText(ListTile, T.update));
-        await settle(tester);
-        expect(find.byType(UpdatePage), findsOneWidget);
+        final left = device.gets;
+        await settle(tester, 40);
+        expect(device.gets, left);
         await tester.pumpWidget(const SizedBox());
       }, () => device.client);
     });

@@ -14,7 +14,22 @@ import 'package:opview/top/version.dart';
 const _busy = Duration(seconds: 2); // between two looks at the device: something happens there
 const _quiet = Duration(seconds: 15);
 
-class UpdatePage extends StatefulWidget {
+/// on a page of its own, from the live view
+class UpdatePage extends StatelessWidget {
+  final DeviceApi api;
+  final TopUpdate? start;
+  final String app;
+
+  const UpdatePage({super.key, required this.api, this.start, this.app = appVersionNumber});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(T.update), toolbarHeight: 48),
+        body: SafeArea(child: UpdateView(api: api, start: start, app: app)),
+      );
+}
+
+class UpdateView extends StatefulWidget {
   final DeviceApi api;
 
   /// the driver said yes to this one already
@@ -25,13 +40,16 @@ class UpdatePage extends StatefulWidget {
 
   final String app;
 
-  const UpdatePage({super.key, required this.api, this.start, this.onUpdated, this.app = appVersionNumber});
+  /// it's what's shown. Else the device is only asked while it updates
+  final bool active;
+
+  const UpdateView({super.key, required this.api, this.start, this.onUpdated, this.app = appVersionNumber, this.active = true});
 
   @override
-  State<UpdatePage> createState() => _UpdatePageState();
+  State<UpdateView> createState() => _UpdateViewState();
 }
 
-class _UpdatePageState extends State<UpdatePage> {
+class _UpdateViewState extends State<UpdateView> {
   UpdateStatus? _status;
   String? _error; // of the last look at the device, null when it answered
   bool _missing = false; // 404: a TOP version before it
@@ -50,12 +68,24 @@ class _UpdatePageState extends State<UpdatePage> {
   @override
   void initState() {
     super.initState();
-    wake_lock.setKeepScreenOn(this, true);
+    _stayAwake();
     final start = widget.start;
     if (start == null) {
       _refresh();
     } else {
       _start(start);
+    }
+  }
+
+  @override
+  void didUpdateWidget(UpdateView old) {
+    super.didUpdateWidget(old);
+    if (old.active == widget.active) return;
+    _stayAwake();
+    if (widget.active) {
+      _refresh();
+    } else if (_before == null) {
+      _timer?.cancel();
     }
   }
 
@@ -66,9 +96,15 @@ class _UpdatePageState extends State<UpdatePage> {
     super.dispose();
   }
 
+  void _stayAwake() => wake_lock.setKeepScreenOn(this, widget.active || _before != null);
+
   void _next() {
     _timer?.cancel();
     if (!mounted || _missing || _unpaired) return;
+    if (!widget.active && _before == null) {
+      _stayAwake();
+      return;
+    }
     final status = _status;
     final busy = _before != null || status != null && (status.checking || status.working);
     _timer = Timer(busy ? _busy : _quiet, _refresh);
@@ -116,6 +152,7 @@ class _UpdatePageState extends State<UpdatePage> {
 
   void _answered(UpdateStatus status) {
     _status = status;
+    _missing = false;
     _error = null;
     final before = _before;
     if (before == null) {
@@ -164,22 +201,17 @@ class _UpdatePageState extends State<UpdatePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(T.update), toolbarHeight: 48),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  _title(T.deviceTop),
-                  if (_missing) _note(Icons.info_outline, T.updateNeedsDevice) else ..._device(),
-                  _title(T.topviewPhone),
-                  ..._phone(),
-                ],
-              ),
-            ),
+  Widget build(BuildContext context) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              _title(T.deviceTop),
+              if (_missing) _note(Icons.info_outline, T.updateNeedsDevice) else ..._device(),
+              _title(T.topviewPhone),
+              ..._phone(),
+            ],
           ),
         ),
       );

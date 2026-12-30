@@ -11,8 +11,10 @@ import 'package:http/testing.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/device_page.dart';
-import 'package:opview/top/ui/settings_view.dart';
+import 'package:opview/top/ui/device_state.dart';
+import 'package:opview/top/ui/home_view.dart';
 import 'package:opview/top/version.dart';
+import 'all_settings.dart';
 
 const _deviceVersion = '1.0.0.0 DEV. - 2026.12.17 (Scarab Model)';
 
@@ -38,7 +40,7 @@ void main() {
     );
   });
 
-  testWidgets('two answers on the way: the one asked for last counts', (tester) async {
+  test('two answers on the way: the one asked for last counts', () async {
     final waiting = <Completer<http.Response>>[];
     http.Response settings(String title) => http.Response(
         jsonEncode({
@@ -52,32 +54,35 @@ void main() {
           ],
         }),
         200);
-    final api = DeviceApi('10.0.0.2', client: MockClient((_) => (waiting..add(Completer())).last.future))
+    final api = DeviceApi('10.0.0.2',
+        client: MockClient((req) async =>
+            req.url.path == '/api/settings' ? await (waiting..add(Completer())).last.future : http.Response('{"error": "not found"}', 404)))
       ..info = DeviceInfo.fromInit({'isOffroad': true});
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
-    await tester.pump();
+    final state = DeviceState(api, onUnpaired: () {});
+    addTearDown(state.dispose);
+    await pumpEventQueue();
     waiting[0].complete(settings('at first'));
-    await tester.pumpAndSettle();
-    final refresh = tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh;
-    final before = refresh(), after = refresh();
-    await tester.pump();
+    await pumpEventQueue();
+    expect(state.sections!.single.title, 'at first');
+    final before = state.load(), after = state.load();
+    await pumpEventQueue();
     waiting[2].complete(settings('after'));
-    await tester.pumpAndSettle();
+    await pumpEventQueue();
     waiting[1].complete(settings('before'));
-    await tester.pumpAndSettle();
     await Future.wait([before, after]);
-    expect([for (final t in ['at first', 'before', 'after']) find.text(t).evaluate().length], [0, 0, 1]);
+    expect(state.sections!.single.title, 'after');
   });
 
   /// the settings of a device that answered /api/init with [init]
   Future<void> show(WidgetTester tester, Map<String, dynamic> init) async {
     final api = DeviceApi('10.0.0.2', client: MockClient((_) async => http.Response(jsonEncode({'settings': []}), 200)))
       ..info = DeviceInfo.fromInit(init);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+    await tester.pumpWidget(MaterialApp(home: DevicePage(language: 'en', connectedApi: api)));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text(appVersion), 200); // under topview's own settings
+    // under topview's own settings
+    final list = find.descendant(of: find.byType(HomeView), matching: find.byType(Scrollable)).last;
+    await tester.scrollUntilVisible(find.text(appVersion), 200, scrollable: list);
     await tester.pumpAndSettle();
-    expect(find.text(T.software), findsOneWidget);
     expect(find.text(appVersion), findsOneWidget);
   }
 
@@ -100,7 +105,7 @@ void main() {
       }), 200);
     }))
       ..info = DeviceInfo.fromInit({'isOffroad': true});
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SettingsView(api: api, onUnpaired: () {}))));
+    await tester.pumpWidget(MaterialApp(home: AllSettings(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('50%'), findsOneWidget);
     await tester.drag(find.byType(Slider), const Offset(1000, 0));

@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/device_page.dart';
+import 'package:opview/top/ui/home_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 
 const _jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
@@ -87,26 +88,27 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.byType(NavigationDestination), findsNWidgets(3)); // drives, settings, navigation
-    expect(find.text(T.drives), findsNWidgets(2)); // the page's name on top, and its tab
+    expect([for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label],
+        [T.settings, T.nav, T.drives, T.updateTab]);
+    expect(find.byType(HomeHeader), findsOneWidget); // the car's name on top
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.tune_outlined));
+    await tester.tap(find.byIcon(Icons.video_library_outlined));
     await tester.pumpAndSettle();
-    expect(find.text(T.settings), findsNWidgets(2));
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
+    expect(find.text(T.drives), findsNWidgets(2)); // the page's name on top, and its tab
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 2);
 
     await show(_landscape);
     expect(tester.takeException(), isNull);
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex, 1); // still settings
+    expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex, 2); // still the drives
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
 
     await show(_portrait);
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 2);
     // each tab loaded once: turning the phone kept them (the pages' global key)
     expect(requests.where((p) => p == '/api/routes').length, 1);
     expect(requests.where((p) => p == '/api/settings').length, 1);

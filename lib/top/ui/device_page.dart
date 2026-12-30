@@ -1,5 +1,5 @@
-// drives & settings for the device (TOP's opview API, or dragonpilot's dashy); navigation on TOP
-// landscape: navigation rail on the left, drives / settings on the right; upright (orientation.dart): the tabs at the bottom
+// a device's pages (TOP's opview API, or dragonpilot's dashy): its settings with the car on top (home_view.dart), navigation, drives and
+// updates, the last two of TOP. Upright (orientation.dart) the tabs are at the bottom, in landscape on the left
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -9,16 +9,19 @@ import 'package:opview/top/api/device_identity.dart' show isLocalHost;
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/camera_voice_page.dart';
+import 'package:opview/top/ui/device_state.dart';
+import 'package:opview/top/ui/home_view.dart';
 import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/routes_view.dart';
-import 'package:opview/top/ui/settings_view.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
 
 enum _Phase { needHost, connecting, failed, ready }
+
+enum _Tab { settings, nav, drives, update }
 
 class DevicePage extends StatefulWidget {
   final String? host;
@@ -34,21 +37,27 @@ class DevicePage extends StatefulWidget {
   State<DevicePage> createState() => _DevicePageState();
 }
 
-class _DevicePageState extends State<DevicePage> {
+class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   final _ipController = TextEditingController();
   DeviceApi? _api;
   _Phase _phase = _Phase.needHost;
   String _error = '';
-  int _tab = 0;
+  DeviceState? _state; // while it's ready
+  _Tab _tab = _Tab.settings;
+  int _run = 0; // another one once the device has another TOP: the other tabs are loaded anew
+  bool _updateOpened = false; // its tab is there from then on
+  (int, TopUpdate?) _update = (0, null); // the driver said yes to one: started on the update's tab
   final _pagesKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final connected = widget.connectedApi;
     if (connected != null) {
       _api = connected;
       _phase = _Phase.ready;
+      _state = DeviceState(connected, onUnpaired: _repair);
       _ipController.text = connected.host;
       return;
     }
@@ -58,13 +67,19 @@ class _DevicePageState extends State<DevicePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _state?.watched = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _state?.dispose();
     _api?.close();
     _ipController.dispose();
     super.dispose();
   }
 
   Future<void> _connect(String host) async {
+    _leave();
     _api?.close();
     final api = DeviceApi(host, language: widget.language);
     setState(() {
@@ -86,9 +101,14 @@ class _DevicePageState extends State<DevicePage> {
         return;
       }
       if (!mounted || _api != api) return;
-      setState(() => _phase = _Phase.ready);
+      setState(() {
+        _phase = _Phase.ready;
+        _state = DeviceState(api, onUnpaired: _repair);
+        _updateOpened = false;
+        _update = (0, null);
+      });
       unawaited(offerUpdate(context, api,
-          onUpdate: (update) => _openUpdate(api, start: update),
+          onUpdate: _startUpdate,
           // not over a drive that's being watched, or anything else opened meanwhile
           stillWanted: () => mounted && _api == api && _phase == _Phase.ready && ModalRoute.of(context)?.isCurrent == true));
     } on ApiException catch (e) {
@@ -110,27 +130,54 @@ class _DevicePageState extends State<DevicePage> {
   void _fail(DeviceApi api, String error) {
     if (!mounted || _api != api) return;
     setState(() {
+      _leave();
       _phase = _Phase.failed;
       _error = error;
     });
+  }
+
+  /// the device isn't there any more, or not as the one it was
+  void _leave() {
+    _state?.dispose();
+    _state = null;
   }
 
   /// the device's code changed (or was reset): forget ours and pair again
   Future<void> _repair() async {
     final api = _api;
     if (api == null || _phase != _Phase.ready) return; // another tab already said so: one dialog
-    setState(() => _phase = _Phase.connecting);
+    final here = ModalRoute.of(context);
+    if (here != null && !here.isCurrent) Navigator.popUntil(context, (route) => route == here); // a page of this device's
+    setState(() {
+      _leave();
+      _phase = _Phase.connecting;
+    });
     await api.forgetCode();
     if (mounted) _connect(api.host);
   }
 
-  Future<void> _openUpdate(DeviceApi api, {TopUpdate? start}) async {
-    var updated = false;
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => UpdatePage(api: api, start: start, onUpdated: () => updated = true)),
-    );
-    if (updated && mounted && _api == api) _connect(api.host); // its settings are the new one's
+  void _startUpdate(TopUpdate update) => setState(() {
+        _tab = _Tab.update;
+        _updateOpened = true;
+        _update = (_update.$1 + 1, update);
+      });
+
+  /// the device has another TOP: what the other tabs show is asked for again. The update's own goes on
+  Future<void> _updated(DeviceApi api) async {
+    try {
+      await api.connect();
+      if (!mounted || _api != api) return;
+      if (!await ensurePaired(context, api, stillWanted: () => mounted && _api == api)) {
+        _fail(api, T.pairingTitle);
+        return;
+      }
+    } on ApiException {
+      return; // it was there a moment ago: the tabs find out for themselves
+    }
+    if (!mounted || _api != api) return;
+    unawaited(_state?.load());
+    unawaited(_state?.refresh());
+    setState(() => _run++);
   }
 
   void _submitHost() {
@@ -207,63 +254,75 @@ class _DevicePageState extends State<DevicePage> {
     );
   }
 
+  void _show(_Tab tab) => setState(() {
+        _tab = tab;
+        if (tab == _Tab.update) _updateOpened = true;
+      });
+
   Widget _ready() {
-    final api = _api!;
-    final offroad = api.info?.isOffroad ?? true;
-    final tabs = api.hasNavApi ? 3 : 2;
-    final tab = _tab < tabs ? _tab : 0; // a device without navigation after one with it
-    final destinations = [
-      (Icons.video_library_outlined, Icons.video_library, T.drives),
-      (Icons.tune_outlined, Icons.tune, T.settings),
-      if (api.hasNavApi) (Icons.navigation_outlined, Icons.navigation, T.nav),
+    final api = _api!, state = _state!;
+    final tabs = [
+      (_Tab.settings, Icons.tune_outlined, Icons.tune, T.settings),
+      if (api.hasNavApi) (_Tab.nav, Icons.navigation_outlined, Icons.navigation, T.nav),
+      (_Tab.drives, Icons.video_library_outlined, Icons.video_library, T.drives),
+      if (api.hasUpdateApi) (_Tab.update, Icons.system_update_outlined, Icons.system_update, T.updateTab),
     ];
+    final at = tabs.indexWhere((t) => t.$1 == _tab), index = at < 0 ? 0 : at; // a device without navigation after one with it
+    final tab = tabs[index].$1;
     // the same element in both layouts (a global key): turning the phone keeps the loaded drives, settings and searches
     final pages = IndexedStack(
       key: _pagesKey,
-      index: tab,
+      index: index,
       children: [
-        RoutesView(api: api, onUnpaired: _repair),
-        SettingsView(
-          api: api,
-          onUnpaired: _repair,
-          onUpdate: api.hasUpdateApi ? () => _openUpdate(api) : null,
-          onCameraVoice: api.hasCameraVoice
-              ? () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CameraVoicePage(api: api)))
-              : null,
-        ),
-        if (api.hasNavApi) NavView(api: api, onUnpaired: _repair),
+        for (final (tab, _, _, _) in tabs)
+          switch (tab) {
+            _Tab.settings => HomeView(
+                state: state,
+                onCameraVoice: api.hasCameraVoice
+                    ? () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CameraVoicePage(api: api)))
+                    : null,
+              ),
+            _Tab.nav => NavView(key: ValueKey(('nav', _run)), api: api, onUnpaired: _repair),
+            _Tab.drives => RoutesView(key: ValueKey(('drives', _run)), api: api, onUnpaired: _repair),
+            // not before it's looked at: it has the device look for a newer TOP
+            _Tab.update => !_updateOpened
+                ? const SizedBox.shrink()
+                : UpdateView(
+                    key: ValueKey(('update', _update.$1)),
+                    api: api,
+                    start: _update.$2,
+                    active: _tab == _Tab.update,
+                    onUpdated: () => _updated(api),
+                  ),
+          },
       ],
     );
-    final status = Icon(offroad ? Icons.local_parking : Icons.directions_car, size: 18);
-    final statusText = Text(offroad ? T.parked : T.driving, style: Theme.of(context).textTheme.labelSmall);
     final back = IconButton(icon: const Icon(Icons.arrow_back), tooltip: T.back, onPressed: () => Navigator.pop(context));
+    // the settings have the car's name on top, to be changed there; the other tabs their own
+    final top = SizedBox(
+      height: 60,
+      child: Row(children: [
+        if (isPortrait(context)) back else const SizedBox(width: 12),
+        Expanded(
+          child: tab == _Tab.settings
+              ? Align(alignment: Alignment.centerLeft, child: HomeHeader(state: state))
+              : Text(tabs[index].$4, style: Theme.of(context).textTheme.titleLarge, overflow: TextOverflow.ellipsis),
+        ),
+        if (tab != _Tab.settings) _carState(state),
+        _menu(api),
+      ]),
+    );
 
     if (isPortrait(context)) {
-      // upright: back, the tab's name, the car's state and the menu on top; the tabs at the bottom
       return Column(
         children: [
-          SizedBox(
-            height: 48,
-            child: Row(
-              children: [
-                back,
-                Expanded(
-                  child: Text(destinations[tab].$3, style: Theme.of(context).textTheme.titleMedium, overflow: TextOverflow.ellipsis),
-                ),
-                status,
-                const SizedBox(width: 4),
-                statusText,
-                _menu(api),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
+          top,
           Expanded(child: pages),
           NavigationBar(
-            selectedIndex: tab,
-            onDestinationSelected: (i) => setState(() => _tab = i),
+            selectedIndex: index,
+            onDestinationSelected: (i) => _show(tabs[i].$1),
             destinations: [
-              for (final (icon, selected, label) in destinations)
+              for (final (_, icon, selected, label) in tabs)
                 NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: label),
             ],
           ),
@@ -271,43 +330,50 @@ class _DevicePageState extends State<DevicePage> {
       );
     }
 
-    // landscape: navigation rail on the left, drives / settings on the right
     return Row(
       children: [
         NavigationRail(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
+          selectedIndex: index,
+          onDestinationSelected: (i) => _show(tabs[i].$1),
           labelType: NavigationRailLabelType.all,
           leading: back,
-          trailing: Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Column(children: [status, statusText, _menu(api)]),
-          ),
           destinations: [
-            for (final (icon, selected, label) in destinations)
+            for (final (_, icon, selected, label) in tabs)
               NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: Text(label)),
           ],
         ),
         const VerticalDivider(width: 1),
-        Expanded(child: pages),
+        Expanded(child: Column(children: [top, Expanded(child: pages)])),
       ],
     );
   }
 
-  /// the software update, pair again, another IP
+  Widget _carState(DeviceState state) => ListenableBuilder(
+        listenable: state,
+        builder: (context, _) {
+          final parked = state.home.offroad;
+          return Row(children: [
+            Icon(parked ? Icons.local_parking : Icons.directions_car, size: 18),
+            const SizedBox(width: 4),
+            Text(parked ? T.parked : T.driving, style: Theme.of(context).textTheme.labelSmall),
+          ]);
+        },
+      );
+
+  /// pair again, another IP
   Widget _menu(DeviceApi api) => PopupMenuButton<String>(
         icon: const Icon(Icons.more_vert),
         onSelected: (action) {
-          if (action == 'update') {
-            _openUpdate(api);
-          } else if (action == 'pair') {
+          if (action == 'pair') {
             _repair();
           } else {
-            setState(() => _phase = _Phase.needHost);
+            setState(() {
+              _leave();
+              _phase = _Phase.needHost;
+            });
           }
         },
         itemBuilder: (context) => [
-          if (api.hasUpdateApi) PopupMenuItem(value: 'update', child: Text(T.update)),
           if (api.needsPairing) PopupMenuItem(value: 'pair', child: Text(T.pairAgain)),
           PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
         ],

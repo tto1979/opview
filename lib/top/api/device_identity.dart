@@ -18,9 +18,14 @@ bool isDeviceKey(Object? key) => key is String && _keyFormat.hasMatch(key);
 
 /// what the device with this [key] answers [nonce] with, asked at [address]. The address is in it because another device can pass the
 /// question on to the real one: what that answers is for its own address, not for the other's
-String deviceProof(String key, String nonce, String address) {
+String deviceProof(String key, String nonce, String address) => _proof(key, 'opview $nonce $address');
+
+/// what it answers [nonce] with about its SSH server's key (host in top/system/opview_api/ssh.py)
+String sshHostProof(String key, String nonce, String hostKey) => _proof(key, 'opview ssh $nonce $hostKey');
+
+String _proof(String key, String text) {
   final bytes = [for (var i = 0; i < key.length; i += 2) int.parse(key.substring(i, i + 2), radix: 16)];
-  return Hmac(sha256, bytes).convert(utf8.encode('opview $nonce $address')).toString();
+  return Hmac(sha256, bytes).convert(utf8.encode(text)).toString();
 }
 
 /// who answered /api/init
