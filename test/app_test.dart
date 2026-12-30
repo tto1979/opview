@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opview/app.dart';
 import 'package:opview/services/connection_manager.dart';
+import 'package:opview/services/transport.dart' show TransportState;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/device_identity.dart' show resolver;
 import 'package:opview/top/l10n.dart';
@@ -19,12 +20,14 @@ import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
+import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_connection.dart';
+import 'fake_github.dart';
 import 'update_status_test.dart' show answer;
 
 const _host = 'comma.local';
@@ -53,6 +56,7 @@ void main() {
       Map<String, Object> init = _init,
       Map<String, Object> prefs = const {},
       Map<String, dynamic> Function(http.Request request)? update,
+      String app = '',
       void Function(UIState state)? onState}) {
     SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host, ...prefs});
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -78,6 +82,7 @@ void main() {
     });
     return http.runWithClient(() async {
       await tester.pumpWidget(OpviewApp(
+        app: app,
         connection: (state) {
           onState?.call(state);
           return ConnectionManager(
@@ -503,6 +508,84 @@ void main() {
       }, () async {
         expect(asked, isEmpty);
         expect(find.byType(AlertDialog), findsNothing);
+      });
+    });
+  });
+
+  group('a newer topview, found by the phone', () {
+    late FakeGitHub github;
+    final asked = find.text(T.topviewNewer('0.3.0', '0.2.1'));
+
+    setUp(() {
+      UpdatePrompts.instance.forgetLater();
+      github = FakeGitHub()..tags = ['v0.2.1', 'v0.3.0'];
+      TopviewReleases.instance = github.releases();
+    });
+
+    Future<void> pass(WidgetTester tester, int seconds) async {
+      for (var i = 0; i < seconds; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    testWidgets('without a device: asked about by itself, once', (tester) async {
+      await run(tester, known: false, app: '0.2.1', () async {
+        expect(asked, findsNothing); // a car that's on may be about to show
+        await pass(tester, 12);
+        expect(asked, findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await _settle(tester);
+        await pass(tester, 60);
+        expect(asked, findsNothing);
+      });
+    });
+
+    testWidgets('it has the newest one, or doesn\'t know its version: nothing', (tester) async {
+      for (final app in ['0.3.0', '']) {
+        await run(tester, known: false, app: app, () async {
+          await pass(tester, 30);
+          expect(find.byType(AlertDialog), findsNothing, reason: app);
+        });
+      }
+    });
+
+    testWidgets('a parked device: at once, paired or not', (tester) async {
+      const init = {
+        'isOffroad': true,
+        'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
+      };
+      for (final prefs in [
+        {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '192.168.43.1'},
+        const <String, Object>{},
+      ]) {
+        UpdatePrompts.instance.forgetLater();
+        await run(tester, init: init, prefs: prefs, app: '0.2.1', update: (_) => answer(more: {'updates': <Object>[]}), () async {
+          expect(asked, findsOneWidget);
+        });
+      }
+    });
+
+    testWidgets('never over a car that\'s on, nor when its connection is lost on the road', (tester) async {
+      late UIState state;
+      final transport = FakeTransport();
+      const init = {
+        'isOffroad': false,
+        'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
+      };
+      await run(tester, transport: transport, init: init, app: '0.2.1', onState: (s) => state = s, () async {
+        expect(state.isConnected, isTrue);
+        state.applyDeviceState({'started': true});
+        transport.data.add(_drive);
+        await _settle(tester);
+        expect(state.feed, Feed.live);
+        await pass(tester, 20);
+        expect(asked, findsNothing);
+        transport
+          ..failure = Exception('gone')
+          ..states.add(TransportState.failed);
+        await pass(tester, 60);
+        expect(state.isConnected, isFalse);
+        expect(asked, findsNothing);
       });
     });
   });

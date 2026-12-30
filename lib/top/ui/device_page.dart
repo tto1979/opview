@@ -32,7 +32,11 @@ class DevicePage extends StatefulWidget {
   /// an API already connected (and paired): straight to the tabs (tests)
   final DeviceApi? connectedApi;
 
-  const DevicePage({super.key, this.host, required this.language, this.onHostChanged, this.connectedApi});
+  /// topview's version
+  final String app;
+
+  const DevicePage(
+      {super.key, this.host, required this.language, this.onHostChanged, this.connectedApi, this.app = appVersionNumber});
 
   @override
   State<DevicePage> createState() => _DevicePageState();
@@ -64,7 +68,11 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     }
     final host = widget.host;
     _ipController.text = host ?? '';
-    if (host != null && host.isNotEmpty) _connect(host);
+    if (host != null && host.isNotEmpty) {
+      _connect(host);
+    } else {
+      unawaited(_offerTopview());
+    }
   }
 
   @override
@@ -108,15 +116,26 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         _updateOpened = _tab == _Tab.update; // where the driver was
         _update = (_update.$1 + 1, null);
       });
-      unawaited(offerUpdate(context, api,
-          onUpdate: _startUpdate,
-          // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
-          stillWanted: () =>
-              mounted && _api == api && _phase == _Phase.ready && _tab == _Tab.settings && ModalRoute.of(context)?.isCurrent == true));
+      unawaited(_offer(api));
     } on ApiException catch (e) {
       _fail(api, e.noApi ? _noApiMessage(e) : (e.status == 0 ? T.networkError : e.message));
     }
   }
+
+  /// a newer TOP, then a newer topview: that one with the car on too, here it isn't over the road
+  Future<void> _offer(DeviceApi api) async {
+    // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
+    bool wanted() =>
+        mounted && _api == api && _phase == _Phase.ready && _tab == _Tab.settings && ModalRoute.of(context)?.isCurrent == true;
+    await offerUpdate(context, api, onUpdate: _startUpdate, stillWanted: wanted, app: widget.app);
+    // put off or skipped, or the device has no such thing
+    if (mounted && wanted()) await offerTopview(context, stillWanted: wanted, app: widget.app);
+  }
+
+  /// without a device
+  Future<void> _offerTopview() => offerTopview(context,
+      stillWanted: () => mounted && _phase != _Phase.ready && _phase != _Phase.connecting && ModalRoute.of(context)?.isCurrent == true,
+      app: widget.app);
 
   /// why the API wasn't found, with what each port answered (for reporting)
   static String _noApiMessage(ApiException e) {
@@ -136,6 +155,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       _phase = _Phase.failed;
       _error = error;
     });
+    unawaited(_offerTopview());
   }
 
   /// the device isn't there any more, or not as the one it was
@@ -304,6 +324,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
                     start: _update.$2,
                     active: _tab == _Tab.update,
                     onUpdated: () => _updated(api),
+                    app: widget.app,
                   ),
           },
       ],

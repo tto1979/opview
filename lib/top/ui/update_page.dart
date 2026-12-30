@@ -1,5 +1,5 @@
-// the software update: which TOP the device has, a newer one installed from here (the device downloads it and restarts), and then the
-// topview that goes with it
+// the software update: which TOP the device has, a newer one installed from here (the device downloads it and restarts), and a newer
+// topview for this phone, which the phone looks for itself
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -7,6 +7,7 @@ import 'package:opview/services/wake_lock_service.dart' as wake_lock;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
@@ -69,6 +70,7 @@ class _UpdateViewState extends State<UpdateView> {
   void initState() {
     super.initState();
     _stayAwake();
+    if (widget.active) _lookForTopview();
     final start = widget.start;
     if (start == null) {
       _refresh();
@@ -84,6 +86,7 @@ class _UpdateViewState extends State<UpdateView> {
     _stayAwake();
     if (widget.active) {
       _refresh();
+      _lookForTopview();
     } else if (_before == null) {
       _timer?.cancel();
     }
@@ -174,7 +177,14 @@ class _UpdateViewState extends State<UpdateView> {
   Future<void> _offerTopview(UpdateStatus status) async {
     if (_done == null || _topviewAsked || status.checking || !widget.active) return;
     _topviewAsked = true;
-    await offerTopview(context, status, app: widget.app);
+    await offerTopview(context, status: status, stillWanted: () => mounted && widget.active, app: widget.app);
+    if (mounted) setState(() {}); // it looked, maybe
+  }
+
+  /// the phone itself, whatever the device says or doesn't
+  Future<void> _lookForTopview({Duration within = const Duration(minutes: 1)}) async {
+    await TopviewReleases.instance.look(widget.app, within: within);
+    if (mounted) setState(() {});
   }
 
   /// what the driver asked for, one at a time
@@ -324,21 +334,38 @@ class _UpdateViewState extends State<UpdateView> {
     final status = _status;
     // not while the device gets a new one, or restarts with it: that one says which topview it goes with
     final settled = status != null && !status.working && !_away;
-    final needed = settled ? status.topviewFor(widget.app) : null;
-    final fits = settled && needed == null && status.topview.isNotEmpty && widget.app.isNotEmpty;
-    // not known to be out: as it was when the device last looked, which it hasn't while the car's been on since it was started
-    final looked = status?.checkedAgo;
+    final needed = settled && status.topviewIsOurs ? status.topviewFor(widget.app) : null;
+    final fits = settled && status.topviewFor(widget.app) == null && status.topview.isNotEmpty && widget.app.isNotEmpty;
+    final about = [if (appRepo != officialRepo) appRepo, if (fits) T.topviewFits].join(' · '); // a test build's newer ones are its own
+    final releases = TopviewReleases.instance;
+    final version = newTopview(settled ? status : null, widget.app);
+    final ago = releases.ago;
+    final looked = ago != null || status?.checkedAgo != null; // by the phone, or the device
+    final color = Theme.of(context).colorScheme.primary;
     return [
-      ListTile(title: Text(appVersion), subtitle: fits ? Text(T.topviewFits) : null),
-      if (needed != null && status!.topviewDownload(android: true) != null)
-        _note(Icons.phone_android, status.topviewOut ? T.topviewOld : (looked == null ? T.topviewNotLooked(needed) : T.topviewNotOut(needed)),
-            hint: status.topviewOut
-                ? T.topviewWhy(shortVersion(status.version), needed, widget.app)
-                : (looked == null ? T.topviewLooksParked : T.updateChecked(looked)),
-            color: Theme.of(context).colorScheme.primary,
-            button: status.topviewOut
-                ? FilledButton(onPressed: () => getTopview(context, status), child: Text(topviewButton(needed)))
-                : OutlinedButton(onPressed: () => getTopview(context, status), child: Text(T.topviewPage))),
+      ListTile(title: Text(appVersion), subtitle: about.isEmpty ? null : Text(about)),
+      if (version != null)
+        _note(Icons.phone_android, T.topviewOld,
+            hint: topviewReason(settled ? status : null, version, widget.app),
+            color: color,
+            button: FilledButton(onPressed: () => getTopview(context, version), child: Text(topviewButton(version))))
+      else if (needed != null)
+        _note(Icons.phone_android, looked ? T.topviewNotOut(needed) : T.topviewNeeds(needed),
+            color: color, button: OutlinedButton(onPressed: () => getTopview(context, null), child: Text(T.topviewPage)))
+      else if (ago != null && !releases.failed)
+        _note(Icons.check, T.topviewNewest),
+      if (versionNumbers(widget.app).isNotEmpty) ...[
+        if (releases.failed && !releases.looking) _note(Icons.cloud_off, T.topviewCheckFailed),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(56, 8, 16, 8),
+          child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            OutlinedButton(
+                onPressed: releases.looking ? null : () => setState(() => unawaited(_lookForTopview(within: Duration.zero))),
+                child: Text(releases.looking ? T.updateChecking : T.topviewCheck)),
+            if (ago != null && !releases.looking) Text(T.updateChecked(ago)),
+          ]),
+        ),
+      ],
     ];
   }
 }

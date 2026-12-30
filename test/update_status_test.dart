@@ -74,8 +74,8 @@ void main() {
     // an answer that isn't one: nothing to ask about, and nothing that throws
     for (final odd in [null, [], 'x', <String, dynamic>{}, {'installed': 5, 'updates': 'x', 'ready': [], 'state': null}]) {
       final status = UpdateStatus.fromJson(odd);
-      expect((status.offer, status.updates.length, status.topviewFor('0.2.1'), status.topviewDownload(android: true), status.working),
-          (null, 0, null, null, false));
+      expect((status.offer, status.updates.length, status.topviewFor('0.2.1'), status.topviewIsThere, status.topviewIsOurs, status.working),
+          (null, 0, null, false, false, false));
     }
   });
 
@@ -128,11 +128,14 @@ void main() {
     expect(of({'topview': '0.2.2'}).topviewFor('0.3.0'), isNull); // the phone's is newer
     expect(of({'topview': '0.2.2'}).topviewFor(''), isNull);
 
-    String? link(Map<String, dynamic> installed, {bool android = true}) => of(installed).topviewDownload(android: android)?.toString();
-    expect(link({'topview': '0.2.2'}), 'https://github.com/CT921/opview/releases/download/v0.2.2/topview-0.2.2.apk');
-    expect(link({'topview': '0.2.2'}, android: false), 'https://github.com/CT921/opview/releases');
-    expect(link({'topview': '0.2.2', 'topview_out': false}), 'https://github.com/CT921/opview/releases');
-    expect(link({'topview_url': 'https://github.com/ct921/opview'}), 'https://github.com/CT921/opview/releases/download/v0.2.1/topview-0.2.1.apk');
+    expect('${topviewLink('0.2.2', android: true)}', 'https://github.com/CT921/opview/releases/download/v0.2.2/topview-0.2.2.apk');
+    for (final (version, android) in [('0.2.2', false), (null, true), (null, false)]) {
+      expect('${topviewLink(version, android: android)}', 'https://github.com/CT921/opview/releases', reason: '$version, $android');
+    }
+    (bool, bool) found(Map<String, dynamic> installed) => (of(installed).topviewIsThere, of(installed).topviewIsOurs);
+    expect(found({'topview': '0.2.2'}), (true, true));
+    expect(found({'topview': '0.2.2', 'topview_out': false}), (false, true));
+    expect(found({'topview_url': 'https://github.com/ct921/opview'}), (true, true));
     for (final url in [
       '',
       'http://github.com/CT921/opview',
@@ -143,12 +146,12 @@ void main() {
       'javascript:alert(1)',
       '::',
     ]) {
-      expect(link({'topview_url': url}), isNull, reason: url);
+      expect(found({'topview_url': url}), (false, false), reason: url);
     }
     // a version that would lead to another repository's: none, and nothing asked about
     for (final version in ['9.9/../../../../../a/b/releases/download/v9.9', '9.9 ', '9.9?', '9', 'v9.9', '%zz', '9.99999999999999999999']) {
       final status = of({'topview': version});
-      expect((status.topview, status.topviewFor('0.2.1'), status.topviewDownload(android: true)), ('', null, null), reason: version);
+      expect((status.topview, status.topviewFor('0.2.1'), status.topviewIsThere), ('', null, false), reason: version);
     }
   });
 

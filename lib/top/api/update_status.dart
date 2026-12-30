@@ -2,9 +2,16 @@
 // device goes with. No widgets: see update_prompt.dart and update_page.dart
 
 import 'package:opview/top/api/answers.dart';
+import 'package:opview/top/version.dart';
 
-/// where topview is released. The device says it too (top/TOPVIEW), but any device could: nothing is downloaded from elsewhere
-const topviewRepo = 'https://github.com/CT921/opview';
+/// where this topview's newer ones are. The device names a place too (top/TOPVIEW), but any device could: nothing is downloaded
+/// from elsewhere
+final topviewRepo = 'https://github.com/$appRepo';
+
+/// [version]'s APK for Android. The page with all of them else, and without one
+Uri topviewLink(String? version, {required bool android}) =>
+    Uri.parse(android && version != null ? '$topviewRepo/releases/download/v$version/topview-$version.apk' : '$topviewRepo/releases');
+
 final _topviewVersion = RegExp(r'^\d{1,4}(\.\d{1,4}){1,3}$');
 
 /// "0.2.1", "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)": the numbers at its start, [] without any
@@ -177,10 +184,10 @@ class UpdateStatus {
   /// the topview for the TOP that's on the device, when [app]'s version is an older one
   String? topviewFor(String app) => isNewer(topview, app) ? topview : null;
 
-  /// where to get it: the APK itself once it's out, for Android. The page with all of them else. Null when the device names
-  /// another place than [topviewRepo] (GitHub doesn't tell capitals apart)
-  Uri? topviewDownload({required bool android}) {
-    if (topview.isEmpty || topviewUrl.toLowerCase() != topviewRepo.toLowerCase()) return null;
-    return Uri.parse(android && topviewOut ? '$topviewRepo/releases/download/v$topview/topview-$topview.apk' : '$topviewRepo/releases');
-  }
+  /// it's topview that the device goes with, not another app of its own (GitHub doesn't tell capitals apart)
+  bool get topviewIsOurs =>
+      topview.isNotEmpty && ['https://github.com/$officialRepo', topviewRepo].any((r) => r.toLowerCase() == topviewUrl.toLowerCase());
+
+  /// and the device found it where this one's are
+  bool get topviewIsThere => topviewOut && topview.isNotEmpty && topviewUrl.toLowerCase() == topviewRepo.toLowerCase();
 }

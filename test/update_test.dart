@@ -12,11 +12,13 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/links.dart';
+import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'fake_github.dart';
 import 'update_status_test.dart' show answer;
 
 const _headers = {'content-type': 'application/json; charset=utf-8'};
@@ -70,6 +72,7 @@ class _Device {
 void main() {
   setUp(PairingStore.close);
   late _Device device;
+  late FakeGitHub github; // not reached, unless a test gives it tags
   late List<String> opened; // links
   Object? awake; // the screen kept on
   var opens = true;
@@ -79,6 +82,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     UpdatePrompts.instance.forgetLater();
     device = _Device();
+    github = FakeGitHub();
+    TopviewReleases.instance = github.releases();
     opened = [];
     opens = true;
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
@@ -263,6 +268,40 @@ void main() {
       UpdatePrompts.instance.forgetLater();
       await offer(tester);
       expect(dialog, findsNothing);
+    });
+
+    testWidgets('a newer topview the phone found: whatever the device\'s TOP goes with', (tester) async {
+      github.tags = ['v0.2.1', 'v0.3.0'];
+      device.says = answer(more: {..._nothing, 'offroad': false}); // goes with 0.2.1, and with the car on
+      await offer(tester);
+      expect(find.text(T.topviewOld), findsOneWidget);
+      expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5)); // beside it: not again at once
+      await settle(tester);
+      await offer(tester);
+      expect(dialog, findsNothing);
+      UpdatePrompts.instance.forgetLater();
+      still = false; // something else is open
+      await offer(tester);
+      expect(dialog, findsNothing);
+      still = true;
+      await offer(tester);
+      await tester.tap(find.text(T.topviewGet('0.3.0')));
+      await settle(tester);
+      expect(opened, ['open https://github.com/CT921/opview/releases/download/v0.3.0/topview-0.3.0.apk']);
+    });
+
+    testWidgets('a tag the device found, whose APK isn\'t there: not asked about', (tester) async {
+      github
+        ..tags = ['v0.2.1', 'v0.2.2']
+        ..building.add('v0.2.2');
+      device.says = answer(installed: _new, more: _nothing);
+      await offer(tester);
+      expect((dialog.evaluate().length, result), (0, true));
+      github.building.clear(); // it is now. The one for the device's TOP isn't waited for an hour
+      TopviewReleases.instance = github.releases();
+      await offer(tester);
+      expect(find.text(T.topviewWhy('1.0.0.2', '0.2.2', '0.2.1')), findsOneWidget);
     });
 
     testWidgets('no browser: the link copied', (tester) async {
@@ -555,18 +594,54 @@ void main() {
       expect(opened, ['open https://github.com/CT921/opview/releases']);
     });
 
-    testWidgets('a topview the device hasn\'t looked for, started with the car on: not said to be not out', (tester) async {
+    testWidgets('a topview nobody has looked for, the car on since the device was started: not said to be not out', (tester) async {
       device.says = answer(installed: {..._new, 'topview_out': false}, more: {..._nothing, 'offroad': false, 'checked_ago': null});
       await show(tester);
-      expect(find.text(T.topviewNotLooked('0.2.2')), findsOneWidget);
-      expect(find.text(T.topviewLooksParked), findsOneWidget);
+      expect(find.text(T.topviewNeeds('0.2.2')), findsOneWidget);
+      expect(find.text(T.topviewCheckFailed), findsOneWidget);
       expect(find.text(T.topviewNotOut('0.2.2')), findsNothing);
-      // parked, and it has
-      device.says = answer(installed: _new, more: _nothing);
-      await settle(tester, 61);
-      expect(find.text(T.topviewLooksParked), findsNothing);
-      expect(find.text(T.topviewOld), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a newer topview the phone found: with the car on, without the device, and looked for again', (tester) async {
+      github.tags = ['v0.2.1'];
+      device.says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+      await show(tester);
+      expect(find.text(T.updateOnroad), findsOneWidget);
+      expect(find.text(T.topviewNewest), findsOneWidget);
+      expect(find.text(T.topviewOld), findsNothing);
+
+      github.tags = ['v0.2.1', 'v0.3.0'];
+      await tester.scrollUntilVisible(find.text(T.topviewCheck), 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text(T.topviewCheck));
+      await settle(tester);
+      expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+      expect(find.text(T.topviewNewest), findsNothing);
+      expect(find.text(T.updateChecked(0)), findsOneWidget);
+      expect(device.posts, isEmpty); // the device has nothing to do with it
+      await tester.tap(find.text(T.topviewGet('0.3.0')));
+      await settle(tester);
+      expect(opened, ['open https://github.com/CT921/opview/releases/download/v0.3.0/topview-0.3.0.apk']);
+
+      // no internet now: what was found still is
+      github.tags = null;
+      await tester.tap(find.text(T.topviewCheck));
+      await settle(tester);
+      expect(find.text(T.topviewCheckFailed), findsOneWidget);
+      expect(find.text(T.topviewGet('0.3.0')), findsOneWidget);
+
+      device.away = true;
+      await show(tester);
+      expect(find.text(T.networkError), findsOneWidget);
+      expect(find.text(T.topviewGet('0.3.0')), findsOneWidget);
+      device
+        ..away = false
+        ..status = 404;
+      await show(tester);
+      expect(find.text(T.updateNeedsDevice), findsOneWidget);
+      expect(find.text(T.topviewGet('0.3.0')), findsOneWidget);
+      await show(tester, app: ''); // a local build
+      expect(find.text(T.topviewCheck), findsNothing);
+      expect(find.text(T.topviewGet('0.3.0')), findsNothing);
     });
 
     testWidgets('it fits: upright, turned, in both languages', (tester) async {
@@ -595,6 +670,69 @@ void main() {
   });
 
   group('drives & settings', () {
+    /// opened with a topview that has a newer one
+    Future<void> open(WidgetTester tester, {String? host = '10.0.0.2'}) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
+      tester.view
+        ..physicalSize = const Size(393, 873)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      github.tags = ['v0.2.1', 'v0.3.0'];
+      await tester.pumpWidget(MaterialApp(home: DevicePage(host: host, language: 'en', app: '0.2.1')));
+      await settle(tester);
+    }
+
+    testWidgets('a newer topview: asked about with the car on, and with a TOP before updates', (tester) async {
+      await http.runWithClient(() async {
+        for (final status in [200, 404]) {
+          UpdatePrompts.instance.forgetLater();
+          device
+            ..status = status
+            ..says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+          await open(tester);
+          expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget, reason: '$status');
+          await tester.tap(find.text(T.updateLater));
+          await settle(tester);
+          expect(find.byType(AlertDialog), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, () => device.client);
+    });
+
+    testWidgets('after the question about a newer TOP, not with it', (tester) async {
+      await http.runWithClient(() async {
+        await open(tester);
+        expect(find.text(T.updateFound), findsOneWidget);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await settle(tester);
+        expect(find.text(T.updateFound), findsNothing);
+        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        // the TOP installed: nothing over that
+        UpdatePrompts.instance.forgetLater();
+        await open(tester);
+        device.says = answer(more: {'state': 'downloading'});
+        await tester.tap(find.text(T.updateNow));
+        await settle(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('a newer topview without a device', (tester) async {
+      await http.runWithClient(() async {
+        device.away = true;
+        for (final host in [null, '10.0.0.2']) {
+          UpdatePrompts.instance.forgetLater();
+          await open(tester, host: host);
+          await settle(tester, 15);
+          expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget, reason: '$host');
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, () => device.client);
+    });
+
     testWidgets('asked about once connected, and a tab of its own', (tester) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       tester.view

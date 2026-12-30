@@ -27,7 +27,14 @@ void main() {
     expect(describeVersion('', '', ''), T.localBuild);
   });
 
-  test('flutter build is given pubspec.yaml\'s version and the commit', () async {
+  test('the repository it was built from, and nothing that isn\'t one', () {
+    expect([repoOf('tto1979/opview'), repoOf('CT921/opview')], ['tto1979/opview', 'CT921/opview']);
+    for (final odd in ['', 'opview', 'a/b/c', '../a/b', 'a b/c', 'a/b?c', 'a/b#c', 'https://github.com/a/b', '@a/b']) {
+      expect(repoOf(odd), officialRepo, reason: odd);
+    }
+  });
+
+  test('flutter build is given pubspec.yaml\'s version, the commit and the repository', () async {
     final version = RegExp(r'^version: *(\S+)$', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())![1]!;
     final [major, minor, patch] = [for (final n in version.split('.')) int.parse(n)];
     final result = await Process.run('bash', ['scripts/version_defines.sh']);
@@ -35,9 +42,12 @@ void main() {
     expect(
       '${result.stdout}'.trim(),
       matches('^--dart-define=TOPVIEW_VERSION=${RegExp.escape(version)} --dart-define=TOPVIEW_COMMIT=[0-9a-f]{7,} '
-          r'--dart-define=TOPVIEW_DATE=\d{4}-\d\d-\d\d '
+          r'--dart-define=TOPVIEW_DATE=\d{4}-\d\d-\d\d --dart-define=TOPVIEW_REPO=[\w-]+/[\w.-]+ '
           '--build-number=${major * 10000 + minor * 100 + patch}\$'),
     );
+    Future<String> repo(String repository) async => RegExp(r'TOPVIEW_REPO=(\S+)')
+        .firstMatch('${(await Process.run('bash', ['scripts/version_defines.sh'], environment: {'GITHUB_REPOSITORY': repository})).stdout}')![1]!;
+    expect([await repo('tto1979/opview'), await repo('CT921/opview'), await repo('a b/c')], ['tto1979/opview', 'CT921/opview', 'CT921/opview']);
   });
 
   test('two answers on the way: the one asked for last counts', () async {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # check_apk.sh — whether an APK is this commit's topview, before it's signed (.github/actions/sign): its package, version and
-# version code, the commit the app shows with its version, and not one for debugging
+# version code, the commit the app shows with its version, the repository its newer ones are in, and not one for debugging
 #
 #   scripts/check_apk.sh app-release.apk
 #
@@ -29,5 +29,7 @@ if grep -q "^application-debuggable" <<< "$info"; then wrong "a debug build"; fi
 code=$(mktemp)
 unzip -p "$apk" lib/arm64-v8a/libapp.so > "$code"
 grep -aqF "$commit" "$code" || wrong "the app doesn't have the commit to show with its version, $commit (scripts/version_defines.sh)"
+repo=$(sed -E 's/.*TOPVIEW_REPO=([^ ]+).*/\1/' <<< "$defines")
+grep -aqF "$repo" "$code" || wrong "the app doesn't have the repository its newer ones are in, $repo (scripts/version_defines.sh)"
 rm "$code"
-echo "it's topview $version, $commit"
+echo "it's topview $version, $commit, newer ones from $repo"

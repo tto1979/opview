@@ -1,5 +1,5 @@
-// asking about an update, by itself: a newer TOP is out (now, later, or skip this one), and once the device has it, the topview
-// that goes with it. Never both at once, and only with the car off
+// asking about an update, by itself (now, later, or skip this one): a newer TOP for the device, with the car off, and a newer
+// topview for this phone, which the phone finds itself. Never both at once
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/links.dart';
+import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/version.dart';
 
@@ -51,7 +52,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
     return true;
   }
   if (!context.mounted || !wanted()) return false;
-  await offerTopview(context, status, app: app);
+  await offerTopview(context, status: status, stillWanted: stillWanted, app: app);
   return true;
 }
 
@@ -60,35 +61,54 @@ bool get _android => defaultTargetPlatform == TargetPlatform.android;
 
 String topviewButton(String version) => _android ? T.topviewGet(version) : T.topviewPage;
 
-/// the topview for the TOP that's on the device, once it can be downloaded
-Future<void> offerTopview(BuildContext context, UpdateStatus status, {String app = appVersionNumber}) async {
-  final needed = status.topviewFor(app);
-  if (needed == null || !status.topviewOut || !status.offroad || status.working) return;
-  if (status.topviewDownload(android: _android) == null) return; // nowhere to get it
-  final id = 'topview $needed';
-  if (!await UpdatePrompts.instance.wants(id) || !context.mounted) return;
+/// a newer topview than [app] that can be downloaded, as the phone found it. A phone that can't look: the one for the device's
+/// TOP, if the device ([status]) found that
+String? newTopview(UpdateStatus? status, String app) {
+  final releases = TopviewReleases.instance;
+  if (releases.ago != null) return releases.newer(app);
+  return status != null && status.topviewIsThere ? status.topviewFor(app) : null;
+}
+
+/// why [version], and not the [app] that's on the phone
+String topviewReason(UpdateStatus? status, String version, String app) => status != null && status.topviewIsOurs && status.topviewFor(app) == version
+    ? T.topviewWhy(shortVersion(status.version), version, app)
+    : T.topviewNewer(version, app);
+
+/// a newer topview for this phone: whatever the device is doing, and without one. [stillWanted] says whether it may be asked now
+Future<void> offerTopview(BuildContext context, {UpdateStatus? status, bool Function()? stillWanted, String app = appVersionNumber}) async {
+  final releases = TopviewReleases.instance;
+  bool wanted() => context.mounted && stillWanted?.call() != false;
+  // the one for the device's TOP may have come out since the last look
+  final needed = status != null && status.topviewIsOurs ? status.topviewFor(app) : null;
+  await releases.look(app, within: Duration(minutes: needed != null && needed != releases.newer(app) ? 1 : 60));
+  final version = newTopview(status, app);
+  if (version == null || !wanted()) return;
+  final id = 'topview $version';
+  if (!await UpdatePrompts.instance.wants(id) || !context.mounted || !wanted()) return;
   final answer = await _ask(
     context,
     title: T.topviewOld,
-    body: [T.topviewWhy(shortVersion(status.version), needed, app), if (_android) T.topviewHow],
-    yes: topviewButton(needed),
+    head: 'topview $version',
+    body: [topviewReason(status, version, app), if (_android) T.topviewHow],
+    yes: topviewButton(version),
   );
   switch (answer) {
     case _Answer.now:
       UpdatePrompts.instance.later(id); // not again while it's being installed
-      if (context.mounted) await getTopview(context, status);
+      if (context.mounted) await getTopview(context, version);
     case _Answer.skip:
       await UpdatePrompts.instance.skip(id);
     case _Answer.later:
       UpdatePrompts.instance.later(id);
-    case null:
+    case null: // closed by the car that was started, or whatever was opened: asked again after it
+      if (wanted()) UpdatePrompts.instance.closed(id);
   }
 }
 
-/// in the phone's browser, or the link copied without one
-Future<void> getTopview(BuildContext context, UpdateStatus status) async {
-  final link = status.topviewDownload(android: _android);
-  if (link == null || await openLink(link)) return;
+/// [version]'s download in the phone's browser, or the link copied without one. Null: the page with all of them
+Future<void> getTopview(BuildContext context, String? version) async {
+  final link = topviewLink(version, android: _android);
+  if (await openLink(link)) return;
   await Clipboard.setData(ClipboardData(text: '$link'));
   if (!context.mounted) return;
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(T.linkCopied)));
