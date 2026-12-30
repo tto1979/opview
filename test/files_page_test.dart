@@ -281,7 +281,7 @@ void main() {
     // turned: the device is told how big it is now
     tester.view.physicalSize = const Size(873, 360);
     await settle(tester);
-    expect(session.sizes.last.$1, greaterThan(80));
+    expect(session.sizes.last.$1, greaterThan(shell.pty!.width * 2));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
