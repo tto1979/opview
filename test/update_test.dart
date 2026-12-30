@@ -916,7 +916,8 @@ void main() {
         expect(find.text(T.updateOnroadHow), findsNothing); // no P, nothing offline
         await tester.tap(find.widgetWithText(FilledButton, T.updateNextBoot));
         await settle(tester);
-        expect(device.posts.single, ('/api/update/later', {'branch': 'TOP1002', 'commit': '1a2b3c4'}));
+        expect(device.posts.single.$1, '/api/update/later');
+        expect(device.posts.single.$2, {'branch': 'TOP1002', 'commit': '1a2b3c4'});
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.text(T.nextTitle('TOP 1.0.0.2')), findsOneWidget);
         expect(find.textContaining(T.nextState('downloading', 5)), findsOneWidget);
@@ -1002,7 +1003,8 @@ void main() {
         expect(dialog, findsNothing); // not again while the app is open
         await tester.tap(find.widgetWithText(FilledButton, T.nextUseThis));
         await settle(tester);
-        expect(device.posts.single, ('/api/update/later', {'branch': 'TOP1002', 'commit': '1a2b3c4', 'metered': true}));
+        expect(device.posts.single.$1, '/api/update/later');
+        expect(device.posts.single.$2, {'branch': 'TOP1002', 'commit': '1a2b3c4', 'metered': true});
         expect(find.textContaining(T.nextState('downloading', 1)), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       }, () => device.client);
