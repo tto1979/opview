@@ -1,6 +1,7 @@
 // one of the settings' sections, in dashy's format: toggles, choices, numbers, car model; TOP's actions (OSM maps)
 // names, descriptions and why something can't be changed now come translated from the device
 
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:opview/top/api/device_api.dart';
@@ -8,6 +9,10 @@ import 'package:opview/top/api/home_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/ui/device_state.dart';
 import 'package:opview/top/ui/freeway_reminders.dart';
+
+/// how often the device is asked how it goes, while something is under way. Else only every fifth time: it can start one by itself
+const _followInterval = Duration(seconds: 2);
+const _followIdle = 5;
 
 class SectionPage extends StatefulWidget {
   final DeviceState state;
@@ -30,6 +35,30 @@ class _SectionPageState extends State<SectionPage> {
 
   DeviceState get _state => widget.state;
 
+  List<SettingItem> get _items => _state.section(widget.title, widget.nth)?.items ?? const <SettingItem>[];
+
+  late final Timer _timer;
+  int _ticks = -1; // the first one asks: the settings can be from a while ago
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(_followInterval, (_) => _follow());
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  void _follow() {
+    final items = _items;
+    if (!items.any((item) => item.changesByItself)) return;
+    _ticks++;
+    if (_ticks % _followIdle == 0 || items.any((item) => item.underWay)) unawaited(_state.follow());
+  }
+
   Future<void> _set(SettingItem item, dynamic value) async {
     final why = await _state.set(item, value);
     if (why != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
@@ -45,7 +74,7 @@ class _SectionPageState extends State<SectionPage> {
               child: ListenableBuilder(
                 listenable: _state,
                 builder: (context, _) {
-                  final items = _state.section(widget.title, widget.nth)?.items ?? const <SettingItem>[];
+                  final items = _items;
                   return RefreshIndicator(
                     onRefresh: _state.load,
                     child: ListView(

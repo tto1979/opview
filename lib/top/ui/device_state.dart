@@ -66,8 +66,9 @@ class DeviceState extends ChangeNotifier {
 
   int _look = 0;
 
-  Future<void> load() async {
-    final look = ++_look; // the newest answer counts: one asked for before a setting was changed can come after it
+  /// [quiet]: nobody asked for it, so nothing is said when it doesn't come, and it doesn't stand in for one that was asked for
+  Future<void> load({bool quiet = false}) async {
+    final look = quiet ? _look : ++_look; // the newest answer counts: one asked for before a setting was changed can come after it
     try {
       final sections = await api.settings();
       if (_disposed || look != _look) return;
@@ -80,9 +81,26 @@ class DeviceState extends ChangeNotifier {
         onUnpaired();
         return;
       }
-      if (look != _look) return;
+      if (quiet || look != _look) return;
       error = e.status == 0 ? T.networkError : e.message;
       _changed();
+    }
+  }
+
+  bool _following = false;
+
+  /// what goes on by itself on the device (maps or speed limits it gets), for a page that shows it. As in [refresh]: the device is asked
+  /// who it is first, and the pairing code is only sent to the one that proved to be it
+  Future<void> follow() async {
+    if (_disposed || _timer == null || !online || _following || busy.isNotEmpty || sections == null) return;
+    _following = true;
+    try {
+      await api.check();
+      if (!_disposed && (api.proven || api.codeHeader.isEmpty)) await load(quiet: true);
+    } on ApiException {
+      // [refresh] says when it's away, or isn't the one
+    } finally {
+      _following = false;
     }
   }
 

@@ -173,6 +173,12 @@ class SettingItem {
   /// a number between two others: without a range that makes sense it's only shown
   bool get hasRange => maxVal > minVal;
 
+  /// what the button does goes on by now, with its progress as the value: the device takes no other then, and gives no reason
+  bool get underWay => type == 'button_item' && !enabled && disabledReason == null;
+
+  /// the device can have another value without a setting that's changed: its maps, speed limits, freeway traffic
+  bool get changesByItself => type == 'button_item' || type == 'text_item';
+
   factory SettingItem.fromJson(Map<String, dynamic> j) {
     final reason = j['disabled_reason'], enabled = j['enabled'], step = numberOf(j['step']);
     final value = j.containsKey('current_value') ? j['current_value'] : j['default'];

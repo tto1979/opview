@@ -18,6 +18,8 @@ class HomeDevice {
   bool away = false;
   bool zh = false; // what it says
   String car = 'TOYOTA_PRIUS_V';
+  String maps = ''; // how its maps' update went, or goes
+  bool mapsUnderWay = false;
 
   /// setting -> value
   final values = <String, Object?>{
@@ -104,7 +106,8 @@ class HomeDevice {
         'title': t('速限', 'Speed Limit'),
         'settings': [
           item('SpeedLimitValueOffset', t('偏移', 'Offset'), {'type': 'spin_button_item', 'min_val': -30, 'max_val': 30, 'step': 1, 'suffix': ' km/h'}),
-          item('OsmDbUpdate', t('更新地圖', 'Database Update'), {'type': 'button_item', 'current_value': '', 'button': t('更新', 'UPDATE')}),
+          item('OsmDbUpdate', t('更新地圖', 'Database Update'),
+              {'type': 'button_item', 'current_value': maps, 'enabled': !mapsUnderWay, 'button': t('更新', 'UPDATE')}),
         ]
       },
       if (twins)

@@ -118,6 +118,117 @@ void main() {
     expect(find.byType(CarIllustration), findsOneWidget);
   });
 
+  group('an update of the maps', () {
+    Future<void> open(WidgetTester tester) async {
+      await show(tester);
+      await tester.ensureVisible(find.widgetWithText(ListTile, 'Speed Limit'));
+      await tester.tap(find.widgetWithText(ListTile, 'Speed Limit'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> after(WidgetTester tester, int seconds) async {
+      for (var i = 0; i < seconds * 2; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    testWidgets('is followed on its page, until it\'s done', (tester) async {
+      await open(tester);
+      device
+        ..maps = '0/55 (0%)'
+        ..mapsUnderWay = true;
+      await tester.tap(find.widgetWithText(OutlinedButton, 'UPDATE'));
+      await tester.pumpAndSettle();
+      expect(find.text('0/55 (0%)'), findsOneWidget);
+      for (final done in [12, 35, 54]) {
+        device.maps = '$done/55';
+        await after(tester, 3); // by itself
+        expect(find.text('$done/55'), findsOneWidget);
+      }
+      device
+        ..maps = '2026-12-31 00:20:00'
+        ..mapsUnderWay = false;
+      await after(tester, 3);
+      expect(find.text('2026-12-31 00:20:00'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'UPDATE')).enabled, isTrue);
+      // then it's asked for less often, and not at all from another page
+      var asked = device.times('/api/settings');
+      await after(tester, 30);
+      expect(device.times('/api/settings') - asked, inInclusiveRange(2, 4));
+      Navigator.pop(tester.element(find.byType(SectionPage)));
+      await tester.pumpAndSettle();
+      asked = device.times('/api/settings');
+      await after(tester, 30);
+      expect(device.times('/api/settings'), asked);
+    });
+
+    testWidgets('that the device starts by itself shows too', (tester) async {
+      await open(tester);
+      await after(tester, 5);
+      device
+        ..maps = '3/55'
+        ..mapsUnderWay = true;
+      await after(tester, 12);
+      expect(find.text('3/55'), findsOneWidget);
+    });
+
+    testWidgets('isn\'t asked for on a page where nothing changes by itself, nor while the app is left', (tester) async {
+      await show(tester);
+      await tester.tap(find.widgetWithText(ListTile, 'Speed and Following'));
+      await tester.pumpAndSettle();
+      final asked = device.times('/api/settings');
+      await after(tester, 30);
+      expect(device.times('/api/settings'), asked);
+      Navigator.pop(tester.element(find.byType(SectionPage)));
+      await tester.pumpAndSettle();
+
+      device.mapsUnderWay = true;
+      await tester.ensureVisible(find.widgetWithText(ListTile, 'Speed Limit'));
+      await tester.tap(find.widgetWithText(ListTile, 'Speed Limit'));
+      await tester.pumpAndSettle();
+      await after(tester, 5);
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      final before = device.times('/api/settings');
+      expect(before, greaterThan(asked));
+      await after(tester, 30);
+      expect(device.times('/api/settings'), before);
+      for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('no answer meanwhile: the last one stays, and then it goes on', (tester) async {
+      await open(tester);
+      device
+        ..maps = '5/55'
+        ..mapsUnderWay = true;
+      await after(tester, 12);
+      device.away = true;
+      await after(tester, 12);
+      expect(find.text('5/55'), findsOneWidget);
+      device
+        ..away = false
+        ..maps = '40/55';
+      await after(tester, 12);
+      expect(find.text('40/55'), findsOneWidget);
+    });
+
+    testWidgets('the pairing code isn\'t sent for it to one that didn\'t prove itself', (tester) async {
+      await open(tester);
+      device.mapsUnderWay = true;
+      await after(tester, 12);
+      device
+        ..dongleId = 'def456'
+        ..key = 'cd' * 32
+        ..coded.clear();
+      await after(tester, 30);
+      expect(device.coded, isEmpty);
+    });
+  });
+
   testWidgets('another car is picked by its name on top', (tester) async {
     await show(tester);
     await tester.tap(find.text('Toyota Prius v'));
