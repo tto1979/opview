@@ -30,6 +30,10 @@ const _menuButtonTime = Duration(seconds: 4);
 const _offerInterval = Duration(minutes: 30);
 const _offerRetry = Duration(minutes: 1);
 
+// with the car on and in P: a moment after it got there, and now and then while it stays
+const _parkMoment = Duration(seconds: 2);
+const _parkAgain = Duration(seconds: 10);
+
 /// with no device connected: a newer topview is asked about after two of these, the car that's on would be there by then
 const _aloneInterval = Duration(seconds: 5);
 
@@ -62,7 +66,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   bool _inBackground = false;
   bool _backgroundRefused = false; // by Android, or stopped in its notification: until the app is opened again
   bool _toldToStay = false;
-  // TOP: a newer TOP, or a newer topview for this phone, asked about with the car off, or without a device
+  // TOP: a newer TOP, or a newer topview for this phone, asked about with the car off or in P, or without a device
   bool _offering = false;
   bool _offeringTopview = false;
   String _offered = ''; // the device and its TOP
@@ -70,6 +74,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Duration _offerAgain = Duration.zero;
   Timer? _aloneTimer;
   int _alone = 0; // looks in a row without a device
+  Timer? _parkTimer; // while it's in P with the car on
   bool _drove = false; // the last thing seen of the car: a connection lost on the road isn't a parked car
 
   @override
@@ -90,6 +95,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _uiState
       ..addListener(_tellToStay)
       ..addListener(_closeOffer)
+      ..addListener(_watchPark)
       ..addListener(_closePairing);
     Reminders.instance
       ..addListener(_tellToStay)
@@ -129,14 +135,26 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   }
 
   /// something may be asked over the live view
-  bool get _askable => mounted && !_inDevicePage && !_sharing && _pairing == null && !_left && !_driving;
+  bool get _askable => mounted && !_inDevicePage && !_sharing && _pairing == null && !_left && !_onRoad;
 
-  /// a TOP device answers and its car is off
+  /// a TOP device answers and its car is off, or in P
   Future<void> _onParked(String host, String version) async {
     _drove = _driving;
     if (_offering) return; // the device is still looking, or the driver
     await _offerUpdate(host, version);
     await _offerTopview();
+  }
+
+  void _watchPark() {
+    if (_inPark == (_parkTimer != null)) return;
+    _parkTimer?.cancel();
+    _parkTimer = _inPark ? Timer(_parkMoment, _askInPark) : null;
+  }
+
+  void _askInPark() {
+    _parkTimer = Timer(_parkAgain, _askInPark);
+    final host = _connectionManager.knownHost;
+    if (_inPark && _uiState.top.isTop && host != null) unawaited(_onParked(host, _connectionManager.topVersion));
   }
 
   void _onAlone() {
@@ -147,13 +165,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     }
   }
 
-  /// a newer topview for this phone, which needs no device for it. Never over a car that's on
+  /// a newer topview for this phone, which needs no device for it. Never over the road
   Future<void> _offerTopview() async {
     final context = _navigatorKey.currentContext;
-    if (_offeringTopview || !_askable || _drove || context == null || !context.mounted) return;
+    bool wanted() => _askable && (!_drove || _inPark);
+    if (_offeringTopview || !wanted() || context == null || !context.mounted) return;
     _offeringTopview = true;
     try {
-      await offerTopview(context, app: widget.app, stillWanted: () => _askable && !_drove);
+      await offerTopview(context, app: widget.app, stillWanted: wanted);
     } finally {
       _offeringTopview = false;
     }
@@ -181,7 +200,13 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted, app: widget.app)) {
         _offerAgain = _offerInterval;
       }
-      if (update != null && mounted) await _openPage(() => UpdatePage(api: api, start: update, app: widget.app));
+      final chosen = update;
+      if (chosen == null || !mounted) return;
+      if (chosen.nextBoot && _driving) {
+        await _getReady(api, chosen);
+      } else {
+        await _openPage(() => UpdatePage(api: api, start: chosen, app: widget.app));
+      }
     } on ApiException {
       // asked again later
     } finally {
@@ -190,13 +215,33 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     }
   }
 
+  /// with the car on it needs nothing more from the driver: the live view stays
+  Future<void> _getReady(DeviceApi api, TopUpdate update) async {
+    String said;
+    try {
+      await api.updateWithNextBoot(update.branch, update.commit);
+      said = T.updateOnItsWay(update.name);
+    } on ApiException catch (e) {
+      _offerAgain = _offerRetry;
+      said = e.status == 0 ? T.networkError : e.message;
+    }
+    final context = _navigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(said)));
+  }
+
   /// the live view shows a car that's on (just connected it counts as live too, before anything came)
   bool get _driving => _uiState.isConnected && _uiState.stateReceived && _uiState.feed == Feed.live;
 
-  /// the car was started with the question open: not over the live view
+  /// that car stands in P: something may be asked over it
+  bool get _inPark => _driving && _uiState.gearShifter == 'park' && _uiState.standstill;
+
+  bool get _onRoad => _driving && !_inPark;
+
+  /// off with the question open: not over the road
   void _closeOffer() {
     if (_driving) _drove = true;
-    if (!updatePromptOpen || _inDevicePage || !_driving) return;
+    if (!updatePromptOpen || _inDevicePage || !_onRoad) return;
     final navigator = _navigatorKey.currentState;
     if (navigator == null || !navigator.canPop()) return;
     _offered = ''; // asked again when it's parked
@@ -270,12 +315,14 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _menuTimer?.cancel();
     _aloneTimer?.cancel();
+    _parkTimer?.cancel();
     _shareReceiver.stop();
     reminderChannel.setMethodCallHandler(null);
     Reminders.instance.removeListener(_tellToStay);
     _uiState
       ..removeListener(_tellToStay)
       ..removeListener(_closeOffer)
+      ..removeListener(_watchPark)
       ..removeListener(_closePairing);
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();

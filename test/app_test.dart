@@ -41,6 +41,9 @@ const _init = {
 const _drive = '{"type": "carState", "data": {"vEgo": 20.0}}{"type": "selfdriveState", "data": {"enabled": true}}'
     '{"type": "modelV2", "data": {}}';
 
+/// a device's answer other than what it was asked for: the status, and the JSON
+typedef ApiAnswer = (int, Map<String, Object>);
+
 void main() {
   setUp(() {
     PairingStore.close();
@@ -58,6 +61,7 @@ void main() {
       Map<String, Object> init = _init,
       Map<String, Object> prefs = const {},
       Map<String, dynamic> Function(http.Request request)? update,
+      ApiAnswer? Function()? refuses,
       String app = '',
       void Function(UIState state)? onState}) {
     SharedPreferences.setMockInitialValues({if (known) 'last_known_host': _host, ...prefs});
@@ -79,6 +83,7 @@ void main() {
     final device = MockClient((req) async {
       await answered;
       if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200);
+      if (refuses?.call() case (final status, final body)) return http.Response(jsonEncode(body), status);
       if (update != null && req.url.path.startsWith('/api/update')) return http.Response(jsonEncode(update(req)), 200);
       return http.Response(jsonEncode({'error': 'pairing code required', 'code': 'unpaired'}), 401);
     });
@@ -499,6 +504,147 @@ void main() {
         await _settle(tester);
         await pass(25);
         expect(find.text(T.updateFound), findsNothing);
+      });
+    });
+
+    group('and on, in P', () {
+      const on = {
+        'isOffroad': false,
+        'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
+      };
+      final question = find.text(T.updateFound);
+      late UIState state;
+      late FakeTransport transport;
+      late List<String> asked;
+      ApiAnswer? refuses;
+
+      setUp(() {
+        transport = FakeTransport();
+        asked = [];
+        refuses = null;
+      });
+
+      Future<void> pass(WidgetTester tester, int seconds) async {
+        for (var i = 0; i < seconds; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+
+      Future<void> gear(WidgetTester tester, String gear, {double speed = 0}) async {
+        transport.data.add('{"type": "carState", "data": {"vEgo": $speed, "standstill": ${speed == 0}, "gearShifter": "$gear"}}'
+            '{"type": "selfdriveState", "data": {"enabled": false}}{"type": "modelV2", "data": {}}');
+        await _settle(tester);
+      }
+
+      Future<void> drive(WidgetTester tester, Future<void> Function() body, {bool later = true, String app = ''}) =>
+          run(tester, transport: transport, init: on, prefs: paired, app: app, onState: (s) => state = s, update: (req) {
+            asked.add('${req.method} ${req.url.path} ${req.body}');
+            return answer(more: {'offroad': false, if (later) 'later': null});
+          }, refuses: () => refuses, () async {
+            state.applyDeviceState({'started': true});
+            await body();
+          });
+
+      testWidgets('asked about there, got ready in the background, and the live view stays', (tester) async {
+        await drive(tester, () async {
+          await gear(tester, 'park');
+          expect(state.feed, Feed.live);
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          expect(find.text(T.updateNextBootHow), findsOneWidget);
+          await tester.tap(find.text(T.updateNow));
+          await _settle(tester);
+          expect(asked.last, startsWith('POST /api/update/later {"branch":"TOP1002","commit":"1a2b3c4"'));
+          expect(find.byType(UpdatePage), findsNothing);
+          expect(find.text(T.updateOnItsWay('TOP 1.0.0.2')), findsOneWidget);
+          expect(transport.connects.length, 1); // never left
+        });
+      });
+
+      testWidgets('never on the road: gone with the gear, and back in P', (tester) async {
+        await drive(tester, () async {
+          await gear(tester, 'drive', speed: 20);
+          await pass(tester, 25);
+          expect(question, findsNothing);
+          await gear(tester, 'drive'); // a red light
+          await pass(tester, 25);
+          expect(question, findsNothing);
+          await gear(tester, 'park');
+          await gear(tester, 'reverse'); // only passed by
+          await pass(tester, 15);
+          expect(question, findsNothing);
+          expect(asked, isEmpty);
+
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          await gear(tester, 'drive');
+          expect(question, findsNothing);
+          await pass(tester, 25);
+          expect(question, findsNothing);
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          await tester.tap(find.text(T.updateLater));
+          await _settle(tester);
+          await pass(tester, 25);
+          expect(question, findsNothing);
+        });
+      });
+
+      testWidgets('a TOP that can\'t get it ready while driving: only told', (tester) async {
+        await drive(tester, later: false, () async {
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget);
+          expect(find.text(T.updateWhenOff), findsOneWidget);
+          await tester.tap(find.text(T.ok));
+          await _settle(tester);
+          await pass(tester, 25);
+          expect(question, findsNothing);
+          expect(asked.where((a) => a.startsWith('POST')), isEmpty);
+        });
+      });
+
+      testWidgets('refused by the device: said so', (tester) async {
+        await drive(tester, () async {
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          refuses = (409, {'error': 'Not this one', 'code': 'update_gone'});
+          await tester.tap(find.text(T.updateNow));
+          await _settle(tester);
+          expect(find.text('Not this one'), findsOneWidget);
+          expect(find.byType(UpdatePage), findsNothing);
+          expect(question, findsNothing);
+        });
+      });
+
+      testWidgets('a newer topview there too, but not once the connection is lost', (tester) async {
+        final github = FakeGitHub()..tags = ['v0.2.1', 'v0.3.0'];
+        final topview = find.text(T.topviewNewer('0.3.0', '0.2.1'));
+        TopviewReleases.instance = github.releases();
+        await drive(tester, app: '0.2.1', () async {
+          await gear(tester, 'drive', speed: 20);
+          await pass(tester, 15);
+          expect(topview, findsNothing);
+          await gear(tester, 'park');
+          await pass(tester, 3);
+          expect(question, findsOneWidget); // TOP first
+          await tester.tap(find.text(T.updateSkip));
+          await _settle(tester);
+          await pass(tester, 11);
+          expect(topview, findsOneWidget);
+          await gear(tester, 'drive');
+          expect(topview, findsNothing);
+          UpdatePrompts.instance.forgetLater();
+          await gear(tester, 'park');
+          transport
+            ..failure = Exception('gone')
+            ..states.add(TransportState.failed);
+          await pass(tester, 60);
+          expect(state.isConnected, isFalse);
+          expect(topview, findsNothing); // it may be on the road by now
+        });
       });
     });
 

@@ -59,6 +59,9 @@ class TopLive {
   bool streamPairing = false;
   String dongleId = '';
 
+  /// from the last check: the device's TOP, '' for another one
+  String version = '';
+
   /// from the last check: what's kept of this device here, for it to have if it's the same one
   KeptPairing kept = const KeptPairing();
 
@@ -102,6 +105,7 @@ class TopLive {
     extraBridgeServices = top != null ? topBridgeServices : const [];
     streamPairing = top?['stream_pairing'] == true;
     dongleId = dongleIdOf(top?['dongle_id']);
+    version = '${top?['version'] ?? ''}';
     cameraSwitch = top?['camera_switch'] == true;
   }
 

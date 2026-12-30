@@ -108,6 +108,7 @@ class T {
           'minutes. Don\'t drive until it\'s done.');
   static String get updateNextBootHow => _t('車機會在背景下載新版，並於下載完成後的下一次重新開機進行系統更新。',
       'The device downloads it in the background, and updates with its next restart after that.');
+  static String updateOnItsWay(String version) => _t('車機正在背景下載 $version，可以照常開車。', 'The device is getting $version in the background. Drive as ever.');
   static String nextTitle(String version) => _t('正在更新到 $version', 'Updating to $version');
   static String nextState(String state, int? percent) {
     final done = percent == null ? '' : ' $percent%';

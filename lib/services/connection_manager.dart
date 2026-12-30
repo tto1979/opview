@@ -88,6 +88,9 @@ class ConnectionManager {
   /// a TOP device answers, with the car off (host, its TOP's version). Often: with every look at it
   set onParked(void Function(String host, String version)? told) => _topLive.onParked = told;
 
+  /// the TOP of the device that's connected
+  String get topVersion => _topLive.version;
+
   /// behind another app (background) with nothing to stay connected for any more
   void Function()? onBackgroundIdle;
 
