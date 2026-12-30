@@ -1,6 +1,7 @@
 // the software update: what's asked by itself (lib/top/ui/update_prompt.dart), and its page (update_page.dart), against a device that
 // answers as top/system/opview_api/update.py does
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -699,11 +700,59 @@ void main() {
       }, () => device.client);
     });
 
-    testWidgets('while the device still looks for a newer TOP: not waited for', (tester) async {
+    testWidgets('once the device has looked for a newer TOP, whichever tab it is by then', (tester) async {
       await http.runWithClient(() async {
         device.says = answer(more: {'checking': true, ..._nothing});
         await open(tester);
-        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester, 5);
+        expect(find.byType(AlertDialog), findsNothing);
+        device.says = answer(more: _nothing);
+        await settle(tester, 3);
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.topviewNewer('0.3.0', '0.2.1'))), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('and a newer TOP there: that one first, once', (tester) async {
+      await http.runWithClient(() async {
+        device.says = answer(more: {'checking': true, ..._nothing});
+        await open(tester);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester, 3);
+        device.says = answer();
+        await settle(tester, 3);
+        final dialog = find.byType(AlertDialog);
+        expect(find.descendant(of: dialog, matching: find.text(T.updateFound)), findsOneWidget);
+        expect(dialog, findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await settle(tester);
+        expect(find.descendant(of: dialog, matching: find.text(T.topviewNewer('0.3.0', '0.2.1'))), findsOneWidget);
+        await tester.tap(find.text(T.updateSkip));
+        await settle(tester);
+        expect(dialog, findsNothing);
+        await tester.tap(find.text(T.settings));
+        await settle(tester);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester, 3);
+        expect(dialog, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('another page over it: once that is closed', (tester) async {
+      await http.runWithClient(() async {
+        device.says = answer(more: {'checking': true, ..._nothing});
+        await open(tester);
+        final navigator = Navigator.of(tester.element(find.byType(DevicePage)));
+        unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('over it')))));
+        await settle(tester, 3);
+        device.says = answer();
+        await settle(tester, 5);
+        expect(find.byType(AlertDialog), findsNothing);
+        navigator.pop();
+        await settle(tester, 3);
+        expect(find.text(T.updateFound), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       }, () => device.client);
     });
@@ -730,16 +779,19 @@ void main() {
       }, () => device.client);
     });
 
-    testWidgets('before the question about a newer TOP, not with it', (tester) async {
+    testWidgets('after the question about a newer TOP, not with it', (tester) async {
       await http.runWithClient(() async {
         await open(tester);
-        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+        expect(find.text(T.updateFound), findsOneWidget);
         expect(find.byType(AlertDialog), findsOneWidget);
         await tester.tap(find.text(T.updateLater));
         await settle(tester);
-        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsNothing);
-        expect(find.text(T.updateFound), findsOneWidget);
+        expect(find.text(T.updateFound), findsNothing);
+        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
         // the TOP installed: nothing over that
+        UpdatePrompts.instance.forgetLater();
+        await open(tester);
         device.says = answer(more: {'state': 'downloading'});
         await tester.tap(find.text(T.updateNow));
         await settle(tester);

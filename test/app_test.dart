@@ -559,11 +559,48 @@ void main() {
         const <String, Object>{},
       ]) {
         UpdatePrompts.instance.forgetLater();
-        // the device looks for a newer TOP, for as long as it takes: not waited for
-        await run(tester, init: init, prefs: prefs, app: '0.2.1', update: (_) => answer(more: {'checking': true, 'updates': <Object>[]}), () async {
+        await run(tester, init: init, prefs: prefs, app: '0.2.1', update: (_) => answer(more: {'updates': <Object>[]}), () async {
           expect(asked, findsOneWidget);
         });
       }
+    });
+
+    testWidgets('a parked device that still looks for a newer TOP: waited for, that one first. But not for minutes', (tester) async {
+      const init = {
+        'isOffroad': true,
+        'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
+      };
+      const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '192.168.43.1'};
+      late Map<String, dynamic> says;
+      final looking = answer(more: {'checking': true, 'updates': <Object>[]});
+      says = looking;
+      await run(tester, init: init, prefs: paired, app: '0.2.1', update: (_) => says, () async {
+        await pass(tester, 12);
+        expect(find.byType(AlertDialog), findsNothing);
+        says = answer();
+        await pass(tester, 3);
+        expect(find.text(T.updateFound), findsOneWidget);
+        expect(asked, findsNothing);
+        await tester.tap(find.text(T.updateLater));
+        await _settle(tester);
+        expect(find.text(T.updateFound), findsNothing);
+        expect(asked, findsOneWidget);
+      });
+
+      UpdatePrompts.instance.forgetLater();
+      says = looking;
+      await run(tester, init: init, prefs: paired, app: '0.2.1', update: (_) => says, () async {
+        await pass(tester, 25);
+        expect(asked, findsOneWidget);
+        says = answer(); // now it does: after the answer to this one
+        await pass(tester, 5);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(asked, findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await _settle(tester);
+        expect(asked, findsNothing);
+        expect(find.text(T.updateFound), findsOneWidget);
+      });
     });
 
     testWidgets('never over a car that\'s on, nor when its connection is lost on the road', (tester) async {

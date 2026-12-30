@@ -15,7 +15,6 @@ import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
-import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
@@ -65,6 +64,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   bool _toldToStay = false;
   // TOP: a newer TOP, or a newer topview for this phone, asked about with the car off, or without a device
   bool _offering = false;
+  bool _offeringTopview = false;
   String _offered = ''; // the device and its TOP
   final _sinceOffer = Stopwatch();
   Duration _offerAgain = Duration.zero;
@@ -134,12 +134,13 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// a TOP device answers and its car is off
   Future<void> _onParked(String host, String version) async {
     _drove = _driving;
-    await _offerTopview(); // first: the phone knows in a moment, the device may look for a newer TOP for minutes
+    if (_offering) return; // the device is still looking, or the driver
     await _offerUpdate(host, version);
+    await _offerTopview();
   }
 
   void _onAlone() {
-    if (_uiState.isConnected || _drove || !_askable) {
+    if (_uiState.isConnected || _drove || _offering || !_askable) {
       _alone = 0;
     } else if (++_alone >= 2) {
       _offerTopview();
@@ -148,15 +149,13 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   /// a newer topview for this phone, which needs no device for it. Never over a car that's on
   Future<void> _offerTopview() async {
-    if (_offering || !_askable || versionNumbers(widget.app).isEmpty) return;
-    await TopviewReleases.instance.look(widget.app); // the device's question isn't kept waiting by it
     final context = _navigatorKey.currentContext;
-    if (_offering || !_askable || _drove || context == null || !context.mounted) return;
-    _offering = true;
+    if (_offeringTopview || !_askable || _drove || context == null || !context.mounted) return;
+    _offeringTopview = true;
     try {
-      await offerTopview(context, app: widget.app, stillWanted: () => _askable);
+      await offerTopview(context, app: widget.app, stillWanted: () => _askable && !_drove);
     } finally {
-      _offering = false;
+      _offeringTopview = false;
     }
   }
 
@@ -179,7 +178,9 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       await api.loadPairing();
       final context = _navigatorKey.currentContext;
       if (api.token == null || context == null || !context.mounted || !wanted()) return;
-      if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted, app: widget.app)) _offerAgain = _offerInterval;
+      if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted, onSlow: _offerTopview, app: widget.app)) {
+        _offerAgain = _offerInterval;
+      }
       if (update != null && mounted) await _openPage(() => UpdatePage(api: api, start: update, app: widget.app));
     } on ApiException {
       // asked again later
@@ -195,7 +196,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// the car was started with the question open: not over the live view
   void _closeOffer() {
     if (_driving) _drove = true;
-    if (!_offering || _inDevicePage || !_driving) return;
+    if (!updatePromptOpen || _inDevicePage || !_driving) return;
     final navigator = _navigatorKey.currentState;
     if (navigator == null || !navigator.canPop()) return;
     _offered = ''; // asked again when it's parked

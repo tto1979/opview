@@ -53,6 +53,9 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   bool _updateOpened = false; // its tab is there from then on
   (int, TopUpdate?) _update = (0, null); // the driver said yes to one: started on the update's tab
   final _pagesKey = GlobalKey();
+  bool _asked = true; // the device about a newer TOP, and the driver if there is one
+  DeviceApi? _asking; // it's being asked
+  bool _installing = false; // the driver said yes to one
 
   @override
   void initState() {
@@ -68,17 +71,20 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     }
     final host = widget.host;
     _ipController.text = host ?? '';
-    if (host != null && host.isNotEmpty) {
-      _connect(host);
-    } else {
-      unawaited(_offerTopview());
-    }
+    if (host != null && host.isNotEmpty) _connect(host);
+  }
+
+  /// opened, and back from another page over it too: what couldn't be asked over that
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_onTop) unawaited(_offer());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _state?.watched = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
-    if (state == AppLifecycleState.resumed) unawaited(_offerTopview());
+    if (state == AppLifecycleState.resumed) unawaited(_offer());
   }
 
   @override
@@ -118,30 +124,41 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         _state = DeviceState(api, onUnpaired: _repair, onUnproven: _askWho);
         _updateOpened = _tab == _Tab.update; // where the driver was
         _update = (_update.$1 + 1, null);
+        _installing = false;
+        _asked = false;
       });
-      unawaited(_offer(api));
+      unawaited(_offer());
     } on ApiException catch (e) {
       _fail(api, e.noApi ? _noApiMessage(e) : (e.status == 0 ? T.networkError : e.message));
     }
   }
 
   /// nothing else is open over it
-  bool get _onTop => mounted && ModalRoute.of(context)?.isCurrent == true;
+  bool get _onTop => mounted && (ModalRoute.of(context)?.isCurrent == true || updatePromptOpen);
 
-  /// a newer topview first: the phone knows in a moment, the device may look for a newer TOP for minutes. Then that one
-  Future<void> _offer(DeviceApi api) async {
+  /// a newer TOP first, then a newer topview. Whichever tab it is by then, but not over a drive that's being watched, or anything
+  /// else opened meanwhile: once that's closed
+  Future<void> _offer() async {
+    final api = _api;
+    if (api != null && _asking == api) return;
+    if (api != null && _phase == _Phase.ready && !_asked) {
+      _asking = api;
+      final asked = await offerUpdate(context, api,
+          onUpdate: _startUpdate,
+          onSlow: _offerTopview,
+          stillWanted: () => _onTop && _api == api && _phase == _Phase.ready && _tab != _Tab.drives,
+          app: widget.app);
+      if (_asking == api) _asking = null;
+      if (!mounted || _api != api) return;
+      _asked = asked;
+    }
     await _offerTopview();
-    if (!mounted || _api != api) return;
-    await offerUpdate(context, api,
-        onUpdate: _startUpdate,
-        // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
-        stillWanted: () => _onTop && _api == api && _phase == _Phase.ready && _tab == _Tab.settings,
-        app: widget.app);
   }
 
-  /// with or without a device, and with the car on too: here it isn't over the road. Not over a drive that's being watched
+  /// with or without a device, and with the car on too: here it isn't over the road
   Future<void> _offerTopview() => offerTopview(context,
-      stillWanted: () => _onTop && _phase != _Phase.connecting && (_phase != _Phase.ready || _tab != _Tab.drives), app: widget.app);
+      stillWanted: () => _onTop && _phase != _Phase.connecting && !(_phase == _Phase.ready && (_tab == _Tab.drives || _installing)),
+      app: widget.app);
 
   /// why the API wasn't found, with what each port answered (for reporting)
   static String _noApiMessage(ApiException e) {
@@ -161,7 +178,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       _phase = _Phase.failed;
       _error = error;
     });
-    unawaited(_offerTopview());
+    unawaited(_offer());
   }
 
   /// the device isn't there any more, or not as the one it was
@@ -201,10 +218,12 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         _tab = _Tab.update;
         _updateOpened = true;
         _update = (_update.$1 + 1, update);
+        _installing = true;
       });
 
   /// the device has another TOP: what the other tabs show is asked for again. The update's own goes on
   Future<void> _updated(DeviceApi api) async {
+    _installing = false;
     try {
       await api.check(); // its version and what it has, as of now
     } on ApiException catch (e) {
@@ -296,7 +315,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       _tab = tab;
       if (tab == _Tab.update) _updateOpened = true;
     });
-    unawaited(_offerTopview()); // out since, or it wasn't asked over the drives
+    unawaited(_offer()); // out since, or it couldn't be asked over the drives
   }
 
   Widget _ready() {
