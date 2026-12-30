@@ -33,7 +33,7 @@ class HomeHeader extends StatelessWidget {
     final picked = await showSearchPicker(context, item.title, item.options, '${item.value}', label: carLabel);
     if (picked == null || picked == '${item.value}') return;
     final why = await state.set(item, picked);
-    await state.refresh();
+    unawaited(state.refresh(asked: true));
     if (why != null && context.mounted) _say(context, why);
   }
 
@@ -43,10 +43,11 @@ class HomeHeader extends StatelessWidget {
         builder: (context, _) {
           final theme = Theme.of(context);
           final item = state.item('CarModel');
-          final (color, text) = _status();
+          final (kind, text) = state.status;
+          final color = switch (kind) { DeviceDoes.away => Colors.grey, DeviceDoes.keptOff => Colors.amber, DeviceDoes.on => Colors.green };
           final car = state.car;
           return InkWell(
-            onTap: item == null ? null : () => _pickCar(context),
+            onTap: item == null || state.busy.contains(item.key) ? null : () => _pickCar(context),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
               child: Column(
@@ -72,12 +73,6 @@ class HomeHeader extends StatelessWidget {
           );
         },
       );
-
-  (Color, String) _status() {
-    if (!state.online) return (Colors.grey, T.deviceAway);
-    if (state.home.offroadMode) return (Colors.amber, T.offroadModeOn);
-    return (Colors.green, state.home.offroad ? T.onlineParked : T.onlineDriving);
-  }
 }
 
 void _say(BuildContext context, String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -120,7 +115,7 @@ class HomeView extends StatelessWidget {
       );
 
   Future<void> _again() async {
-    await state.refresh();
+    await state.refresh(asked: true);
     await state.load();
   }
 
@@ -200,10 +195,12 @@ class HomeView extends StatelessWidget {
           ]),
         )
       else
-        for (final section in sections)
+        for (final (i, section) in sections.indexed)
           if (section.items.isNotEmpty)
-            _row(_iconOf(section), section.title, section.items.map((i) => i.title).join(T.comma),
-                () => _open(context, SectionPage(state: state, title: section.title, onCameraVoice: onCameraVoice))),
+            _row(_iconOf(section), section.title, section.items.map((i) => i.title).join(T.comma), () {
+              final nth = sections.take(i).where((s) => s.title == section.title).length;
+              _open(context, SectionPage(state: state, title: section.title, nth: nth, onCameraVoice: onCameraVoice));
+            }),
       const Divider(height: 24),
       _row(Icons.notifications_none, T.reminders, T.remindersWhat, () => _open(context, ReminderPage(state: state))),
       ..._versions(context),
@@ -348,10 +345,14 @@ class _CarPictureState extends State<CarPicture> {
       }
     }
     try {
-      final picked = await pickFile(photo: true);
+      final picked = await pickFile(photo: true, largest: largestPhoto);
       if (picked == null) return;
-      final photo = await smallPhoto(await picked.file.readAsBytes());
-      await picked.file.delete();
+      final Uint8List? photo;
+      try {
+        photo = await smallPhoto(await picked.file.readAsBytes());
+      } finally {
+        await picked.file.delete();
+      }
       if (photo == null) throw PlatformException(code: 'read');
       await _keep(photo);
     } catch (_) {
@@ -364,6 +365,13 @@ class _CarPictureState extends State<CarPicture> {
     if (mounted) setState(() => _photo = photo);
   }
 
+  Widget _drawing() => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        child: Center(
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: CarDrawing(body: bodyOf(widget.car))),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final photo = _photo;
@@ -373,15 +381,13 @@ class _CarPictureState extends State<CarPicture> {
         if (photo != null)
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: AspectRatio(aspectRatio: 16 / 9, child: Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true)),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _drawing()), // damaged
+            ),
           )
         else
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-            child: Center(
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: CarDrawing(body: bodyOf(widget.car))),
-            ),
-          ),
+          _drawing(),
         if (canPickFiles)
           Positioned(
             right: 4,

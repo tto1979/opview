@@ -8,6 +8,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/device_identity.dart' show isLocalHost;
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/ui/camera_voice_page.dart';
 import 'package:opview/top/ui/device_state.dart';
 import 'package:opview/top/ui/home_view.dart';
@@ -57,7 +58,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     if (connected != null) {
       _api = connected;
       _phase = _Phase.ready;
-      _state = DeviceState(connected, onUnpaired: _repair);
+      _state = DeviceState(connected, onUnpaired: _repair, onUnproven: _askWho);
       _ipController.text = connected.host;
       return;
     }
@@ -103,14 +104,15 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       if (!mounted || _api != api) return;
       setState(() {
         _phase = _Phase.ready;
-        _state = DeviceState(api, onUnpaired: _repair);
-        _updateOpened = false;
-        _update = (0, null);
+        _state = DeviceState(api, onUnpaired: _repair, onUnproven: _askWho);
+        _updateOpened = _tab == _Tab.update; // where the driver was
+        _update = (_update.$1 + 1, null);
       });
       unawaited(offerUpdate(context, api,
           onUpdate: _startUpdate,
-          // not over a drive that's being watched, or anything else opened meanwhile
-          stillWanted: () => mounted && _api == api && _phase == _Phase.ready && ModalRoute.of(context)?.isCurrent == true));
+          // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
+          stillWanted: () =>
+              mounted && _api == api && _phase == _Phase.ready && _tab == _Tab.settings && ModalRoute.of(context)?.isCurrent == true));
     } on ApiException catch (e) {
       _fail(api, e.noApi ? _noApiMessage(e) : (e.status == 0 ? T.networkError : e.message));
     }
@@ -146,14 +148,27 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   Future<void> _repair() async {
     final api = _api;
     if (api == null || _phase != _Phase.ready) return; // another tab already said so: one dialog
-    final here = ModalRoute.of(context);
-    if (here != null && !here.isCurrent) Navigator.popUntil(context, (route) => route == here); // a page of this device's
+    _closePages();
     setState(() {
       _leave();
       _phase = _Phase.connecting;
     });
     await api.forgetCode();
     if (mounted) _connect(api.host);
+  }
+
+  /// it can't prove any more that it's the device: found anew, which asks the driver. Its code is kept, for the real one
+  void _askWho() {
+    final api = _api;
+    if (api == null || _phase != _Phase.ready) return;
+    _closePages();
+    _connect(api.host);
+  }
+
+  /// this device's, opened from here
+  void _closePages() {
+    final here = ModalRoute.of(context);
+    if (here != null && !here.isCurrent) Navigator.popUntil(context, (route) => route == here);
   }
 
   void _startUpdate(TopUpdate update) => setState(() {
@@ -165,18 +180,14 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   /// the device has another TOP: what the other tabs show is asked for again. The update's own goes on
   Future<void> _updated(DeviceApi api) async {
     try {
-      await api.connect();
-      if (!mounted || _api != api) return;
-      if (!await ensurePaired(context, api, stillWanted: () => mounted && _api == api)) {
-        _fail(api, T.pairingTitle);
-        return;
-      }
-    } on ApiException {
+      await api.check(); // its version and what it has, as of now
+    } on ApiException catch (e) {
+      if (mounted && _api == api && e.code == unprovenCode) _askWho();
       return; // it was there a moment ago: the tabs find out for themselves
     }
     if (!mounted || _api != api) return;
     unawaited(_state?.load());
-    unawaited(_state?.refresh());
+    unawaited(_state?.refresh(asked: true));
     setState(() => _run++);
   }
 
@@ -348,24 +359,49 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     );
   }
 
+  /// as on the first tab
   Widget _carState(DeviceState state) => ListenableBuilder(
         listenable: state,
-        builder: (context, _) {
-          final parked = state.home.offroad;
-          return Row(children: [
-            Icon(parked ? Icons.local_parking : Icons.directions_car, size: 18),
-            const SizedBox(width: 4),
-            Text(parked ? T.parked : T.driving, style: Theme.of(context).textTheme.labelSmall),
-          ]);
-        },
+        builder: (context, _) => Row(children: [
+          Icon(!state.online ? Icons.link_off : (state.home.offroad ? Icons.local_parking : Icons.directions_car), size: 18),
+          const SizedBox(width: 4),
+          Text(state.status.$2, style: Theme.of(context).textTheme.labelSmall),
+        ]),
       );
 
-  /// pair again, another IP
+  /// its key taken back on the device and deleted here, in that order: a device that isn't there keeps taking it
+  Future<void> _forgetSsh(DeviceApi api) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(T.sshForget),
+        content: Text(T.sshForgetWhat),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(T.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(T.ok)),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    var said = T.sshForgotten;
+    try {
+      await api.forgetSsh((await PhoneKey.load(api.deviceKey)).publicKey);
+      await PhoneKey.forget(api.deviceKey);
+    } on ApiException catch (e) {
+      said = e.unpaired ? T.pairingWrong : (e.status == 0 ? T.networkError : e.message);
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  /// pair again, SSH taken back, another IP
   Widget _menu(DeviceApi api) => PopupMenuButton<String>(
         icon: const Icon(Icons.more_vert),
         onSelected: (action) {
           if (action == 'pair') {
             _repair();
+          } else if (action == 'ssh') {
+            _forgetSsh(api);
           } else {
             setState(() {
               _leave();
@@ -375,6 +411,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         },
         itemBuilder: (context) => [
           if (api.needsPairing) PopupMenuItem(value: 'pair', child: Text(T.pairAgain)),
+          if (api.hasHomeApi) PopupMenuItem(value: 'ssh', child: Text(T.sshForget)),
           PopupMenuItem(value: 'host', child: Text('${T.changeIp} (${api.host})')),
         ],
       );

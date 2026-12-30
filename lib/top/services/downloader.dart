@@ -71,6 +71,11 @@ Future<String> _saveToDownloads(String tempPath, String name) async {
   }
 }
 
+int _files = 0;
+
+/// for a file on its way, which no other one has: two pages can download one of the same name
+String _ownName() => 'topview_${DateTime.now().microsecondsSinceEpoch}_${_files++}.part';
+
 /// one download at a time, cancellable
 class FileDownloader {
   final http.Client Function() _newClient;
@@ -116,7 +121,7 @@ class FileDownloader {
     _cancelled = false;
     name = safeFileName(name);
     _stop = stop;
-    final temp = File('${await _tempDir()}/$name.part');
+    final temp = File('${await _tempDir()}/${_ownName()}');
     IOSink? sink;
     try {
       final (bytes, total) = await open();
@@ -168,11 +173,10 @@ class FileDownloader {
 
 /// a file made here ([bytes]) into the phone's downloads, returns where
 Future<String> saveFile(String name, List<int> bytes) async {
-  name = safeFileName(name);
-  final temp = File('${await cacheDir()}/$name');
+  final temp = File('${await cacheDir()}/${_ownName()}');
   try {
     await temp.writeAsBytes(bytes, flush: true);
-    return await _saveToDownloads(temp.path, name);
+    return await _saveToDownloads(temp.path, safeFileName(name));
   } finally {
     if (await temp.exists()) await temp.delete();
   }

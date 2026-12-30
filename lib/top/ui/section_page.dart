@@ -11,12 +11,15 @@ import 'package:opview/top/ui/freeway_reminders.dart';
 
 class SectionPage extends StatefulWidget {
   final DeviceState state;
-  final String title; // the section's, by which it's found again when the settings are loaded anew
+
+  /// the section's, and which one of those with that title: by them it's found again when the settings are loaded anew
+  final String title;
+  final int nth;
 
   /// the speed camera's words in this phone's voice, null on a device without it
   final VoidCallback? onCameraVoice;
 
-  const SectionPage({super.key, required this.state, required this.title, this.onCameraVoice});
+  const SectionPage({super.key, required this.state, required this.title, this.nth = 0, this.onCameraVoice});
 
   @override
   State<SectionPage> createState() => _SectionPageState();
@@ -41,20 +44,24 @@ class _SectionPageState extends State<SectionPage> {
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListenableBuilder(
                 listenable: _state,
-                builder: (context, _) => RefreshIndicator(
-                  onRefresh: _state.load,
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: [
-                      for (final item in _state.section(widget.title)?.items ?? const <SettingItem>[]) ...[
-                        _item(item),
-                        if (item.key == freewayStatus) const FreewayReminders(),
-                        if (item.key == 'SpeedCameraVoice' && item.value == true && widget.onCameraVoice != null)
-                          ListTile(title: Text(T.cameraVoiceChange), trailing: const Icon(Icons.chevron_right), onTap: widget.onCameraVoice),
+                builder: (context, _) {
+                  final items = _state.section(widget.title, widget.nth)?.items ?? const <SettingItem>[];
+                  return RefreshIndicator(
+                    onRefresh: _state.load,
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 24),
+                      children: [
+                        if (items.isEmpty) Padding(padding: const EdgeInsets.all(48), child: Text(T.sectionGone, textAlign: TextAlign.center)),
+                        for (final item in items) ...[
+                          _item(item),
+                          if (item.key == freewayStatus) const FreewayReminders(),
+                          if (item.key == 'SpeedCameraVoice' && item.value == true && widget.onCameraVoice != null)
+                            ListTile(title: Text(T.cameraVoiceChange), trailing: const Icon(Icons.chevron_right), onTap: widget.onCameraVoice),
+                        ],
                       ],
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

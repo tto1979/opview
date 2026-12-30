@@ -76,7 +76,7 @@ class _SshGateState extends State<SshGate> {
   Future<void> _look() async {
     setState(() => _step = _Step.looking);
     try {
-      final key = _key ??= await PhoneKey.load();
+      final key = _key ??= await PhoneKey.load(widget.api.deviceKey);
       final status = await widget.api.sshStatus(key.publicKey);
       if (mounted) await _have(status);
     } catch (e) {

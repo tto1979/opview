@@ -247,12 +247,19 @@ class _CarPainter extends CustomPainter {
   bool shouldRepaint(_CarPainter old) => old.body != body;
 }
 
-/// [photo], not longer than [longest] on a side, as a PNG: without what a camera writes with it (where it was taken). Null for something
-/// that isn't a picture this phone can show
-Future<Uint8List?> smallPhoto(Uint8List photo, {int longest = 1280}) async {
+/// bytes of a photo that's taken, and its pixels: a phone's biggest is some 40 MB and 108 megapixels. One made to be huge once it's unpacked
+/// would close the app
+const largestPhoto = 48 * 1024 * 1024;
+const _mostPixels = 110 * 1000 * 1000;
+
+/// [photo], not longer than [longest] on a side, as a PNG: upright, and without what a camera writes with it (where it was taken). Null for
+/// something that isn't a picture this phone can show, or is too big
+Future<Uint8List?> smallPhoto(Uint8List photo, {int longest = 1280, int mostPixels = _mostPixels}) async {
+  if (photo.length > largestPhoto) return null;
   try {
     final buffer = await ui.ImmutableBuffer.fromUint8List(photo);
     final codec = await ui.instantiateImageCodecWithSize(buffer, getTargetSize: (width, height) {
+      if (width * height > mostPixels) throw const FormatException('too many pixels');
       final scale = min(1.0, longest / max(width, height));
       return ui.TargetImageSize(width: max(1, (width * scale).round()), height: max(1, (height * scale).round()));
     });

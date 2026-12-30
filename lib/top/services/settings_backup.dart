@@ -1,5 +1,5 @@
 // the device's settings, kept on this phone to be put back later: after TOP was installed anew, or on another device. Only what's set by
-// choice: no actions (map downloads), nor what can only be turned off on the device
+// choice: no actions (map downloads), nor what can only be turned off on the device, nor what's typed in: that can be an account or a password
 
 import 'dart:convert';
 import 'package:opview/top/api/answers.dart';
@@ -7,13 +7,22 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _types = {'toggle_item', 'text_spin_button_item', 'spin_button_item', 'double_spin_button_item', 'select_item', 'text_input_item'};
+const _types = {'toggle_item', 'text_spin_button_item', 'spin_button_item', 'double_spin_button_item', 'select_item'};
 const _store = 'opview_backups';
 const _kept = 10;
 const _format = 1;
 
 /// a file that's read back: some hundred settings are 20 kB
 const largestBackup = 512 * 1024;
+
+/// settings in one, TOP has less than a hundred
+const _mostSettings = 500;
+
+/// those by which the car is driven in another way, or by whom: said when they're put back, and only put back from a file when they're ticked
+const drivingSettings = {
+  'CarModel', 'OpenpilotEnabledToggle', 'ExperimentalMode', 'DisengageOnAccelerator', 'AlwaysOnDM', 'dp_atl', 'ToyotaTune', 'toyota_stock_long', //
+  'SpeedLimitMode',
+};
 
 class SavedSetting {
   final String key;
@@ -28,8 +37,10 @@ class SavedSetting {
   static SavedSetting? fromJson(Object? json) {
     final j = json is Map ? json : const {};
     final key = j['key'], value = j['value'];
-    if (key is! String || key.isEmpty || !(value is bool || value is num || value is String)) return null;
-    return SavedSetting(key: key, title: '${j['title'] ?? key}', value: value, shown: '${j['shown'] ?? value}');
+    if (key is! String || !RegExp(r'^\w{1,64}$').hasMatch(key)) return null;
+    if (!(value is bool || value is num && value.isFinite || value is String && value.length <= 200)) return null;
+    // it can be anybody's file: shown as one line each, and not to be taken for more than it is
+    return SavedSetting(key: key, title: plainLine('${j['title'] ?? key}', longest: 80), value: value, shown: plainLine('${j['shown'] ?? value}', longest: 80));
   }
 }
 
@@ -87,7 +98,13 @@ class SettingsBackup {
     final j = json is Map ? json : const {};
     final time = DateTime.tryParse('${j['time']}');
     if (j['topview_backup'] != _format || time == null) return null;
-    final settings = listOf(j['settings']).map(SavedSetting.fromJson).whereType<SavedSetting>().toList();
+    final listed = listOf(j['settings']), keys = <String>{};
+    if (listed.length > _mostSettings) return null;
+    // twice the same: the first one is what's shown and what's put back
+    final settings = [
+      for (final s in listed.map(SavedSetting.fromJson).whereType<SavedSetting>())
+        if (keys.add(s.key)) s,
+    ];
     if (settings.isEmpty) return null;
     return SettingsBackup(time: time.toLocal(), device: plainLine('${j['device'] ?? ''}'), version: plainLine('${j['version'] ?? ''}'), settings: settings);
   }
@@ -117,6 +134,12 @@ class SettingsBackup {
     ];
   }
 
+  /// what the device doesn't show now: an option of a setting that's off, put back once that's on again, or a setting this TOP doesn't have
+  List<SavedSetting> notShown(List<SettingSection> now) {
+    final keys = {for (final section in now) for (final item in section.items) item.key};
+    return [for (final s in settings) if (!keys.contains(s.key) && !onlyOnDevice.contains(s.key)) s];
+  }
+
   static SettingChange? _change(SavedSetting saved, SettingItem item) {
     SettingChange change({Object? value, String? cannot}) => SettingChange(
         item: item, value: value, from: shownValue(item), to: cannot == null ? shownValue(item, value) : saved.shown, cannot: cannot);
@@ -124,7 +147,7 @@ class SettingsBackup {
     switch (item.type) {
       case 'text_spin_button_item':
         // by its name: another TOP can have other choices, in another order. By its place where the names are in another language
-        final named = item.options.indexOf(saved.shown);
+        final named = item.options.indexWhere((o) => plainLine(o, longest: 80) == plainLine(saved.shown, longest: 80));
         final place = saved.value;
         value = named >= 0 ? named : (place is int && place >= 0 && place < item.options.length ? place : null);
       case 'select_item':
@@ -135,7 +158,7 @@ class SettingsBackup {
       case 'toggle_item':
         value = saved.value is bool ? saved.value : null;
       default:
-        value = saved.value is String ? saved.value : null;
+        value = null;
     }
     if (value == null) return change(cannot: T.backupNoSuchValue);
     if (value == item.value) return null;

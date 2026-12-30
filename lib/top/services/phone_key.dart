@@ -21,26 +21,43 @@ class PhoneKey {
     return PhoneKey._(OpenSSHEd25519KeyPair(Uint8List.fromList(key.verifyKey.asTypedList), Uint8List.fromList(key.asTypedList), 'topview'));
   }
 
-  static Future<PhoneKey>? _loading;
+  static final _loading = <String, Future<PhoneKey>>{};
 
-  /// the same one each time, for every device
-  static Future<PhoneKey> load() => _loading ??= _load();
+  /// the same one each time for [device] (DeviceApi.deviceKey), and another one for each: they can't be told to be the same phone's, and
+  /// forgetting one leaves the others
+  static Future<PhoneKey> load(String device) => _loading[device] ??= _load(device);
 
-  static Future<PhoneKey> _load() async {
+  static String _storeOf(String device) => '${_store}_$device';
+
+  static Future<PhoneKey> _load(String device) async {
     try {
-      final kept = await Secrets.read(_store);
-      if (kept != null) {
-        final seed = base64Decode(kept);
-        if (seed.length == 32) return PhoneKey.fromSeed(seed);
-      }
-      final random = Random.secure();
-      final seed = Uint8List.fromList([for (var i = 0; i < 32; i++) random.nextInt(256)]);
-      await Secrets.write(_store, base64Encode(seed));
+      // the topviews of 2026-12-30 had one for all: the first device it's asked for keeps it
+      final before = await Secrets.read(_store), random = Random.secure();
+      final seed = _seedOf(await Secrets.read(_storeOf(device))) ??
+          _seedOf(before) ??
+          Uint8List.fromList([for (var i = 0; i < 32; i++) random.nextInt(256)]);
+      await Secrets.write(_storeOf(device), base64Encode(seed));
+      if (before != null) await Secrets.write(_store, null);
       return PhoneKey.fromSeed(seed);
     } catch (_) {
-      _loading = null; // tried again the next time
+      _loading.remove(device); // tried again the next time
       rethrow;
     }
+  }
+
+  static Uint8List? _seedOf(String? kept) {
+    try {
+      final seed = kept == null ? null : base64Decode(kept);
+      return seed?.length == 32 ? seed : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// the next time it's needed another one is made, which has to be allowed on the device again
+  static Future<void> forget(String device) async {
+    _loading.remove(device);
+    await Secrets.write(_storeOf(device), null);
   }
 
   /// as sshd's list of keys has it
@@ -51,7 +68,7 @@ class PhoneKey {
   String get code => checkCode(publicKey);
 
   /// as if the app were opened anew (tests)
-  static void close() => _loading = null;
+  static void close() => _loading.clear();
 }
 
 /// the first 60 bits of the key's SHA-256, in base32: "MZAC-ZFDI-YWEU" (check_code in top/system/opview_api/ssh.py)

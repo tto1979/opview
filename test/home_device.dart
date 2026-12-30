@@ -13,6 +13,8 @@ class HomeDevice {
   bool offroad = true;
   bool offroadMode = false;
   bool engaged = false;
+  bool carLocked = false; // the car can't be changed
+  bool twins = false; // two sections of one name
   bool away = false;
   bool zh = false; // what it says
   String car = 'TOYOTA_PRIUS_V';
@@ -29,8 +31,10 @@ class HomeDevice {
   String? sshRefuses; // a code
   String hostKey = 'ssh-ed25519 AAAA';
   String key = 'ab' * 32; // it proves with
+  String dongleId = 'abc123';
 
   final asked = <String>[];
+  final coded = <String>[]; // of those, the ones with the pairing code
   final posts = <(String, String)>[]; // where, and the JSON
 
   int times(String path) => asked.where((p) => p == path).length;
@@ -39,8 +43,13 @@ class HomeDevice {
 
   Map<String, dynamic> get init => {
         'isOffroad': offroad || offroadMode,
-        'top': {'api': 1, 'pairing': true, 'device_type': 'tici', 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV. - 2026.12.30', if (hasHome) 'home': true},
+        'top': {'api': 1, 'pairing': true, 'device_type': 'tici', 'dongle_id': dongleId, 'version': '1.0.0.1 DEV. - 2026.12.30', if (hasHome) 'home': true},
       };
+
+  Map<String, dynamic> _proving(Uri asked) {
+    final nonce = asked.queryParameters['nonce'], says = init;
+    return nonce == null ? says : {...says, 'top': {...says['top'] as Map, 'proof': deviceProof(key, nonce, asked.host)}};
+  }
 
   Map<String, Object?> get _home => {
         'offroad': offroad || offroadMode,
@@ -78,6 +87,7 @@ class HomeDevice {
           item('CarModel', t('車型', 'Car Model'), {
             'type': 'select_item',
             'options': ['[-Not selected-]', 'TOYOTA_PRIUS_V', 'TOYOTA_RAV4_TSS2', 'TOYOTA_RAV4_TSS2_2022'],
+            if (carLocked) ...{'enabled': false, 'disabled_reason': 'Change this after the car is off.'},
           }),
         ]
       },
@@ -96,6 +106,12 @@ class HomeDevice {
           item('OsmDbUpdate', t('更新地圖', 'Database Update'), {'type': 'button_item', 'current_value': '', 'button': t('更新', 'UPDATE')}),
         ]
       },
+      if (twins)
+        for (final name in ['First', 'Second'])
+          {
+            'title': 'Twins',
+            'settings': [item(name, name, {'current_value': true})]
+          },
       {
         'title': t('手機連線與行程檔案', 'Phone and Drive Files'),
         'settings': [
@@ -109,6 +125,7 @@ class HomeDevice {
 
   late final client = MockClient((req) async {
     asked.add(req.url.path);
+    if (req.headers.containsKey(tokenHeader)) coded.add(req.url.path);
     if (away) throw http.ClientException('No route to host');
     final path = req.url.path;
     final body = req.method == 'POST' && req.body.isNotEmpty ? jsonDecode(req.body) as Map : const {};
@@ -140,7 +157,7 @@ class HomeDevice {
       return _ok({'status': 'success', 'value': body['value']});
     }
     return switch (path) {
-      '/api/init' => _ok(init),
+      '/api/init' => _ok(_proving(req.url)),
       '/api/home' when hasHome => _ok(_home),
       '/api/settings' => _ok({'settings': _sections}),
       '/api/routes' => _ok({'routes': <Object>[]}),

@@ -27,8 +27,20 @@ class _Files extends Fake implements DeviceFiles {
   };
   final done = <String>[];
   Object? fails;
+  final links = <String, String>{};
+  int? free = 20 * 1024 * 1024 * 1024;
+  Completer<void>? holds; // an upload takes until then
 
   Never _fail() => throw fails!;
+
+  @override
+  Future<String> real(String path) async => links[path] ?? path;
+
+  @override
+  Future<String> target(String path) async => links[path] ?? path;
+
+  @override
+  Future<int?> room(String folder) async => free;
 
   @override
   Future<List<DeviceFile>> list(String folder) async => fails != null ? _fail() : folders[folder] ?? const [];
@@ -37,10 +49,10 @@ class _Files extends Fake implements DeviceFiles {
   Future<bool> exists(String path) async => folders[parentOf(path)]?.any((f) => f.path == path) ?? false;
 
   @override
-  Future<FolderSize> sizeOf(String folder) async => (files: 7, bytes: 2048);
+  Future<FolderSize> sizeOf(String folder, {bool Function()? stopped}) async => (files: 7, bytes: 2048);
 
   @override
-  Future<void> delete(DeviceFile file) async => done.add('delete ${file.path}');
+  Future<void> delete(DeviceFile file, {bool Function()? stopped}) async => done.add('delete ${file.path}');
 
   @override
   Future<String> download(DeviceFile file, FileDownloader downloader, {void Function(int received, int total)? onProgress}) async {
@@ -49,7 +61,13 @@ class _Files extends Fake implements DeviceFiles {
   }
 
   @override
-  Future<void> upload(File local, String path, {void Function(int sent)? onProgress, Future<void>? cancelled}) async => done.add('upload $path');
+  Future<void> upload(File local, String path, {void Function(int sent)? onProgress, Future<void>? cancelled}) async {
+    final holds = this.holds;
+    if (holds != null && await Future.any([holds.future.then((_) => false), cancelled!.then((_) => true)])) {
+      throw DownloadException('cancelled', cancelled: true);
+    }
+    done.add('upload $path');
+  }
 }
 
 /// a shell that says what it was sent
@@ -216,8 +234,23 @@ void main() {
       await settle(tester);
     }
 
+    // asked each time, with how big it is and what's free
     await upload();
+    expect(files.done, hasLength(1));
+    expect(find.textContaining(T.uploadTo('/data/new.txt')), findsOneWidget);
+    expect(find.textContaining(T.uploadSize('1 B', '20.0 GB')), findsOneWidget);
+    expect(find.textContaining(T.uploadOver), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, T.upload));
+    await settle(tester);
     expect(files.done.last, 'upload /data/new.txt');
+    // no room
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    files.free = 1024 * 1024 * 1024;
+    await upload();
+    expect(find.text(T.deviceNoRoom('1 B', '1.0 GB')), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    files.free = null; // it doesn't say
     name = 'notes.txt';
     await tester.pump(const Duration(seconds: 5));
     await settle(tester);
@@ -228,6 +261,34 @@ void main() {
     await settle(tester);
     expect(files.done.last, 'upload /data/notes.txt');
     await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+
+    // the car is started halfway
+    files.holds = Completer();
+    await upload();
+    await tester.tap(find.widgetWithText(FilledButton, T.overwrite));
+    await settle(tester);
+    expect(find.text(T.uploading('notes.txt')), findsOneWidget);
+    offroad = false;
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(find.text(T.stoppedDriving), findsOneWidget);
+    expect(find.text(T.uploading('notes.txt')), findsNothing);
+    expect(files.done, hasLength(3));
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a folder reached by a link is shown as what it is, and warned about as such', (tester) async {
+    files.links['/data/media'] = '/data/openpilot';
+    await show(tester);
+    await tester.tap(find.text('media').last);
+    await settle(tester);
+    expect(find.text('launch.sh'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'openpilot'), findsOneWidget); // the path on top
+    await menu(tester, 'launch.sh');
+    await tester.tap(find.text(T.delete));
+    await settle(tester);
+    expect(find.textContaining(T.partOfTop), findsOneWidget);
   });
 
   testWidgets('a folder that can\'t be read: why', (tester) async {
@@ -278,6 +339,33 @@ void main() {
       await tester.pump();
     }
     expect(session.sent, ['\x1b', '\t', '\x03', '\x1b[A', '/']);
+    // several lines at once, by the button or by the keyboard's own paste: asked first
+    session.sent.clear();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform,
+        (call) async => call.method == 'Clipboard.getData' ? {'text': 'cd /data\nreboot\n'} : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.ensureVisible(find.byIcon(Icons.paste));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.paste));
+    await settle(tester);
+    expect(find.text(T.pasteLines(2)), findsOneWidget);
+    expect(find.text('cd /data\nreboot'), findsOneWidget);
+    await tester.tap(find.text(T.cancel));
+    await settle(tester);
+    expect(session.sent, isEmpty);
+    await tester.tap(find.byIcon(Icons.paste));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, T.paste));
+    await settle(tester);
+    expect(session.sent, ['cd /data\rreboot']); // the last Enter is the driver's
+    session.sent.clear();
+    await type('one\ntwo');
+    await settle(tester);
+    expect(find.text(T.pasteLines(2)), findsOneWidget);
+    await tester.tap(find.text(T.cancel));
+    await settle(tester);
+    expect(session.sent, isEmpty);
     // turned: the device is told how big it is now
     tester.view.physicalSize = const Size(873, 360);
     await settle(tester);

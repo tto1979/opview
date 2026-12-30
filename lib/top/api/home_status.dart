@@ -12,7 +12,7 @@ class HomeStatus {
     final j = json is Map ? json : const {};
     String text(String key) => j[key] is String ? j[key] as String : '';
     return HomeStatus(
-      offroad: j['offroad'] != false,
+      offroad: j['offroad'] == true, // not said: not known to be parked
       offroadMode: j['offroad_mode'] == true,
       carModel: text('car_model'),
       car: text('car'),

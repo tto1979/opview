@@ -1,6 +1,9 @@
 // the device's first page: the car and what it's doing, the shortcuts, and the settings by category (lib/top/ui/home_view.dart)
 
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +11,8 @@ import 'package:http/testing.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/home_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/phone_files.dart';
+import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/ui/backup_page.dart';
 import 'package:opview/top/ui/car_picture.dart';
 import 'package:opview/top/ui/device_page.dart';
@@ -18,12 +23,24 @@ import 'package:opview/top/ui/terminal_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'home_device.dart';
 
+// a JPEG with an orientation
+const _turned =
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVl'
+    'ZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSk'
+    'pKSkpKSkpKSkpKSkpKT/wAARCAAUADwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID'
+    'AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWG'
+    'h4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAA'
+    'AAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5'
+    'OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk'
+    '5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCjRRRXOewFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAH//Z';
+
 void main() {
   late HomeDevice device;
 
   setUp(() {
     T.zh = false;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_device_key_abc123': 'ab' * 32});
+    PairingStore.close();
     device = HomeDevice();
   });
 
@@ -147,6 +164,175 @@ void main() {
     await wait(tester);
     expect(find.text(T.onlineParked), findsOneWidget);
     expect(device.times('/api/settings'), greaterThan(asked));
+  });
+
+  group('the pairing code', () {
+    testWidgets('isn\'t sent to another device that has its address meanwhile, nor to one that says it\'s it', (tester) async {
+      for (final (dongle, key) in [('def456', 'cd' * 32), ('abc123', 'cd' * 32)]) {
+        device = HomeDevice();
+        await show(tester);
+        device
+          ..dongleId = dongle
+          ..key = key
+          ..coded.clear();
+        await tester.pump(const Duration(seconds: 6)); // without a failure in between
+        await tester.pump(const Duration(seconds: 12));
+        expect(device.coded, isEmpty, reason: dongle);
+        if (dongle == 'def456') {
+          expect(find.text(T.deviceAway), findsOneWidget);
+          device // back
+            ..dongleId = 'abc123'
+            ..key = 'ab' * 32;
+          await wait(tester);
+          expect(find.text(T.onlineParked), findsOneWidget);
+          expect(device.coded, containsAll(['/api/home', '/api/settings']));
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('after it was away: only once it has proved itself, also when the driver asks for something', (tester) async {
+      await show(tester);
+      device.away = true;
+      await wait(tester);
+      device
+        ..away = false
+        ..key = 'cd' * 32
+        ..dongleId = 'def456'
+        ..coded.clear();
+      final list = find.descendant(of: find.byType(HomeView), matching: find.byType(RefreshIndicator));
+      await tester.runAsync(() => tester.widget<RefreshIndicator>(list).onRefresh());
+      await tester.pump();
+      expect(device.coded, isEmpty);
+    });
+
+    testWidgets('of a device that can\'t prove itself: only when the driver asks for something', (tester) async {
+      SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456'});
+      await show(tester);
+      device.coded.clear();
+      device.offroad = false;
+      await wait(tester);
+      await wait(tester);
+      expect(find.text(T.onlineDriving), findsOneWidget); // that's said without it
+      expect(device.coded, isEmpty);
+    });
+  });
+
+  testWidgets('the car started while another one is looked for: not changed, and why', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Toyota Prius v'));
+    await tester.pumpAndSettle();
+    device
+      ..offroad = false
+      ..carLocked = true;
+    await wait(tester);
+    await tester.tap(find.text('Toyota RAV4 TSS2'));
+    await tester.pumpAndSettle();
+    expect(device.posts, isEmpty);
+    expect(find.text('Change this after the car is off.'), findsOneWidget);
+  });
+
+  testWidgets('two categories of the same name: each has its page', (tester) async {
+    device.twins = true;
+    await show(tester);
+    for (final (n, inside) in [(0, 'First'), (1, 'Second')]) {
+      await tester.tap(find.widgetWithText(ListTile, 'Twins').at(n));
+      await tester.pumpAndSettle();
+      expect(find.text(inside), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('paired again on the update\'s tab: it\'s still there', (tester) async {
+    await http.runWithClient(() async {
+      tester.view
+        ..physicalSize = const Size(393, 873)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const MaterialApp(home: DevicePage(host: '10.0.0.2', language: 'en')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text(T.updateTab));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('1.0.0.1 DEV.'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(T.pairAgain));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.enterText(find.byType(TextField), '123456');
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+      expect(find.text('1.0.0.1 DEV.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }, () => device.client);
+  });
+
+  testWidgets('its SSH key taken back: on the device first, then here', (tester) async {
+    PhoneKey.close();
+    await show(tester);
+    final key = (await PhoneKey.load('abc123')).publicKey;
+    Future<void> take() async {
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(T.sshForget));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await tester.pumpAndSettle();
+    }
+
+    device.sshRefuses = 'x';
+    await take();
+    expect((await PhoneKey.load('abc123')).publicKey, key);
+    device.sshRefuses = null;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await take();
+    expect(find.text(T.sshForgotten), findsOneWidget);
+    expect(device.posts.single, ('/api/ssh/forget', jsonEncode({'key': key})));
+    expect((await PhoneKey.load('abc123')).publicKey, isNot(key));
+  });
+
+  testWidgets('a photo of the car that\'s damaged: the drawing', (tester) async {
+    final folder = Directory.systemTemp.createTempSync('topview_photo');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async => call.method == 'filesDir' ? folder.path : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
+    await tester.runAsync(() async {
+      await CarPhoto.save('abc123', Uint8List.fromList([1, 2, 3]));
+      expect([for (final f in folder.listSync()) f.path.split('/').last], [matches(r'^car_[0-9a-f]{16}\.png$')]); // nothing beside it
+      expect(await CarPhoto.load('abc123'), [1, 2, 3]);
+    });
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: CarPicture(device: 'abc123', car: 'TOYOTA_PRIUS_V'))));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump();
+    }
+    expect(find.byType(Image), findsOneWidget); // it's what is tried
+    expect(find.byType(CarDrawing), findsOneWidget);
+  });
+
+  testWidgets('a photo is made small, upright as it was taken, and one that\'s too big or none isn\'t taken', (tester) async {
+    await tester.runAsync(() async {
+      Future<(int, int)?> size(Uint8List photo, {int longest = 1280, int mostPixels = 1200}) async {
+        final small = await smallPhoto(photo, longest: longest, mostPixels: mostPixels);
+        if (small == null) return null;
+        final image = (await (await ui.instantiateImageCodec(small)).getNextFrame()).image;
+        return (image.width, image.height);
+      }
+
+      final turned = base64Decode(_turned); // 60 x 20 with "turn it by 90 degrees"
+      expect(await size(turned), (20, 60));
+      expect(await size(turned, longest: 30), (10, 30));
+      expect(await size(Uint8List.fromList([1, 2, 3])), isNull);
+      expect(await size(turned, mostPixels: 1199), isNull);
+      expect(await size(Uint8List(largestPhoto + 1)), isNull);
+    });
   });
 
   testWidgets('not asked while the app is left', (tester) async {

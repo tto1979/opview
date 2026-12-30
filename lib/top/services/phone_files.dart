@@ -23,9 +23,11 @@ typedef PickedFile = ({File file, String name});
 /// Android only for now
 bool get canPickFiles => defaultTargetPlatform == TargetPlatform.android;
 
-/// with the phone's own picker, which needs no permission. Null when nothing was picked; a PlatformException when it couldn't be read
-Future<PickedFile?> pickFile({bool photo = false}) async {
-  final picked = await phoneFilesChannel.invokeMapMethod<String, Object?>('pick', photo ? 'image/*' : '*/*');
+/// with the phone's own picker, which needs no permission. Null when nothing was picked; a PlatformException when it couldn't be read, or has
+/// more than [largest] bytes (null: as many as there's room for)
+Future<PickedFile?> pickFile({bool photo = false, int? largest}) async {
+  final picked =
+      await phoneFilesChannel.invokeMapMethod<String, Object?>('pick', {'type': photo ? 'image/*' : '*/*', if (largest != null) 'largest': largest});
   final path = picked?['path'], name = picked?['name'];
   if (path is! String) return null;
   return (file: File(path), name: name is String && name.isNotEmpty ? name : 'file');
@@ -51,12 +53,14 @@ class CarPhoto {
     }
   }
 
-  /// null: the drawing again
+  /// null: the drawing again. Written beside it first: the app closed halfway leaves the one before
   static Future<void> save(String device, Uint8List? photo) async {
     final file = await _file(device);
     if (file == null) return;
     if (photo != null) {
-      await file.writeAsBytes(photo, flush: true);
+      final temp = File('${file.path}.new');
+      await temp.writeAsBytes(photo, flush: true);
+      await temp.rename(file.path);
     } else if (await file.exists()) {
       await file.delete();
     }

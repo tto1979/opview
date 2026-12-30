@@ -1,5 +1,7 @@
 // the device's settings kept on this phone, and put back (lib/top/services/settings_backup.dart, lib/top/ui/backup_page.dart)
 
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,7 +51,36 @@ void main() {
       expect(SettingsBackup.fromFile(text.codeUnits), isNull, reason: text);
     }
     expect(SettingsBackup.fromFile([0xff, 0xfe]), isNull);
+    SettingsBackup? of(List<Object?> settings) => SettingsBackup.fromJson({'topview_backup': 1, 'time': '2026-12-30', 'settings': settings});
+    expect(of([for (var i = 0; i < 501; i++) {'key': 'A$i', 'value': true}]), isNull);
+    // what's odd is left out, twice the same is once, and what's shown is a line
+    final odd = of([
+      {'key': 'A', 'title': 'one\ntwo\u202e three', 'value': 1, 'shown': 'x' * 500}, {'key': 'A', 'value': 2}, {'key': 'a/../b', 'value': true}, //
+      {'key': 'x' * 65, 'value': true}, {'key': 'B', 'value': 'y' * 201}, {'key': 'C', 'value': 'ok'},
+    ])!;
+    expect([for (final s in odd.settings) (s.key, s.value)], [('A', 1), ('C', 'ok')]);
+    expect(odd.settings.first.title, 'one two three');
+    expect(odd.settings.first.shown.length, 81);
     expect(SettingsBackup.fromFile(List.filled(largestBackup + 1, 0x20)), isNull);
+  });
+
+  test('what\'s typed in isn\'t kept, nor put back', () {
+    final now = SettingSection.listFromJson({
+      'settings': [
+        {
+          'title': 'x',
+          'settings': [
+            {'key': 'Account', 'type': 'text_input_item', 'title': 'Account', 'current_value': 'me@example.com', 'enabled': true},
+            {'key': 'A', 'type': 'toggle_item', 'title': 'A', 'current_value': true, 'enabled': true},
+          ]
+        }
+      ]
+    });
+    final b = SettingsBackup.of(now, time: DateTime(2026));
+    expect([for (final s in b.settings) s.key], ['A']);
+    expect(String.fromCharCodes(b.toFile()), isNot(contains('example.com')));
+    final other = SettingsBackup(time: DateTime(2026), settings: const [SavedSetting(key: 'Account', title: 'x', value: 'other', shown: 'other')]);
+    expect(other.changes(now), isEmpty);
   });
 
   test('put back: each that\'s another now, and an option once the setting it\'s of is on', () async {
@@ -171,7 +202,58 @@ void main() {
       await settle(tester);
       expect(find.text(T.notWhileDriving), findsOneWidget);
       expect(device.posts, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
       await settle(tester);
+      // the car started only now: it's asked, not taken from what was known some seconds ago
+      device.offroad = true;
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      device.offroad = false;
+      await tester.tap(find.text(T.restoreCount(1)));
+      await settle(tester);
+      expect(find.text(T.notWhileDriving), findsOneWidget);
+      expect(device.posts, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      device.away = true; // not known: not done
+      await tester.tap(find.text(T.restoreCount(1)));
+      await settle(tester);
+      expect(find.text(T.networkError), findsOneWidget);
+      expect(device.posts, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+    });
+
+    testWidgets('from a file: what changes how the car drives isn\'t ticked, and what isn\'t shown now is said', (tester) async {
+      final file = File('${Directory.systemTemp.createTempSync('topview_backup').path}/picked');
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      device.values.addAll({'CarModel': 'TOYOTA_RAV4_TSS2', 'SmoothStops': true, 'NNFF': true, 'LagLearningOff': true});
+      final sections = SettingSection.listFromJson(jsonDecode((await device.client.get(Uri.parse('http://10.0.0.2/api/settings'))).body));
+      file.writeAsBytesSync(SettingsBackup.of(sections, time: DateTime(2026)).toFile());
+      device.values.addAll({'CarModel': 'TOYOTA_PRIUS_V', 'SmoothStops': false, 'NNFF': false, 'LagLearningOff': false});
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phoneFilesChannel, (call) async {
+        expect(call.arguments, {'type': '*/*', 'largest': largestBackup});
+        return {'path': file.path, 'name': 'x.json'};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(phoneFilesChannel, null));
+      await show(tester);
+      await tester.tap(find.text(T.backupFromFile));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30))); // the file is read
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await settle(tester);
+      expect(file.existsSync(), isFalse);
+      bool ticked(String title) => tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, title)).value!;
+      expect([for (final t in ['Car Model', 'Smooth Stops', 'NNFF', 'Disable Lag Learning']) ticked(t)], [false, true, true, true]);
+      expect(find.text(T.restoreFromFile), findsOneWidget);
+      expect(find.text(T.restoreNotShown), findsOneWidget);
+      expect(find.textContaining(T.restoreDriving), findsOneWidget);
+      await tester.tap(find.text(T.restoreCount(2)));
+      await settle(tester);
+      expect(find.text(T.restored(3)), findsOneWidget);
+      expect((device.values['CarModel'], device.values['SmoothStops'], device.values['LagLearningOff']), ('TOYOTA_PRIUS_V', true, true));
     });
 
     testWidgets('a file that isn\'t one', (tester) async {

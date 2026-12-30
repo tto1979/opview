@@ -32,7 +32,7 @@ void main() {
     T.zh = false;
     SharedPreferences.setMockInitialValues({'opview_device_key_abc123': 'ab' * 32});
     folder = await Directory.systemTemp.createTemp('topview_ssh');
-    key = await PhoneKey.load();
+    key = await PhoneKey.load('abc123');
     final host = '${folder.path}/host_key';
     final made = await Process.run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', host]);
     expect(made.exitCode, 0, reason: '${made.stderr}');
@@ -168,6 +168,36 @@ Subsystem sftp internal-sftp
     await delete('to nothing');
     await delete('行程 1.bin');
     expect([for (final f in await files.list(there.path)) f.name], ['script.sh']);
+
+    // through a link: where it really is
+    await Directory('${there.path}/top').create();
+    await File('${there.path}/top/launch.sh').writeAsString('old');
+    await Link('${there.path}/way').create('${there.path}/top');
+    await Link('${there.path}/file way').create('${there.path}/top/launch.sh');
+    expect(await files.real('${there.path}/way'), '${there.path}/top');
+    expect(await files.target('${there.path}/file way'), '${there.path}/top/launch.sh');
+    expect(await files.target('${there.path}/new'), '${there.path}/new');
+    await local.writeAsString('new');
+    await files.upload(local, '${there.path}/file way');
+    expect(await File('${there.path}/top/launch.sh').readAsString(), 'new');
+    expect(await FileSystemEntity.isLink('${there.path}/file way'), isTrue);
+    // a link to where the device's own things are is no way to delete them: "/" and "data" of it is "/data"
+    await Link('${there.path}/root').create('/');
+    await expectLater(files.delete(DeviceFile(path: '${there.path}/root/data', isFolder: true)),
+        throwsA(isA<ProtectedPath>().having((e) => e.path, 'path', '/data')));
+
+    final room = (await files.room(there.path))!;
+    final df = int.parse('${(await Process.run('df', ['--output=avail', '-B1', there.path])).stdout}'.trim().split('\n').last);
+    expect((room - df).abs(), lessThan(1 << 30));
+
+    // stopped halfway, as when the car is started: the rest stays
+    await Directory('${there.path}/many').create();
+    for (var i = 0; i < 5; i++) {
+      await File('${there.path}/many/$i').writeAsString('x');
+    }
+    var asked = 0;
+    await expectLater(files.delete(DeviceFile(path: '${there.path}/many', isFolder: true), stopped: () => ++asked > 2), throwsA(isA<DownloadException>()));
+    expect(Directory('${there.path}/many').listSync(), hasLength(3));
 
     await expectLater(files.list('${there.path}/nowhere'), throwsA(predicate((e) => sshError(e!) == T.filesGone)));
   }, skip: skip);

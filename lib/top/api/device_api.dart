@@ -29,6 +29,11 @@ const unpairedCode = 'unpaired';
 const tooManyAttemptsCode = 'too_many_attempts';
 const defaultRetryAfter = 600; // s
 
+/// who answers now isn't the device it was connected to (DeviceApi.check): another one has its address, or it says it's the same one and
+/// can't prove it. Not sent the pairing code, as if nobody answered
+const anotherDeviceCode = 'another_device';
+const unprovenCode = 'unproven';
+
 const _timeout = Duration(seconds: 8);
 const _probeTimeout = Duration(seconds: 4);
 // first /api/settings builds the car list on the device
@@ -104,7 +109,7 @@ class DeviceInfo {
     if (top is Map) {
       return DeviceInfo(
         flavor: ApiFlavor.top,
-        isOffroad: j['isOffroad'] != false,
+        isOffroad: j['isOffroad'] == true, // not said: not known to be parked
         dongleId: dongleIdOf(top['dongle_id']),
         version: '${top['version'] ?? ''}',
         deviceType: '${top['device_type'] ?? ''}',
@@ -113,7 +118,7 @@ class DeviceInfo {
         proof: proofOf(top),
       );
     }
-    return DeviceInfo(flavor: ApiFlavor.dashy, isOffroad: j['isOffroad'] != false);
+    return DeviceInfo(flavor: ApiFlavor.dashy, isOffroad: j['isOffroad'] == true);
   }
 }
 
@@ -423,6 +428,13 @@ class DeviceApi {
   Answerer? _answerer; // of /api/init
   String? _address; // where that was: everything else goes there, not to a name (addressesOf)
 
+  /// it proved to be the paired device the last time it was asked. False without a key to tell by (an older TOP, or one behind a router
+  /// that changes its address)
+  bool proven = false;
+
+  /// it didn't answer since: by the time something does there, that can be another device. Asked who it is before it's sent the code again
+  bool _lost = false;
+
   /// the code that was entered for this device before it had a key to prove itself with, or before this app asked for it: only sent once
   /// the driver says that this is the device (pairing.dart)
   String? toConfirm;
@@ -455,6 +467,8 @@ class DeviceApi {
     token = kept.code;
     unproven = kept.unproven;
     toConfirm = kept.toConfirm;
+    final key = token == null ? null : await PairingStore.loadKey(deviceKey);
+    proven = key != null && (_answerer?.provenWith(key) ?? false);
   }
 
   /// the device didn't take [token]: it isn't its code any more. Neither kept nor sent again, it would count as a wrong one each time
@@ -482,15 +496,26 @@ class DeviceApi {
       }
     }
     // one that doesn't prove it now wouldn't later either (behind a router that changes its address, say): confirmed each time, then
-    final proves = key != null && (_answerer?.provenWith(key) ?? false);
-    await PairingStore.save(deviceKey, code, address: address, key: proves ? key : null, keyless: proof == null);
+    proven = key != null && (_answerer?.provenWith(key) ?? false);
+    await PairingStore.save(deviceKey, code, address: address, key: proven ? key : null, keyless: proof == null);
   }
 
   /// [text], from a player that has the code in the video's address (_manifest), without it
   String withoutCode(String text) => token == null ? text : text.replaceAll(token!, '······');
 
-  /// find which API the device has: TOP first, then dashy
+  /// find which API the device has: TOP first, then dashy. What was known of it stays when nobody answers
   Future<DeviceInfo> connect() async {
+    final flavorBefore = flavor, addressBefore = _address;
+    try {
+      return await _find();
+    } catch (_) {
+      flavor = flavorBefore;
+      _address = addressBefore;
+      rethrow;
+    }
+  }
+
+  Future<DeviceInfo> _find() async {
     final addresses = await addressesOf(host, _lookup);
     if (addresses == null) throw ApiException(400, T.notLocal, code: 'not_local');
     final details = <String>[if (addresses.isEmpty) '$host  name not found'];
@@ -511,6 +536,7 @@ class DeviceApi {
           flavor = found.flavor;
           info = found;
           _answerer = Answerer(address: address, nonce: nonce ?? '', proof: found.proof);
+          _lost = false;
           return found;
         }
         probe = Probe.notFound;
@@ -526,8 +552,43 @@ class DeviceApi {
       topProbe ??= probe;
       details.add('$address:$port  $what');
     }
-    flavor = ApiFlavor.top;
     throw ApiException(0, 'no api', code: 'no_api', probe: topProbe, detail: details.join('\n'));
+  }
+
+  /// who's at its address now, and what it does, asked without the pairing code: the device it was connected to, or an ApiException. When
+  /// there's a key to tell by, it has to prove it anew
+  Future<DeviceInfo> check() async {
+    final nonce = needsPairing ? newNonce() : null;
+    final http.Response r;
+    try {
+      r = await _client.getUpTo(_longestInit, uri('/api/init', {if (nonce != null) 'nonce': nonce}),
+          headers: {'Accept-Language': language}).timeout(_probeTimeout);
+    } on TimeoutException {
+      _lost = true;
+      throw ApiException(0, 'timeout', code: 'timeout');
+    } catch (e) {
+      _lost = true;
+      throw ApiException(0, '$e', code: 'network');
+    }
+    final data = r.statusCode == 200 ? _decode(r) : null;
+    final found = data is Map ? DeviceInfo.fromInit(data.cast<String, dynamic>()) : null;
+    final before = info?.dongleId ?? '';
+    if (found == null || found.flavor != flavor || before.isNotEmpty && found.dongleId != before) {
+      _lost = true;
+      throw ApiException(0, T.anotherDevice, code: anotherDeviceCode);
+    }
+    final answerer = Answerer(address: address, nonce: nonce ?? '', proof: found.proof);
+    final key = needsPairing && token != null ? await PairingStore.loadKey(deviceKey) : null;
+    if (key != null && !answerer.provenWith(key)) {
+      _lost = true;
+      proven = false;
+      throw ApiException(0, T.unprovenDevice, code: unprovenCode);
+    }
+    proven = key != null;
+    info = found;
+    _answerer = answerer;
+    _lost = false;
+    return found;
   }
 
   Future<List<SettingSection>> settings() async =>
@@ -562,11 +623,8 @@ class DeviceApi {
     };
   }
 
-  /// fresh driving state (downloads are off while driving on TOP)
-  Future<bool> isOffroad() async {
-    final data = await _json('GET', '/api/init');
-    return !(data is Map && data['isOffroad'] == false);
-  }
+  /// fresh driving state (downloads are off while driving on TOP). Only when the device says so: an answer without it isn't a yes
+  Future<bool> isOffroad() async => (await check()).isOffroad;
 
   /// checks the pairing code with a cheap authenticated request
   Future<void> checkPairing() async {
@@ -718,6 +776,7 @@ class DeviceApi {
 
   Future<dynamic> _json(String method, String path,
       {Map<String, String>? query, Object? body, Duration timeout = _timeout}) async {
+    if (_lost && codeHeader.isNotEmpty) await check();
     final headers = _headers();
     http.Response r;
     try {
@@ -728,10 +787,12 @@ class DeviceApi {
         r = await _client.getUpTo(_longestAnswer, uri(path, query), headers: headers).timeout(timeout);
       }
     } on TimeoutException {
+      _lost = true;
       throw ApiException(0, 'timeout', code: 'timeout');
     } on TooLong {
       throw ApiException.badAnswer();
     } catch (e) {
+      _lost = true;
       throw ApiException(0, '$e', code: 'network');
     }
     final data = _decode(r);

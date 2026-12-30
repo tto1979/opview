@@ -299,7 +299,7 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "filesDir" -> result.success(filesDir.absolutePath)
                 "model" -> result.success(Build.MODEL)
-                "pick" -> filePicker.pick(call.arguments as? String ?: "*/*", result)
+                "pick" -> filePicker.pick(call.argument<String>("type") ?: "*/*", call.argument<Number>("largest")?.toLong(), result)
                 else -> result.notImplemented()
             }
         }

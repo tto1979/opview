@@ -230,6 +230,9 @@ void _open(WidgetTester tester, Widget page) =>
 
 class _Files extends Fake implements DeviceFiles {
   @override
+  Future<String> real(String path) async => path;
+
+  @override
   Future<List<DeviceFile>> list(String folder) async => [
         for (final name in ['etc', 'media', 'openpilot', 'params', 'persist']) DeviceFile(path: '/data/$name', isFolder: true, changed: DateTime(2026, 12, 30, 9, 5)),
         DeviceFile(path: '/data/continue.sh', size: 212, changed: DateTime(2026, 12, 1, 18, 30)),
@@ -246,7 +249,7 @@ void _pageScreenshots() {
           ..devicePixelRatio = 2.75;
         addTearDown(tester.view.reset);
         // the same key each time, for the same code to compare
-        SharedPreferences.setMockInitialValues({'opview_ssh_seed': base64Encode(List.filled(32, 7))});
+        SharedPreferences.setMockInitialValues({'opview_ssh_seed_abc123': base64Encode(List.filled(32, 7)), 'opview_device_key_abc123': 'ab' * 32});
         PhoneKey.close();
         final device = HomeDevice()..zh = true;
         await tester.pumpWidget(RepaintBoundary(

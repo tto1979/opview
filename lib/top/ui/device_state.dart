@@ -11,11 +11,16 @@ const _pollInterval = Duration(seconds: 5);
 /// how the device's freeway traffic goes: there while it's on, the last of its settings
 const freewayStatus = 'FreewayTrafficStatus';
 
+enum DeviceDoes { away, keptOff, on }
+
 class DeviceState extends ChangeNotifier {
   final DeviceApi api;
 
   /// the device doesn't take the pairing code any more
   final VoidCallback onUnpaired;
+
+  /// it says it's this one and can't prove it any more
+  final VoidCallback? onUnproven;
 
   List<SettingSection>? sections;
   String? error; // of the last time the settings were asked for, null when they came
@@ -27,11 +32,13 @@ class DeviceState extends ChangeNotifier {
 
   Timer? _timer;
   bool _asking = false;
+  bool _askAgain = false; // the driver asked for something meanwhile
   bool _disposed = false;
 
-  DeviceState(this.api, {required this.onUnpaired}) : home = HomeStatus(offroad: api.info?.isOffroad ?? true) {
+  /// for one that was just connected and paired
+  DeviceState(this.api, {required this.onUnpaired, this.onUnproven}) : home = HomeStatus(offroad: api.info?.isOffroad ?? false) {
     unawaited(load());
-    unawaited(refresh());
+    unawaited(refresh(asked: true));
     _timer = Timer.periodic(_pollInterval, (_) => refresh());
   }
 
@@ -84,8 +91,11 @@ class DeviceState extends ChangeNotifier {
     return load();
   }
 
-  /// null when the device has [value] now, else why not
+  /// null when the device has [value] now, else why not. As it is by now: [item] may have been looked at for a while
   Future<String?> set(SettingItem item, Object? value) async {
+    if (busy.contains(item.key)) return T.settingBusy;
+    final now = this.item(item.key);
+    if (now != null && !now.enabled) return now.disabledReason ?? T.backupLocked;
     busy.add(item.key);
     _changed();
     try {
@@ -93,10 +103,10 @@ class DeviceState extends ChangeNotifier {
       await load(); // other settings can change with this one (e.g. NNFF and lag learning)
       return null;
     } on ApiException catch (e) {
-      if (_disposed) return null;
+      if (_disposed) return T.networkError;
       if (e.unpaired) {
         onUnpaired();
-        return null;
+        return T.pairingWrong;
       }
       return e.status == 0 ? T.networkError : e.message;
     } finally {
@@ -114,11 +124,19 @@ class DeviceState extends ChangeNotifier {
     return null;
   }
 
-  SettingSection? section(String title) => sections?.where((s) => s.title == title).firstOrNull;
+  /// the [nth] of those with this title: found again after the settings were asked for anew, when there can be others before it
+  SettingSection? section(String title, [int nth = 0]) => sections?.where((s) => s.title == title).elementAtOrNull(nth);
 
   bool get freewayOn => item(freewayStatus) != null;
 
   // -- the device and its car --
+
+  /// the same on every tab
+  (DeviceDoes, String) get status => switch (home) {
+        _ when !online => (DeviceDoes.away, T.deviceAway),
+        HomeStatus(offroadMode: true) => (DeviceDoes.keptOff, T.offroadModeOn),
+        HomeStatus(:final offroad) => (DeviceDoes.on, offroad ? T.onlineParked : T.onlineDriving),
+      };
 
   /// the picked car, or the one that was found. '' before that
   String get car {
@@ -127,11 +145,25 @@ class DeviceState extends ChangeNotifier {
     return picked is String && picked.isNotEmpty && picked != carNotPicked ? picked : home.car;
   }
 
-  Future<void> refresh() async {
-    if (_asking || _disposed) return;
+  /// By itself ([asked] false: every few seconds, or when the phone is back at topview) the device is asked who it is first, without the
+  /// pairing code: another one can have its address by then. The code is only sent to the one that proved to be it; without a key to tell by,
+  /// only when the driver asks for something
+  Future<void> refresh({bool asked = false}) async {
+    if (_disposed) return;
+    if (_asking) {
+      _askAgain = _askAgain || asked;
+      return;
+    }
     _asking = true;
     try {
-      _have(api.hasHomeApi ? await api.homeStatus() : HomeStatus(offroad: await api.isOffroad()));
+      final parked = (await api.check()).isOffroad;
+      final sure = asked || api.proven || api.codeHeader.isEmpty;
+      _have(
+        api.hasHomeApi && sure
+            ? await api.homeStatus()
+            : HomeStatus(offroad: parked, offroadMode: home.offroadMode && parked, carModel: home.carModel, car: home.car),
+        sure: sure,
+      );
     } on ApiException catch (e) {
       if (_disposed) return;
       if (e.unpaired) {
@@ -140,31 +172,35 @@ class DeviceState extends ChangeNotifier {
         online = false;
         _changed();
       }
+      if (e.code == unprovenCode) onUnproven?.call();
     } finally {
       _asking = false;
     }
+    if (!_askAgain) return;
+    _askAgain = false;
+    await refresh(asked: true);
   }
 
-  void _have(HomeStatus status) {
+  void _have(HomeStatus status, {required bool sure}) {
     if (_disposed) return;
     // what can be changed is another then
     final others = !online || status.offroad != home.offroad;
     online = true;
     home = status;
     _changed();
-    if (others) unawaited(load());
+    if (others && sure) unawaited(load());
   }
 
   /// null when it's so now, else why not
   Future<String?> setOffroadMode(bool enabled) async {
     try {
-      _have(await api.setOffroadMode(enabled));
+      _have(await api.setOffroadMode(enabled), sure: true);
       return null;
     } on ApiException catch (e) {
       if (_disposed) return null;
       if (e.unpaired) {
         onUnpaired();
-        return null;
+        return T.pairingWrong;
       }
       return e.code == 'engaged' ? T.offroadEngaged : (e.status == 0 ? T.networkError : e.message);
     }

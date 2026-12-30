@@ -21,10 +21,13 @@ class FilePicker(private val activity: Activity) {
     }
 
     private var asked: MethodChannel.Result? = null // the app waits for the answer
+    private var largest = Long.MAX_VALUE // bytes
 
-    fun pick(type: String, result: MethodChannel.Result) {
+    /** [largest]: bytes, more aren't read. Null: as many as there's room for */
+    fun pick(type: String, largest: Long?, result: MethodChannel.Result) {
         answer { it.success(null) } // the picker before went away without one
         asked = result
+        this.largest = largest ?: Long.MAX_VALUE
         val intent = Intent(Intent.ACTION_GET_CONTENT).setType(type).addCategory(Intent.CATEGORY_OPENABLE)
         try {
             activity.startActivityForResult(intent, REQUEST)
@@ -39,10 +42,11 @@ class FilePicker(private val activity: Activity) {
             answer { it.success(null) }
             return
         }
+        val largest = this.largest
         // it can be big, or still in the cloud: not on the UI thread
         Thread {
             try {
-                val picked = copy(uri)
+                val picked = copy(uri, largest)
                 activity.runOnUiThread { answer { it.success(picked) } }
             } catch (e: Exception) {
                 activity.runOnUiThread { answer { it.error("read", e.message, null) } }
@@ -56,7 +60,7 @@ class FilePicker(private val activity: Activity) {
         how(result)
     }
 
-    private fun copy(uri: Uri): Map<String, String> {
+    private fun copy(uri: Uri, largest: Long): Map<String, String> {
         var name = ""
         activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
@@ -70,9 +74,12 @@ class FilePicker(private val activity: Activity) {
             input.use { i ->
                 file.outputStream().use { o ->
                     val buffer = ByteArray(256 * 1024)
+                    var copied = 0L
                     while (true) {
                         val read = i.read(buffer)
                         if (read < 0) break
+                        copied += read
+                        if (copied > largest) throw IOException("too big")
                         if (activity.cacheDir.usableSpace - read < SPARE) throw IOException("no room for it")
                         o.write(buffer, 0, read)
                     }

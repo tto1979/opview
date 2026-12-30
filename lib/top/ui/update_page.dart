@@ -169,9 +169,9 @@ class _UpdateViewState extends State<UpdateView> {
     _away = false;
   }
 
-  /// once the device has the new one, and has looked whether that topview is out
+  /// once the device has the new one, and has looked whether that topview is out. Not over another tab: once this one is back
   Future<void> _offerTopview(UpdateStatus status) async {
-    if (_done == null || _topviewAsked || status.checking) return;
+    if (_done == null || _topviewAsked || status.checking || !widget.active) return;
     _topviewAsked = true;
     await offerTopview(context, status, app: widget.app);
   }

@@ -1,8 +1,10 @@
 // the device's files over SFTP (device_ssh.dart), as the user "comma": what the file manager shows and does
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dartssh2/dartssh2.dart';
 import 'package:opview/top/services/downloader.dart';
 
@@ -30,7 +32,13 @@ List<String> pathsTo(String path) => [if (path != '/') ...pathsTo(parentOf(path)
 bool canDelete(String path) => path.startsWith('/') && !path.split('/').contains('..') && !_needed.any((n) => n == path || n.startsWith('$path/')) && path != '/';
 
 /// a part of TOP itself: said before it's deleted or written over
-bool isPartOfTop(String path) => path.startsWith('$topFolder/') || path.startsWith('/data/params/');
+bool isPartOfTop(String path) => path.startsWith('$topFolder/') || path.startsWith('/data/params/') || path == '/data/continue.sh';
+
+/// bytes that stay free on the device, whatever is sent there
+const deviceSpare = 1024 * 1024 * 1024;
+
+/// below it openpilot deletes the oldest drives (deleter.py, or below 10%)
+const deviceKeepsFree = 5 * 1024 * 1024 * 1024;
 
 class DeviceFile {
   final String path;
@@ -50,7 +58,27 @@ typedef FolderSize = ({int files, int bytes});
 class DeviceFiles {
   final SftpClient _sftp;
 
-  DeviceFiles(this._sftp);
+  /// in the names of files on their way: another phone's don't get mixed up with this one's, and one that was cut short is written over
+  final String phone;
+
+  DeviceFiles(this._sftp, {this.phone = ''});
+
+  /// where [path] really is, with the links in it followed. What's shown, asked about and deleted goes by that: through a link, a file of TOP's
+  /// doesn't look like one
+  Future<String> real(String path) => _sftp.absolute(path);
+
+  /// what's written to for [path]: for a link, what it's to
+  Future<String> target(String path) async => await exists(path) ? await real(path) : path;
+
+  /// free bytes in [folder] for the user "comma", null when the device doesn't say
+  Future<int?> room(String folder) async {
+    try {
+      final disk = await _sftp.statvfs(folder);
+      return disk.freeBlocksForNonRoot * disk.fundamentalBlockSize;
+    } on SftpError {
+      return null;
+    }
+  }
 
   /// folders first, both by name
   Future<List<DeviceFile>> list(String folder) async {
@@ -106,12 +134,15 @@ class DeviceFiles {
 
   /// [local] to [path], over what's there. Written beside it first: cut short, the one that was there is still whole
   Future<void> upload(File local, String path, {void Function(int sent)? onProgress, Future<void>? cancelled}) async {
-    SftpFileAttrs? before;
+    final SftpFileAttrs? before;
     if (await exists(path)) {
-      path = await _sftp.absolute(path); // what a link is to, not the link
+      path = await real(path); // what a link is to, not the link
       before = await _sftp.stat(path);
+    } else {
+      before = null;
     }
-    final temp = pathIn(parentOf(path), '.${nameOf(path)}.topview');
+    final own = '${sha256.convert(utf8.encode('$phone ${nameOf(path)}'))}'.substring(0, 16);
+    final temp = pathIn(parentOf(path), '.topview-$own');
     final file = await _sftp.open(temp, mode: SftpFileOpenMode.create | SftpFileOpenMode.truncate | SftpFileOpenMode.write);
     var closed = false;
     try {
@@ -128,6 +159,7 @@ class DeviceFiles {
       if (before?.mode case final mode?) await file.setStat(SftpFileAttrs(mode: mode)); // a script can still be run
       await file.close();
       closed = true;
+      if (stopped) throw DownloadException('cancelled', cancelled: true);
       await _sftp.rename(temp, path);
     } catch (_) {
       try {
@@ -140,13 +172,14 @@ class DeviceFiles {
     }
   }
 
-  /// to be said before a folder is deleted
-  Future<FolderSize> sizeOf(String folder) async {
+  /// to be said before a folder is deleted. [stopped]: asked now and then
+  Future<FolderSize> sizeOf(String folder, {bool Function()? stopped}) async {
     var files = 0, bytes = 0;
     for (final entry in await _sftp.listdir(folder)) {
+      if (stopped?.call() ?? false) throw DownloadException('cancelled', cancelled: true);
       if (entry.filename == '.' || entry.filename == '..') continue;
       if (entry.attr.isDirectory) {
-        final inside = await sizeOf(pathIn(folder, entry.filename));
+        final inside = await sizeOf(pathIn(folder, entry.filename), stopped: stopped);
         files += inside.files;
         bytes += inside.bytes;
       } else {
@@ -157,26 +190,39 @@ class DeviceFiles {
     return (files: files, bytes: bytes);
   }
 
-  /// a file, a link (not what it's to), or a folder with all that's in it
-  Future<void> delete(DeviceFile file) async {
-    if (!canDelete(file.path)) throw ArgumentError(file.path);
+  /// a file, a link (not what it's to), or a folder with all that's in it, until it's [stopped]. Nothing the device needs, wherever it's
+  /// reached from
+  Future<void> delete(DeviceFile file, {bool Function()? stopped}) async {
+    final path = pathIn(await real(parentOf(file.path)), file.name);
+    if (!canDelete(path)) throw ProtectedPath(path);
     if (file.isFolder && !file.isLink) {
-      await _deleteFolder(file.path);
+      await _deleteFolder(path, stopped);
     } else {
-      await _sftp.remove(file.path);
+      await _sftp.remove(path);
     }
   }
 
-  Future<void> _deleteFolder(String folder) async {
+  Future<void> _deleteFolder(String folder, bool Function()? stopped) async {
     for (final entry in await _sftp.listdir(folder)) {
       if (entry.filename == '.' || entry.filename == '..') continue;
+      if (stopped?.call() ?? false) throw DownloadException('cancelled', cancelled: true);
       final path = pathIn(folder, entry.filename);
       if (entry.attr.isDirectory) {
-        await _deleteFolder(path);
+        await _deleteFolder(path, stopped);
       } else {
         await _sftp.remove(path);
       }
     }
     await _sftp.rmdir(folder);
   }
+}
+
+/// the device needs it: not deleted from here
+class ProtectedPath implements Exception {
+  final String path;
+
+  const ProtectedPath(this.path);
+
+  @override
+  String toString() => path;
 }

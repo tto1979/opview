@@ -9,6 +9,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/ssh_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/device_files.dart' show ProtectedPath;
 import 'package:opview/top/services/downloader.dart';
 import 'package:opview/top/services/phone_key.dart';
 
@@ -56,6 +57,7 @@ String sshError(Object e) => switch (e) {
       SftpStatusError(code: SftpStatusCode.permissionDenied) => T.filesDenied,
       SftpStatusError(code: SftpStatusCode.noSuchFile) => T.filesGone,
       SftpStatusError e => T.filesFailed(e.message),
+      ProtectedPath e => T.cannotDelete(e.path),
       DownloadException(timedOut: true) => T.downloadTimedOut,
       DownloadException(noRoom: true) => T.downloadNoRoom,
       DownloadException(tooBig: true) => T.downloadTooBig,

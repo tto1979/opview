@@ -164,8 +164,6 @@ class T {
   static String get ok => _t('確定', 'OK');
   static String get search => _t('搜尋', 'Search');
   static String get noDrives => _t('沒有行程', 'No drives');
-  static String get driving => _t('行駛中', 'Driving');
-  static String get parked => _t('停車中', 'Parked');
   static String get download => _t('下載', 'Download');
   static String get onroadNoDownload => _t('行駛中無法下載', 'Not available while driving');
   static String get notPlayable => _t('沒有可播放的影片', 'No playable video');
@@ -555,7 +553,10 @@ class T {
   static String get carPhoto => _t('換成自己的照片', 'Use a photo of yours');
   static String get carPhotoOther => _t('換一張照片', 'Another photo');
   static String get carPhotoNone => _t('改回插圖', 'The drawing again');
-  static String get carPhotoFailed => _t('這張照片讀不出來，請換一張。', 'That photo can\'t be read: try another one.');
+  static String get carPhotoFailed => _t('這張照片讀不出來，或是太大，請換一張。', 'That photo can\'t be read, or is too big: try another one.');
+  static String get anotherDevice => _t('這個 IP 現在是別的裝置', 'Another device has this IP now');
+  static String get settingBusy => _t('上一個變更還沒完成，請稍候', 'It\'s still being changed: wait a moment');
+  static String get sectionGone => _t('這一類現在沒有可以改的設定', 'There\'s nothing to change here now');
 
   // the terminal and the files: this phone's key on the device (ssh_gate.dart)
   static String get sshFirst => _t('第一次使用，要在車機上允許這支手機', 'The first time, this phone has to be allowed on the device');
@@ -581,6 +582,19 @@ class T {
   static String get sshUnproven => _t('無法確認這是你配對過的車機，所以沒有連線。請到首頁右上角選單「重新配對」後再試。',
       'This couldn\'t be proved to be the device you paired with, so it wasn\'t connected to. Pair again (the menu at the top of the first page) and retry.');
   static String get sshLost => _t('SSH 連線結束了', 'The SSH connection has ended');
+  static String get sshForget => _t('撤銷這支手機的 SSH', 'Take back this phone\'s SSH');
+  static String get sshForgetWhat => _t('車機不再接受這支手機的金鑰，金鑰也會從手機刪除。下次用 SSH 或檔案時，會產生新的金鑰，要在車機上重新允許。',
+      'The device no longer takes this phone\'s key, and the phone deletes it. The next time SSH or the files are used, a new one is made and has '
+          'to be allowed on the device again.');
+  static String get sshForgotten => _t('已撤銷', 'Taken back');
+  static String get terminalDriving => _t('沒有確認到車子已經停車熄火。\n\n終端機的指令會直接作用在正在控制車子的車機上，可能讓 openpilot 中斷。請停車熄火後再用；駕駛人行駛中請不要操作。',
+      'It isn\'t certain that the car is off.\n\nWhat\'s typed here runs on the device that may be driving the car, and can stop openpilot. Turn the car '
+          'off first, and don\'t use it while you drive.');
+  static String get terminalAnyway => _t('我是乘客，仍要使用', 'I\'m a passenger, go on');
+  static String get goBack => _t('返回', 'Back');
+  static String get paste => _t('貼上', 'Paste');
+  static String pasteLines(int lines) => _t('貼上 $lines 行？', 'Paste $lines lines?');
+  static String get pasteLinesWhat => _t('多行內容貼上後，可能每一行都會直接執行。請先看過：', 'Each line may run as soon as it\'s pasted. Look at them first:');
   static String get terminalCopyHow => _t('先長按並拖曳選取文字，再按複製', 'Long-press and drag over the text first, then copy');
 
   // the device's files (files_page.dart)
@@ -591,6 +605,12 @@ class T {
   static String get upload => _t('上傳', 'Upload');
   static String get overwrite => _t('覆蓋', 'Overwrite');
   static String uploadTo(String path) => _t('上傳到 $path', 'To $path');
+  static String uploadSize(String size, String? room) =>
+      _t('大小 $size${room == null ? '' : '，車機剩下 $room'}', '$size${room == null ? '' : ', $room free on the device'}');
+  static String get uploadDrives => _t('車機空間不多了，上傳後會自動刪除最舊的行程來騰出空間。', 'The device is short of space: it deletes its oldest drives to make room.');
+  static String deviceNoRoom(String size, String room) =>
+      _t('車機空間不夠：檔案 $size，剩下 $room（要留 1 GB）', 'Not enough room on the device: $size, and $room are free (1 GB has to stay free)');
+  static String get stoppedDriving => _t('車子發動了，已停止。', 'Stopped: the car was started.');
   static String get uploadOver => _t('那裡已經有同名的檔案，會被蓋掉。', 'There\'s a file of that name already: it\'s replaced.');
   static String uploading(String name) => _t('上傳 $name', 'Uploading $name');
   static String uploaded(String path) => _t('已上傳到 $path', 'Uploaded to $path');
@@ -609,9 +629,9 @@ class T {
   // the settings kept on this phone (backup_page.dart)
   static String get backup => _t('備份／還原', 'Backup');
   static String get backupWhat => _t(
-      '把車機上的設定存到這支手機，重灌 TOP 或換車機後可以還原。不包含 Wi-Fi、配對碼、金鑰、離線地圖和行程。存最近 10 份；移除 topview 會一起刪掉，要留久一點請「存成檔案」。',
+      '把車機上的設定存到這支手機，重灌 TOP 或換車機後可以還原。不包含 Wi-Fi、配對碼、金鑰、自己輸入的文字、離線地圖和行程。存最近 10 份；移除 topview 會一起刪掉，要留久一點請「存成檔案」。',
       'Keeps the device\'s settings on this phone, to put them back after TOP was installed anew or on another device. Without Wi-Fi, pairing codes, '
-          'keys, offline maps and drives. The last 10 are kept, and are gone with topview: save one as a file to keep it longer.');
+          'keys, texts you typed in, offline maps and drives. The last 10 are kept, and are gone with topview: save one as a file to keep it longer.');
   static String get backupNow => _t('備份現在的設定', 'Back up now');
   static String get backupFromFile => _t('從檔案還原', 'From a file');
   static String get backupToFile => _t('存成檔案', 'Save as a file');
@@ -627,6 +647,11 @@ class T {
   static String get restore => _t('還原', 'Restore');
   static String restoreWhat(String when) => _t('跟 $when 的備份不一樣的設定：現在 → 還原後。不想還原的請取消勾選。',
       'What isn\'t as in the backup of $when: now → then. Untick what should stay.');
+  static String get restoreFromFile => _t('這份備份來自檔案，會影響駕駛的項目預設不勾選，請確認後再勾。',
+      'This backup comes from a file: what changes how the car drives isn\'t ticked. Tick it when you\'re sure.');
+  static String get restoreDriving => _t('會影響駕駛', 'Changes how the car drives');
+  static String get restoreNotShown => _t('車機現在沒有顯示的（上層設定打開後才會還原；這版 TOP 沒有的會略過）',
+      'Not shown on the device now (put back once the setting they\'re under is on; left out when this TOP doesn\'t have them)');
   static String get restoreNothing => _t('車機現在的設定跟這份備份一樣', 'The settings are as in this backup already');
   static String get restoreCannot => _t('不能還原的', 'Can\'t be restored');
   static String restoreCount(int count) => _t('還原 $count 項', 'Restore $count');

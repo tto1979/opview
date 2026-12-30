@@ -56,12 +56,27 @@ void main() {
   });
 
   test('made once, and kept', () async {
-    final key = (await PhoneKey.load()).publicKey;
+    Future<String> key(String device) async => (await PhoneKey.load(device)).publicKey;
+    final first = await key('abc123');
     PhoneKey.close(); // the app opened again
-    expect((await PhoneKey.load()).publicKey, key);
-    SharedPreferences.setMockInitialValues({}); // another phone
+    expect(await key('abc123'), first);
+    expect(await key('def456'), isNot(first)); // one for each device
+    await PhoneKey.forget('abc123');
+    final next = await key('abc123');
+    expect(next, isNot(first));
     PhoneKey.close();
-    expect((await PhoneKey.load()).publicKey, isNot(key));
+    expect(await key('abc123'), next);
+    // one from the first topviews with SSH, which had one for all: stays allowed on the device it's used with next
+    SharedPreferences.setMockInitialValues({'opview_ssh_seed': base64Encode([for (var i = 0; i < 32; i++) i])});
+    PhoneKey.close();
+    expect(await key('abc123'), _public);
+    expect(await key('def456'), isNot(_public));
+    PhoneKey.close();
+    expect(await key('abc123'), _public);
+    // something else in its place: a new one, instead of an error each time
+    SharedPreferences.setMockInitialValues({'opview_ssh_seed_abc123': 'not base64!'});
+    PhoneKey.close();
+    expect(await key('abc123'), isNot(_public));
   });
 
   test('only the server whose key the paired device proved is connected to', () async {
@@ -94,6 +109,15 @@ void main() {
     expect([for (final t in ['c', 'C', 'z', '[', '1', 'ab', '']) withCtrl(t)], ['\x03', '\x03', '\x1a', '\x1b', '1', 'ab', '']);
   });
 
+  test('pasted: text only, without the last Enter', () {
+    for (final (text, sent) in [
+      ('ls\n', 'ls'), ('a\r\nb\nc\r', 'a\rb\rc'), ('a\tb', 'a\tb'), ('中文 1', '中文 1'), ('\n\n', ''), //
+      ('x\x1b[201~\rreboot', 'x\rreboot'), ('x\x1b[20\x1b[201~1~y', 'x[201~y'), ('x\x0fy\x9b1~\x7f', 'xy1~'),
+    ]) {
+      expect(pastedText(text), sent);
+    }
+  });
+
   test('paths, and what isn\'t deleted from the phone', () {
     expect(pathsTo('/data/media/0'), ['/', '/data', '/data/media', '/data/media/0']);
     expect(pathsTo('/'), ['/']);
@@ -106,7 +130,8 @@ void main() {
     for (final path in ['/data/media/0/realdata/00000001--abc--0', '/data/openpilot/x.py', '/data/openpilot2', '/data/media/0/osm', '/tmp/x']) {
       expect(canDelete(path), isTrue, reason: path);
     }
-    expect([isPartOfTop('/data/openpilot/x.py'), isPartOfTop('/data/params/d/X'), isPartOfTop('/data/media/0/x')], [true, true, false]);
+    expect([isPartOfTop('/data/openpilot/x.py'), isPartOfTop('/data/params/d/X'), isPartOfTop('/data/continue.sh'), isPartOfTop('/data/media/0/x')],
+        [true, true, true, false]);
   });
 
   group('the way in', () {
@@ -153,7 +178,7 @@ void main() {
       expect(device.posts, isEmpty); // not by itself
       await tester.tap(find.text(T.sshAsk));
       await settle(tester);
-      final key = await PhoneKey.load();
+      final key = await PhoneKey.load('abc123');
       expect(device.posts.single.$1, '/api/ssh/request');
       expect(jsonDecode(device.posts.single.$2), {'key': key.publicKey, 'name': 'Pixel 8'});
       expect(find.text(key.code), findsOneWidget); // not what the answer says it is

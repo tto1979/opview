@@ -11,6 +11,7 @@ import 'package:opview/top/services/device_files.dart';
 import 'package:opview/top/services/device_ssh.dart';
 import 'package:opview/top/services/downloader.dart';
 import 'package:opview/top/services/phone_files.dart';
+import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/ui/route_page.dart' show downloadsSnackBar;
 import 'package:opview/top/ui/ssh_gate.dart';
 
@@ -25,6 +26,9 @@ class FilesPage extends StatelessWidget {
           builder: (_, client) => _SftpPane(key: ObjectKey(client), api: api, client: client));
 }
 
+/// how often it's asked while something is under way whether the car was started
+const _watch = Duration(seconds: 5);
+
 /// asks the connection for the files first
 class _SftpPane extends StatefulWidget {
   final DeviceApi api;
@@ -37,7 +41,10 @@ class _SftpPane extends StatefulWidget {
 }
 
 class _SftpPaneState extends State<_SftpPane> {
-  late final Future<DeviceFiles> _files = widget.client.sftp().then(DeviceFiles.new);
+  late final Future<DeviceFiles> _files = _open();
+
+  Future<DeviceFiles> _open() async =>
+      DeviceFiles(await widget.client.sftp(), phone: (await PhoneKey.load(widget.api.deviceKey)).code);
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
@@ -94,6 +101,7 @@ class _FilesViewState extends State<FilesView> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
+  /// where [folder] really is: a link to TOP's folder is shown as that, and what's in it is asked about as such
   Future<void> _open(String folder) async {
     final look = ++_look;
     setState(() {
@@ -102,33 +110,65 @@ class _FilesViewState extends State<FilesView> {
       _error = null;
     });
     try {
-      final list = await widget.files.list(folder);
-      if (mounted && look == _look) setState(() => _list = list);
+      final real = await widget.files.real(folder);
+      final list = await widget.files.list(real);
+      if (!mounted || look != _look) return;
+      setState(() {
+        _folder = real;
+        _list = list;
+      });
     } catch (e) {
       if (mounted && look == _look) setState(() => _error = sshError(e));
     }
   }
 
-  /// [work], shown with its progress. False when it was cancelled or failed, which is said
-  Future<bool> _do(String what, Future<void> Function() work, {VoidCallback? cancel}) async {
+  /// [work], shown with its progress, with the car off. It ends when it's cancelled, by the driver or because the car was started. False when it
+  /// was, or failed, which is said
+  Future<bool> _do(String what, Future<void> Function(Completer<void> stop) work) async {
     if (_busy != null) return false;
+    final stop = Completer<void>();
+    var driving = false, asking = false;
+    void end() {
+      if (!stop.isCompleted) stop.complete();
+    }
+
     setState(() {
       _busy = what;
       _progress = null;
-      _cancel = cancel;
+      _cancel = end;
     });
     wake_lock.setKeepScreenOn(this, true);
+    Timer? watch;
     try {
       if (!await widget.offroad()) {
         _say(T.notWhileDriving);
         return false;
       }
-      await work();
+      watch = Timer.periodic(_watch, (_) async {
+        if (asking) return;
+        asking = true;
+        try {
+          if (!await widget.offroad()) {
+            driving = true;
+            end();
+          }
+        } catch (_) {
+          // out of reach for a moment: the connection it goes over says so itself, if it's more than that
+        } finally {
+          asking = false;
+        }
+      });
+      await work(stop);
       return true;
     } catch (e) {
-      if (!(e is DownloadException && e.cancelled)) _say(sshError(e));
+      if (driving) {
+        _say(T.stoppedDriving);
+      } else if (!(e is DownloadException && e.cancelled)) {
+        _say(sshError(e));
+      }
       return false;
     } finally {
+      watch?.cancel();
       wake_lock.setKeepScreenOn(this, false);
       if (mounted) {
         setState(() {
@@ -148,12 +188,14 @@ class _FilesViewState extends State<FilesView> {
 
   Future<void> _download(DeviceFile file) async {
     var saved = '';
-    final done = await _do('${T.downloadingFile} ${file.name}',
-        () async => saved = await widget.files.download(file, _downloader, onProgress: _moved),
-        cancel: _downloader.cancel);
+    final done = await _do('${T.downloadingFile} ${file.name}', (stop) async {
+      unawaited(stop.future.then((_) => _downloader.cancel()));
+      saved = await widget.files.download(file, _downloader, onProgress: _moved);
+    });
     if (done && mounted) ScaffoldMessenger.of(context).showSnackBar(downloadsSnackBar(T.downloaded(saved)));
   }
 
+  /// asked each time: where to, how big it is, and what's left on the device then
   Future<void> _upload() async {
     final folder = _folder;
     final PickedFile? picked;
@@ -169,17 +211,24 @@ class _FilesViewState extends State<FilesView> {
       final path = pathIn(folder, safeFileName(name));
       final size = await file.length();
       final there = await widget.files.exists(path);
+      final target = there ? await widget.files.target(path) : path; // of a link
+      final room = await widget.files.room(parentOf(target));
       if (!mounted) return;
-      if (there || isPartOfTop(path)) {
-        final what = [T.uploadTo(path), if (there) T.uploadOver, if (isPartOfTop(path)) T.partOfTop].join('\n\n');
-        if (!await _sure(T.upload, what, there ? T.overwrite : T.upload)) return;
+      if (room != null && room - size < deviceSpare) {
+        _say(T.deviceNoRoom(_bytes(size), _bytes(room)));
+        return;
       }
-      final cancelled = Completer<void>();
-      final done = await _do(T.uploading(nameOf(path)),
-          () => widget.files.upload(file, path, onProgress: (sent) => _moved(sent, size), cancelled: cancelled.future), cancel: () {
-        if (!cancelled.isCompleted) cancelled.complete();
-      });
-      if (done) _say(T.uploaded(path));
+      final what = [
+        T.uploadTo(target),
+        T.uploadSize(_bytes(size), room == null ? null : _bytes(room)),
+        if (room != null && size >= 100 * 1024 * 1024 && room - size < deviceKeepsFree) T.uploadDrives,
+        if (there) T.uploadOver,
+        if (isPartOfTop(target)) T.partOfTop,
+      ].join('\n\n');
+      if (!await _sure(T.upload, what, there ? T.overwrite : T.upload)) return;
+      final done = await _do(T.uploading(nameOf(target)),
+          (stop) => widget.files.upload(file, target, onProgress: (sent) => _moved(sent, size), cancelled: stop.future));
+      if (done) _say(T.uploaded(target));
       if (mounted && _folder == folder) await _open(folder);
     } catch (e) {
       _say(sshError(e));
@@ -187,6 +236,8 @@ class _FilesViewState extends State<FilesView> {
       if (await file.exists()) await file.delete();
     }
   }
+
+  static String _bytes(int bytes) => bytes <= 0 ? '0 B' : formatBytes(bytes);
 
   Future<void> _delete(DeviceFile file) async {
     if (!canDelete(file.path)) {
@@ -196,12 +247,14 @@ class _FilesViewState extends State<FilesView> {
     var what = file.path;
     if (file.isFolder && !file.isLink) {
       FolderSize? size;
-      if (!await _do(T.counting, () async => size = await widget.files.sizeOf(file.path)) || size == null) return;
+      final counted = await _do(
+          T.counting, (stop) async => size = await widget.files.sizeOf(file.path, stopped: () => stop.isCompleted));
+      if (!counted || size == null) return;
       what = '$what\n${T.folderHas(size!.files, formatBytes(size!.bytes))}';
     }
     if (!mounted) return;
     if (!await _sure(T.deleteWhat(file.name), [what, T.deleteForGood, if (isPartOfTop(file.path)) T.partOfTop].join('\n\n'), T.delete)) return;
-    await _do(T.deleting(file.name), () => widget.files.delete(file));
+    await _do(T.deleting(file.name), (stop) => widget.files.delete(file, stopped: () => stop.isCompleted));
     if (mounted) await _open(_folder);
   }
 
@@ -249,7 +302,7 @@ class _FilesViewState extends State<FilesView> {
     String two(int n) => n.toString().padLeft(2, '0');
     final changed = file.changed;
     return [
-      if (!file.isFolder) file.size == 0 ? '0 B' : formatBytes(file.size),
+      if (!file.isFolder) _bytes(file.size),
       if (changed != null) '${changed.year}-${two(changed.month)}-${two(changed.day)} ${two(changed.hour)}:${two(changed.minute)}',
       if (file.isLink) T.isLink,
     ].join(' · ');

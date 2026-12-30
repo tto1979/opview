@@ -62,20 +62,23 @@ class _BackupPageState extends State<BackupPage> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Future<void> _open(SettingsBackup backup) =>
-      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RestorePage(state: widget.state, backup: backup)));
+  Future<void> _open(SettingsBackup backup, {bool fromFile = false}) => Navigator.push(
+      context, MaterialPageRoute<void>(builder: (_) => RestorePage(state: widget.state, backup: backup, fromFile: fromFile)));
 
   Future<void> _fromFile() async {
     try {
-      final picked = await pickFile();
+      final picked = await pickFile(largest: largestBackup);
       if (picked == null) return;
-      final backup =
-          await picked.file.length() > largestBackup ? null : SettingsBackup.fromFile(await picked.file.readAsBytes());
-      await picked.file.delete();
+      final SettingsBackup? backup;
+      try {
+        backup = SettingsBackup.fromFile(await picked.file.readAsBytes());
+      } finally {
+        await picked.file.delete();
+      }
       if (backup == null) {
         _say(T.backupNotOne);
       } else if (mounted) {
-        await _open(backup);
+        await _open(backup, fromFile: true);
       }
     } catch (_) {
       _say(T.backupNotRead);
@@ -168,34 +171,55 @@ class RestorePage extends StatefulWidget {
   final DeviceState state;
   final SettingsBackup backup;
 
-  const RestorePage({super.key, required this.state, required this.backup});
+  /// not one this phone made: anybody's
+  final bool fromFile;
+
+  const RestorePage({super.key, required this.state, required this.backup, this.fromFile = false});
 
   @override
   State<RestorePage> createState() => _RestorePageState();
 }
 
 class _RestorePageState extends State<RestorePage> {
-  final _except = <String>{};
+  late final _except = {if (widget.fromFile) ...drivingSettings};
   int? _done; // while it's being put back: how many are
   Restored? _result;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.load()); // compared with how they are, not with how they were when the first page was opened
+  }
+
+  /// null with the car off, as the device says now. Else why not
+  Future<String?> _notNow() async {
+    try {
+      return await widget.state.api.isOffroad() ? null : T.notWhileDriving;
+    } on ApiException {
+      return T.networkError;
+    }
+  }
+
   Future<void> _restore() async {
     final state = widget.state;
-    if (!state.home.offroad) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.notWhileDriving)));
+    setState(() => _done = 0);
+    final why = await _notNow();
+    if (!mounted) return;
+    if (why != null) {
+      setState(() => _done = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
       return;
     }
-    setState(() => _done = 0);
     final result = await restoreSettings(
       widget.backup,
       except: _except,
       now: () => state.sections ?? const <SettingSection>[],
-      put: state.set,
+      put: (item, value) async => await _notNow() ?? await state.set(item, value), // the car can be started meanwhile
       progress: (done) {
         if (mounted) setState(() => _done = done);
       },
     );
-    await state.refresh();
+    await state.refresh(asked: true);
     if (mounted) {
       setState(() {
         _done = null;
@@ -220,6 +244,12 @@ class _RestorePageState extends State<RestorePage> {
         ),
       );
 
+  Widget _what(String change, String key) => !drivingSettings.contains(key)
+      ? Text(change)
+      : Text.rich(TextSpan(text: change, children: [
+          TextSpan(text: '\n${T.restoreDriving}', style: TextStyle(color: Theme.of(context).colorScheme.tertiary)),
+        ]));
+
   Widget _body(BuildContext context) {
     final theme = Theme.of(context), result = _result, done = _done;
     if (done != null) {
@@ -235,6 +265,8 @@ class _RestorePageState extends State<RestorePage> {
     final can = [for (final c in changes) if (c.cannot == null) c];
     final cannot = [for (final c in changes) if (c.cannot != null) c];
     final chosen = can.where((c) => !_except.contains(c.item.key)).length;
+    final notShown = result != null ? const <SavedSetting>[] : widget.backup.notShown(widget.state.sections ?? const []);
+    void tick(String key, bool? on) => setState(() => on == true ? _except.remove(key) : _except.add(key));
     return Column(children: [
       Expanded(
         child: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
@@ -249,13 +281,28 @@ class _RestorePageState extends State<RestorePage> {
               style: result != null ? theme.textTheme.titleMedium : null,
             ),
           ),
+          if (widget.fromFile && result == null && can.any((c) => drivingSettings.contains(c.item.key)))
+            Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: Text(T.restoreFromFile, style: TextStyle(color: theme.colorScheme.tertiary))),
           for (final c in can)
             CheckboxListTile(
               value: !_except.contains(c.item.key),
-              onChanged: (on) => setState(() => on == true ? _except.remove(c.item.key) : _except.add(c.item.key)),
+              onChanged: (on) => tick(c.item.key, on),
               title: Text(c.item.title),
-              subtitle: Text('${c.from}  →  ${c.to}'),
+              subtitle: _what('${c.from}  →  ${c.to}', c.item.key),
             ),
+          if (notShown.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(T.restoreNotShown, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+            ),
+            for (final s in notShown)
+              CheckboxListTile(
+                value: !_except.contains(s.key),
+                onChanged: (on) => tick(s.key, on),
+                title: Text(s.title),
+                subtitle: _what('→  ${s.shown}', s.key),
+              ),
+          ],
           if (cannot.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
