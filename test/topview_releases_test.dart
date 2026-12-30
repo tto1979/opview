@@ -97,7 +97,7 @@ void main() {
   test('a build that doesn\'t know its version: never', () async {
     github.tags = ['v0.3.0'];
     await releases.look('');
-    expect((github.asked, releases.ago, releases.newer('')), (isEmpty, null, null));
+    expect((github.asked.length, releases.ago, releases.newer('')), (0, null, null));
   });
 
   test('an answer that isn\'t GitHub\'s list: failed, not "nothing newer"', () async {
@@ -108,7 +108,7 @@ void main() {
     }
     // nor is an APK missing that couldn't be asked for
     final odd = TopviewReleases(
-        client: () => MockClient((req) async => req.method == 'HEAD' ? http.Response('', 503) : github.client.send(req).then(http.Response.fromStream)));
+        client: () => MockClient((req) async => req.method == 'HEAD' ? http.Response('', 503) : github.client.get(req.url)));
     github.tags = ['v0.3.1'];
     await odd.look('0.3.0');
     expect((odd.failed, odd.ago), (true, null));
