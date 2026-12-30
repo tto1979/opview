@@ -51,18 +51,19 @@ class TopReleases extends GitHubLooks {
         .get(Uri.parse('https://raw.githubusercontent.com/$_account/openpilot/$commit/openpilot/common/version.h'))
         .timeout(gitHubTimeout);
     if (response.statusCode != 200 && response.statusCode != 404) throw http.ClientException('${response.statusCode}');
-    _versions[commit] = response.statusCode == 200 ? _version.firstMatch(response.body)?[1]?.trim() ?? '' : '';
+    final match = response.statusCode == 200 ? _version.firstMatch(response.body) : null;
+    _versions[commit] = match == null ? '' : match[1]!.trim();
   }
 
   TopUpdate _update(String kind, String branch) {
     final commit = _heads[branch]!, version = _versions[commit] ?? '';
-    final date = _date.firstMatch(version);
+    final date = _date.firstMatch(version), model = _model.firstMatch(version);
     return TopUpdate(
       kind: kind,
       branch: branch,
       commit: commit.substring(0, 7), // as the device has them
       version: version,
-      model: _model.firstMatch(version)?[1] ?? '',
+      model: model == null ? '' : model[1]!,
       date: date == null ? null : DateTime(int.parse(date[1]!), int.parse(date[2]!), int.parse(date[3]!)),
       release: version.isNotEmpty && _release.hasMatch(branch),
       onDevice: false,

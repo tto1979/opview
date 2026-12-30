@@ -28,7 +28,7 @@ class TopviewReleases extends GitHubLooks {
 
   Future<void> _look(http.Client client, String app) async {
     final refs = await refsOf(client, topviewRepo);
-    final tags = refs.keys.map((ref) => _tag.firstMatch(ref)?[1]).nonNulls.where((v) => isNewer(v, app)).toList()
+    final tags = refs.keys.map(_tag.firstMatch).nonNulls.map((match) => match[1]!).where((v) => isNewer(v, app)).toList()
       ..sort((a, b) => isNewer(a, b) ? -1 : (isNewer(b, a) ? 1 : 0));
     String? newer;
     for (final version in tags.take(_tries)) {

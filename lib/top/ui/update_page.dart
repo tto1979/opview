@@ -221,7 +221,6 @@ class _UpdateViewState extends State<UpdateView> {
     if (_sending) return;
     setState(() {
       _sending = true;
-      _stillOffline = false;
       _same = false;
       _done = null;
       _topviewAsked = false;
@@ -231,6 +230,7 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   Future<void> _start(TopUpdate update) async {
+    _stillOffline = false;
     await _send(() => _startThere(update));
     if (mounted) setState(() => _preparing = false);
   }
@@ -368,7 +368,7 @@ class _UpdateViewState extends State<UpdateView> {
       ),
       if (error != null) _note(Icons.error_outline, error, color: colors.error, button: _pairAgain),
       if (done != null) _note(Icons.check_circle, T.updateDone('TOP ${shortVersion(done)}'), color: colors.primary),
-      if (_stillOffline) _note(Icons.warning_amber, T.updateStillOffline, color: colors.error),
+      if (_stillOffline && status.offroad) _note(Icons.warning_amber, T.updateStillOffline, color: colors.error),
       if (status.working)
         _progress(T.updateState(status.state), _keptOffline ? T.updateKeepParked : T.updateKeepOff)
       else ...[
