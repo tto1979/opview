@@ -8,6 +8,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/device_files.dart';
 import 'package:opview/top/services/downloader.dart';
@@ -111,12 +112,13 @@ class _Shell extends Fake implements SSHClient {
 
 void main() {
   late _Files files;
-  var offroad = true;
+  var offroad = true, unknown = false;
 
   setUp(() {
     T.zh = false;
     files = _Files();
     offroad = true;
+    unknown = false;
   });
 
   Future<void> settle(WidgetTester tester) async {
@@ -131,7 +133,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
-          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FilesView(files: files, offroad: () async => offroad))),
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FilesView(files: files, offroad: () async => unknown ? throw ApiException(0, 'x') : offroad))),
           child: const Text('open'),
         ))));
     await tester.tap(find.text('open'));
@@ -274,6 +276,22 @@ void main() {
     await settle(tester);
     expect(find.text(T.stoppedDriving), findsOneWidget);
     expect(find.text(T.uploading('notes.txt')), findsNothing);
+    expect(files.done, hasLength(3));
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+
+    // or it can't be asked any more: not at the first time
+    offroad = true;
+    await upload();
+    await tester.tap(find.widgetWithText(FilledButton, T.overwrite));
+    await settle(tester);
+    unknown = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text(T.uploading('notes.txt')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(find.text(T.stoppedUnknown), findsOneWidget);
     expect(files.done, hasLength(3));
     await tester.pump(const Duration(seconds: 5));
   });

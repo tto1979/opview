@@ -95,7 +95,7 @@ class DeviceState extends ChangeNotifier {
   Future<String?> set(SettingItem item, Object? value) async {
     if (busy.contains(item.key)) return T.settingBusy;
     final now = this.item(item.key);
-    if (now != null && !now.enabled) return now.disabledReason ?? T.backupLocked;
+    if (now == null || !now.enabled) return now?.disabledReason ?? T.backupLocked; // gone, or locked meanwhile
     busy.add(item.key);
     _changed();
     try {

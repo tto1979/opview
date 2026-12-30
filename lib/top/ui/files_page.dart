@@ -125,9 +125,13 @@ class _FilesViewState extends State<FilesView> {
   /// [work], shown with its progress, with the car off. It ends when it's cancelled, by the driver or because the car was started. False when it
   /// was, or failed, which is said
   Future<bool> _do(String what, Future<void> Function(Completer<void> stop) work) async {
-    if (_busy != null) return false;
+    if (_busy != null) {
+      _say(T.settingBusy);
+      return false;
+    }
     final stop = Completer<void>();
-    var driving = false, asking = false;
+    String? why; // it was ended, not by the driver
+    var asking = false, unknown = 0;
     void end() {
       if (!stop.isCompleted) stop.complete();
     }
@@ -148,21 +152,21 @@ class _FilesViewState extends State<FilesView> {
         if (asking) return;
         asking = true;
         try {
-          if (!await widget.offroad()) {
-            driving = true;
-            end();
-          }
+          final off = await widget.offroad();
+          unknown = 0;
+          if (!off) why = T.stoppedDriving;
         } catch (_) {
-          // out of reach for a moment: the connection it goes over says so itself, if it's more than that
+          if (++unknown >= 3) why = T.stoppedUnknown; // out of reach for a moment is no reason yet
         } finally {
+          if (why != null) end();
           asking = false;
         }
       });
       await work(stop);
       return true;
     } catch (e) {
-      if (driving) {
-        _say(T.stoppedDriving);
+      if (why != null) {
+        _say(why!);
       } else if (!(e is DownloadException && e.cancelled)) {
         _say(sshError(e));
       }

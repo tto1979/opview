@@ -555,7 +555,7 @@ class T {
   static String get carPhotoNone => _t('改回插圖', 'The drawing again');
   static String get carPhotoFailed => _t('這張照片讀不出來，或是太大，請換一張。', 'That photo can\'t be read, or is too big: try another one.');
   static String get anotherDevice => _t('這個 IP 現在是別的裝置', 'Another device has this IP now');
-  static String get settingBusy => _t('上一個變更還沒完成，請稍候', 'It\'s still being changed: wait a moment');
+  static String get settingBusy => _t('上一個動作還沒完成，請稍候', 'The one before isn\'t done yet: wait a moment');
   static String get sectionGone => _t('這一類現在沒有可以改的設定', 'There\'s nothing to change here now');
 
   // the terminal and the files: this phone's key on the device (ssh_gate.dart)
@@ -611,6 +611,7 @@ class T {
   static String deviceNoRoom(String size, String room) =>
       _t('車機空間不夠：檔案 $size，剩下 $room（要留 1 GB）', 'Not enough room on the device: $size, and $room are free (1 GB has to stay free)');
   static String get stoppedDriving => _t('車子發動了，已停止。', 'Stopped: the car was started.');
+  static String get stoppedUnknown => _t('問不到車子是否還停著，已停止。', 'Stopped: the device doesn\'t say any more whether the car is off.');
   static String get uploadOver => _t('那裡已經有同名的檔案，會被蓋掉。', 'There\'s a file of that name already: it\'s replaced.');
   static String uploading(String name) => _t('上傳 $name', 'Uploading $name');
   static String uploaded(String path) => _t('已上傳到 $path', 'Uploaded to $path');

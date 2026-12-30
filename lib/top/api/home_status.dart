@@ -6,7 +6,7 @@ class HomeStatus {
   final String carModel; // the picked one, '' for the one that was found
   final String car; // the last one that was found, '' before that
 
-  const HomeStatus({this.offroad = true, this.offroadMode = false, this.carModel = '', this.car = ''});
+  const HomeStatus({required this.offroad, this.offroadMode = false, this.carModel = '', this.car = ''});
 
   factory HomeStatus.fromJson(Object? json) {
     final j = json is Map ? json : const {};
