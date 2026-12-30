@@ -20,6 +20,7 @@ import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_live.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
+import 'package:opview/top/services/top_releases.dart';
 import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
@@ -44,6 +45,7 @@ void main() {
   setUp(() {
     PairingStore.close();
     resolver = (_) async => const ['192.168.43.1'];
+    TopReleases.instance = FakeGitHub().topReleases(); // not reached
   });
   setUp(() => T.zh = false);
 
@@ -565,42 +567,48 @@ void main() {
       }
     });
 
-    testWidgets('a parked device that still looks for a newer TOP: waited for, that one first. But not for minutes', (tester) async {
+    testWidgets('a parked device with a newer TOP: that one first, and the topview not before it', (tester) async {
       const init = {
         'isOffroad': true,
         'top': {'api': 1, 'dongle_id': 'abc123', 'version': '1.0.0.1 DEV.', 'hud': <String, Object>{}},
       };
       const paired = {'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '192.168.43.1'};
-      late Map<String, dynamic> says;
       final looking = answer(more: {'checking': true, 'updates': <Object>[]});
-      says = looking;
-      await run(tester, init: init, prefs: paired, app: '0.2.1', update: (_) => says, () async {
-        await pass(tester, 12);
-        expect(find.byType(AlertDialog), findsNothing);
-        says = answer();
-        await pass(tester, 3);
-        expect(find.text(T.updateFound), findsOneWidget);
-        expect(asked, findsNothing);
-        await tester.tap(find.text(T.updateLater));
-        await _settle(tester);
-        expect(find.text(T.updateFound), findsNothing);
-        expect(asked, findsOneWidget);
-      });
+      // the phone finds it, or can't and the device does after a while
+      for (final phone in [true, false]) {
+        UpdatePrompts.instance.forgetLater();
+        final top = FakeGitHub()..tops = phone ? {'TOP1002': ('1a2b3c4', '1.0.0.2 DEV. - 2026.12.30 (Beetle Model)')} : null;
+        TopReleases.instance = top.topReleases();
+        var says = looking;
+        await run(tester, init: init, prefs: paired, app: '0.2.1', update: (_) => says, () async {
+          if (!phone) {
+            await pass(tester, 12);
+            expect(find.byType(AlertDialog), findsNothing);
+            says = answer();
+            await pass(tester, 3);
+          }
+          expect(find.text(T.updateFound), findsOneWidget, reason: '$phone');
+          await tester.tap(find.text(T.updateLater));
+          await _settle(tester);
+          await pass(tester, 15);
+          expect(find.byType(AlertDialog), findsNothing, reason: '$phone');
+        });
+      }
+    });
 
-      UpdatePrompts.instance.forgetLater();
-      says = looking;
-      await run(tester, init: init, prefs: paired, app: '0.2.1', update: (_) => says, () async {
-        await pass(tester, 25);
-        expect(asked, findsOneWidget);
-        says = answer(); // now it does: after the answer to this one
-        await pass(tester, 5);
-        expect(find.byType(AlertDialog), findsOneWidget);
-        expect(asked, findsOneWidget);
-        await tester.tap(find.text(T.updateLater));
-        await _settle(tester);
-        expect(asked, findsNothing);
-        expect(find.text(T.updateFound), findsOneWidget);
-      });
+    testWidgets('without the device: not before the newer TOP it could have', (tester) async {
+      final top = FakeGitHub()..tops = {'TOP1002': ('1a2b3c4', '1.0.0.2 DEV.')};
+      for (final version in ['1.0.0.1 DEV.', '1.0.0.2 DEV.']) {
+        UpdatePrompts.instance.forgetLater();
+        TopReleases.instance = top.topReleases();
+        final kept = jsonEncode({
+          'installed': {'version': version, 'branch': 'perf', 'commit': 'eeeeeee'},
+        });
+        await run(tester, known: false, app: '0.2.1', prefs: {'top_installed': kept}, () async {
+          await pass(tester, 12);
+          expect(asked, version == '1.0.0.1 DEV.' ? findsNothing : findsOneWidget, reason: version);
+        });
+      }
     });
 
     testWidgets('never over a car that\'s on, nor when its connection is lost on the road', (tester) async {

@@ -7,6 +7,7 @@ import 'package:opview/services/wake_lock_service.dart' as wake_lock;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
+import 'package:opview/top/services/top_releases.dart';
 import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/update_prompt.dart';
@@ -14,6 +15,9 @@ import 'package:opview/top/version.dart';
 
 const _busy = Duration(seconds: 2); // between two looks at the device: something happens there
 const _quiet = Duration(seconds: 15);
+const _wait = Duration(seconds: 1); // between two, before an update can start
+const _offroadWithin = 20; // times: openpilot stopped
+const _foundWithin = 90; // the device's look: its git gives up after a minute
 
 /// on a page of its own, from the live view
 class UpdatePage extends StatelessWidget {
@@ -51,7 +55,7 @@ class UpdateView extends StatefulWidget {
 }
 
 class _UpdateViewState extends State<UpdateView> {
-  UpdateStatus? _status;
+  UpdateStatus? _told; // by the device
   String? _error; // of the last look at the device, null when it answered
   bool _missing = false; // 404: a TOP version before it
   bool _unpaired = false; // the code isn't the device's any more
@@ -65,12 +69,19 @@ class _UpdateViewState extends State<UpdateView> {
   bool _same = false; // it came back with what it had
   String? _done; // the version it came back with
   bool _topviewAsked = false;
+  bool _preparing = false; // before the device starts with it
+  bool _keptOffline = false; // for the update, with the car on
+  bool _stillOffline = false; // and it couldn't be undone
+  bool _topFirst = false; // the newer topview goes with the newer TOP
+
+  /// with what the phone found itself
+  UpdateStatus? get _status => _told == null ? null : TopReleases.instance.on(_told!);
 
   @override
   void initState() {
     super.initState();
     _stayAwake();
-    if (widget.active) _lookForTopview();
+    if (widget.active) unawaited(_lookNow());
     final start = widget.start;
     if (start == null) {
       _refresh();
@@ -86,7 +97,7 @@ class _UpdateViewState extends State<UpdateView> {
     _stayAwake();
     if (widget.active) {
       _refresh();
-      _lookForTopview();
+      unawaited(_lookNow());
     } else if (_before == null) {
       _timer?.cancel();
     }
@@ -133,6 +144,7 @@ class _UpdateViewState extends State<UpdateView> {
       final status = await action();
       if (!mounted || look != _look) return true;
       setState(() => _answered(status));
+      unawaited(_looked());
       unawaited(_offerTopview(status));
       return true;
     } on ApiException catch (e) {
@@ -155,7 +167,8 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   void _answered(UpdateStatus status) {
-    _status = status;
+    _told = status;
+    unawaited(TopReleases.instance.remember(status));
     _missing = false;
     _error = null;
     final before = _before;
@@ -163,12 +176,15 @@ class _UpdateViewState extends State<UpdateView> {
       if (status.working) _before = status.commit;
     } else if (status.commit.isNotEmpty && status.commit != before) {
       _before = null;
+      _keptOffline = false; // it isn't any more after a restart
       _done = status.version;
       widget.onUpdated?.call();
     } else if (!status.working) {
       // failed, or it did restart and has what it had. What the device downloads by itself only gets ready
       _same = _away && status.failed.isEmpty;
       _before = null;
+      if (_same) _keptOffline = false;
+      if (_keptOffline) unawaited(_goOnline());
     }
     _away = false;
   }
@@ -178,13 +194,26 @@ class _UpdateViewState extends State<UpdateView> {
     if (_done == null || _topviewAsked || status.checking || !widget.active) return;
     _topviewAsked = true;
     await offerTopview(context, status: status, stillWanted: () => mounted && widget.active, app: widget.app);
-    if (mounted) setState(() {}); // it looked, maybe
+    await _looked(); // it did, maybe
   }
 
   /// the phone itself, whatever the device says or doesn't
   Future<void> _lookForTopview({Duration within = const Duration(minutes: 1)}) async {
     await TopviewReleases.instance.look(widget.app, within: within);
-    if (mounted) setState(() {});
+    await _looked();
+  }
+
+  Future<void> _lookForTop({Duration within = const Duration(minutes: 1)}) async {
+    await TopReleases.instance.look(within: within);
+    await _looked();
+  }
+
+  Future<void> _lookNow() => Future.wait([_lookForTop(), _lookForTopview()]);
+
+  Future<void> _looked() async {
+    final status = _status;
+    final first = status != null && await topFirst(status, widget.app);
+    if (mounted) setState(() => _topFirst = first);
   }
 
   /// what the driver asked for, one at a time
@@ -192,6 +221,7 @@ class _UpdateViewState extends State<UpdateView> {
     if (_sending) return;
     setState(() {
       _sending = true;
+      _stillOffline = false;
       _same = false;
       _done = null;
       _topviewAsked = false;
@@ -200,10 +230,82 @@ class _UpdateViewState extends State<UpdateView> {
     if (mounted) setState(() => _sending = false);
   }
 
-  Future<void> _start(TopUpdate update) => _send(() => widget.api.startUpdate(update));
+  Future<void> _start(TopUpdate update) async {
+    await _send(() => _startThere(update));
+    if (mounted) setState(() => _preparing = false);
+  }
+
+  /// the device only takes one that it found itself, and only does with openpilot offroad: made so, if the driver said yes to that
+  Future<UpdateStatus> _startThere(TopUpdate update) async {
+    final api = widget.api;
+    var looked = false;
+    try {
+      while (true) {
+        try {
+          return await api.startUpdate(update);
+        } on ApiException catch (e) {
+          if (e.code == 'onroad' && update.carOn && !_keptOffline) {
+            await _goOffline();
+          } else if (e.code == 'update_gone' && !update.onDevice && !looked) {
+            looked = true;
+            await _haveItLook(update);
+          } else {
+            rethrow;
+          }
+        }
+      }
+    } on ApiException {
+      if (_keptOffline) await _goOnline();
+      rethrow;
+    }
+  }
+
+  void _prepare() {
+    if (mounted) setState(() => _preparing = true);
+  }
+
+  /// refused while openpilot steers
+  Future<void> _goOffline() async {
+    _prepare();
+    await widget.api.setOffroadMode(true);
+    _keptOffline = true;
+    for (var i = 0; i < _offroadWithin; i++) {
+      if ((await widget.api.updateStatus()).offroad) return;
+      await Future<void>.delayed(_wait);
+    }
+    throw ApiException(409, T.updateOnroad, code: 'onroad');
+  }
+
+  /// it came to nothing: as it was. Only in P, else the driver has to know
+  Future<void> _goOnline() async {
+    _keptOffline = false;
+    var off = false;
+    try {
+      await widget.api.setOffroadMode(false);
+    } on ApiException {
+      off = true;
+    }
+    if (mounted) setState(() => _stillOffline = off);
+  }
+
+  Future<void> _haveItLook(TopUpdate update) async {
+    _prepare();
+    final api = widget.api;
+    if (!(await api.updateStatus()).offroad) {
+      if (!update.carOn) throw ApiException(409, T.updateOnroad, code: 'onroad');
+      if (!_keptOffline) await _goOffline();
+    }
+    var status = await api.checkUpdate();
+    for (var i = 0; i < _foundWithin && status.checking; i++) {
+      await Future<void>.delayed(_wait);
+      status = await api.updateStatus();
+    }
+    if (status.checking || status.checkFailed) throw ApiException(409, T.updateDeviceCheckFailed);
+    if (!status.updates.any((u) => u.branch == update.branch)) throw ApiException(409, T.updateNotThere);
+  }
 
   Future<void> _confirmAndStart(UpdateStatus status, TopUpdate update) async {
-    if (await confirmUpdate(context, status, update) && mounted) await _start(update);
+    if (await confirmUpdate(context, status, update) && mounted) await _start(update.accepted(carOn: !status.offroad));
   }
 
   Future<void> _confirmReady(UpdateStatus status) async {
@@ -245,6 +347,7 @@ class _UpdateViewState extends State<UpdateView> {
     final status = _status, error = _error;
     final colors = Theme.of(context).colorScheme;
     if (_away) return [_progress(T.updateAway, T.updateAwayHint)];
+    if (_preparing) return [_progress(T.updatePreparing, _keptOffline ? T.updateStayParked : T.updateStay)];
     if (status == null) {
       return [
         if (error == null)
@@ -255,7 +358,8 @@ class _UpdateViewState extends State<UpdateView> {
       ];
     }
     final done = _done;
-    final can = status.offroad && !status.disabled && !_sending;
+    final restart = status.offroad && !status.disabled && !_sending; // with what's downloaded
+    final can = restart || widget.api.hasHomeApi && !status.disabled && !_sending; // offroad mode with the car on
     final ready = status.readyVersion;
     return [
       ListTile(
@@ -264,16 +368,17 @@ class _UpdateViewState extends State<UpdateView> {
       ),
       if (error != null) _note(Icons.error_outline, error, color: colors.error, button: _pairAgain),
       if (done != null) _note(Icons.check_circle, T.updateDone('TOP ${shortVersion(done)}'), color: colors.primary),
+      if (_stillOffline) _note(Icons.warning_amber, T.updateStillOffline, color: colors.error),
       if (status.working)
-        _progress(T.updateState(status.state), T.updateKeepOff)
+        _progress(T.updateState(status.state), _keptOffline ? T.updateKeepParked : T.updateKeepOff)
       else ...[
         if (_same) _note(Icons.error_outline, T.updateSame, color: colors.error),
         if (status.failed.isNotEmpty)
           _note(Icons.error_outline, T.updateFailed(status.failed, status.error, withNextBoot: status.withNextBoot), color: colors.error),
         if (status.disabled)
           _note(Icons.block, T.updateDisabled)
-        else if (!status.offroad)
-          _note(Icons.directions_car, T.updateOnroad),
+        else if (!status.offroad && (status.updates.isNotEmpty || ready != null))
+          _note(Icons.directions_car, widget.api.hasHomeApi ? T.updateParked : T.updateOnroad),
         for (final update in status.updates)
           _note(Icons.system_update, update.name,
               hint: update.detail,
@@ -290,7 +395,7 @@ class _UpdateViewState extends State<UpdateView> {
               button: status.readyIsOlder
                   ? null
                   : FilledButton(
-                      onPressed: can ? () => _confirmReady(status) : null,
+                      onPressed: restart ? () => _confirmReady(status) : null,
                       child: Text(T.updateRestart),
                     )),
         _check(status),
@@ -299,21 +404,35 @@ class _UpdateViewState extends State<UpdateView> {
   }
 
   Widget _check(UpdateStatus status) {
-    final ago = status.checkedAgo;
-    final again = OutlinedButton(onPressed: _sending ? null : () => _send(widget.api.checkUpdate), child: Text(T.updateCheck));
+    final tops = TopReleases.instance;
+    // the phone's look, or the device's: the last one that worked
+    final ago = [tops.ago, status.checkedAgo].nonNulls.fold<int?>(null, (a, b) => a == null || b < a ? b : a);
+    final phone = tops.ago != null && !tops.failed, device = status.checkedAgo != null && !status.checkFailed;
+    final again = OutlinedButton(onPressed: _sending ? null : () => _checkAgain(status), child: Text(T.updateCheck));
     final checked = ago == null ? null : T.updateChecked(ago);
-    if (status.checking) {
+    if (status.checking && !phone || tops.looking) {
       return ListTile(
         leading: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
         title: Text(T.updateChecking),
       );
     }
-    if (status.checkFailed) return _note(Icons.cloud_off, T.updateCheckFailed, hint: checked, button: again);
+    if (!phone && !device && (tops.failed || status.checkFailed)) return _note(Icons.cloud_off, T.updateCheckFailed, hint: checked, button: again);
     if (status.updates.isEmpty && ago != null) return _note(Icons.check, T.updateNone, hint: checked, button: again);
     return Padding(
       padding: const EdgeInsets.fromLTRB(56, 8, 16, 8),
       child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [again, if (checked != null) Text(checked)]),
     );
+  }
+
+  /// both: the device only while it can
+  Future<void> _checkAgain(UpdateStatus status) async {
+    final look = _lookForTop(within: Duration.zero);
+    if (status.offroad) {
+      await _send(widget.api.checkUpdate);
+    } else {
+      setState(() {}); // it's looking
+    }
+    await look;
   }
 
   Widget _progress(String text, String hint) => Padding(
@@ -344,7 +463,10 @@ class _UpdateViewState extends State<UpdateView> {
     final color = Theme.of(context).colorScheme.primary;
     return [
       ListTile(title: Text(appVersion), subtitle: about.isEmpty ? null : Text(about)),
-      if (version != null)
+      if (version != null && _topFirst)
+        _note(Icons.phone_android, T.topviewAfterTop(version),
+            button: OutlinedButton(onPressed: () => getTopview(context, version), child: Text(topviewButton(version))))
+      else if (version != null)
         _note(Icons.phone_android, T.topviewOld,
             hint: topviewReason(settled ? status : null, version, widget.app),
             color: color,

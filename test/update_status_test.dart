@@ -79,9 +79,9 @@ void main() {
     }
   });
 
-  test('asked about: a release, with the car off, not while one is installed', () {
+  test('asked about: a release, not while one is installed', () {
     TopUpdate? offer(Map<String, dynamic> more) => UpdateStatus.fromJson(answer(more: more)).offer;
-    expect(offer({'offroad': false}), isNull);
+    expect(offer({'offroad': false})!.branch, 'TOP1002');
     expect(offer({'disabled': true}), isNull);
     expect(offer({'state': 'downloading'}), isNull);
     expect(offer({'updates': <Object>[]}), isNull);

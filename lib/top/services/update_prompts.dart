@@ -17,8 +17,10 @@ class UpdatePrompts {
     if (_later.contains(id)) return false;
     final closed = _closed[id];
     if (closed != null && DateTime.now().difference(closed).abs() < _while) return false;
-    return !((await SharedPreferences.getInstance()).getStringList(_key) ?? const []).contains(id);
+    return !await skipped(id);
   }
+
+  Future<bool> skipped(String id) async => ((await SharedPreferences.getInstance()).getStringList(_key) ?? const []).contains(id);
 
   void later(String id) => _later.add(id);
 

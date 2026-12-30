@@ -178,7 +178,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       await api.loadPairing();
       final context = _navigatorKey.currentContext;
       if (api.token == null || context == null || !context.mounted || !wanted()) return;
-      if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted, onSlow: _offerTopview, app: widget.app)) {
+      if (await offerUpdate(context, api, onUpdate: (u) => update = u, stillWanted: wanted, app: widget.app)) {
         _offerAgain = _offerInterval;
       }
       if (update != null && mounted) await _openPage(() => UpdatePage(api: api, start: update, app: widget.app));

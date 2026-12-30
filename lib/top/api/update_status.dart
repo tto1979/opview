@@ -32,7 +32,7 @@ bool isNewer(String version, String than) {
 /// "1.0.0.1" of "1.0.0.1 DEV. - 2026.12.24 (Scarab Model)"
 String shortVersion(String version) => versionNumbers(version).join('.');
 
-/// a TOP the device found
+/// a newer TOP
 class TopUpdate {
   final String kind; // release: a newer version. branch: a newer commit of the branch the device is on
   final String branch;
@@ -42,6 +42,8 @@ class TopUpdate {
   final DateTime? date;
   final String summary; // the commit's title
   final bool release; // not a development branch
+  final bool onDevice; // the device found it. Else the phone did
+  final bool carOn; // the driver said yes to it with the car on: openpilot is kept offroad for it
 
   const TopUpdate({
     this.kind = 'release',
@@ -52,7 +54,22 @@ class TopUpdate {
     this.date,
     this.summary = '',
     this.release = true,
+    this.onDevice = true,
+    this.carOn = false,
   });
+
+  /// the driver said yes
+  TopUpdate accepted({required bool carOn}) => TopUpdate(
+      kind: kind,
+      branch: branch,
+      commit: commit,
+      version: version,
+      model: model,
+      date: date,
+      summary: summary,
+      release: release,
+      onDevice: onDevice,
+      carOn: carOn);
 
   factory TopUpdate.fromJson(Map<String, dynamic> j) {
     final date = numberOf(j['date']);
@@ -165,6 +182,35 @@ class UpdateStatus {
     );
   }
 
+  UpdateStatus withUpdates(List<TopUpdate> updates) => UpdateStatus(
+      offroad: offroad,
+      disabled: disabled,
+      metered: metered,
+      version: version,
+      branch: branch,
+      commit: commit,
+      topview: topview,
+      topviewUrl: topviewUrl,
+      topviewOut: topviewOut,
+      updates: updates,
+      checking: checking,
+      checkedAgo: checkedAgo,
+      checkFailed: checkFailed,
+      state: state,
+      target: target,
+      targetCommit: targetCommit,
+      readyVersion: readyVersion,
+      readyBranch: readyBranch,
+      readyCommit: readyCommit,
+      failed: failed,
+      error: error);
+
+  /// what it has, for fromJson()
+  Map<String, dynamic> get installedJson => {
+        'disabled': disabled,
+        'installed': {'version': version, 'branch': branch, 'commit': commit, 'topview': topview, 'topview_url': topviewUrl},
+      };
+
   bool get working => state.isNotEmpty;
 
   /// the car was started when it was downloaded and about to restart: it's installed with the next boot. Not another one of its branch, which
@@ -172,8 +218,8 @@ class UpdateStatus {
   bool get withNextBoot =>
       failed == 'update_onroad' && readyVersion != null && readyBranch == target && (targetCommit.isEmpty || readyCommit == targetCommit);
 
-  /// what the driver is asked about: a release, and only with the car off
-  TopUpdate? get offer => offroad && !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;
+  /// what the driver is asked about: a release
+  TopUpdate? get offer => !disabled && !working ? updates.where((u) => u.release).firstOrNull : null;
 
   /// what's downloaded is older than what the device has: got on the device itself, by picking its branch
   bool get readyIsOlder => readyVersion != null && isNewer(version, readyVersion!);

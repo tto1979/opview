@@ -13,6 +13,7 @@ import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/links.dart';
+import 'package:opview/top/services/top_releases.dart';
 import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
@@ -35,7 +36,9 @@ const _nothing = {'updates': <Object>[]};
 class _Device {
   Map<String, dynamic> says = answer();
   int status = 200;
+  bool home = false; // it has offline mode
   Map<String, dynamic>? refuses; // a POST, with 409
+  Map<String, dynamic>? Function(String path, Map body)? answers; // or by what's asked, null to take it
   bool away = false;
   final posts = <(String, Object?)>[];
   int gets = 0;
@@ -47,7 +50,13 @@ class _Device {
 
   late final client = MockClient((req) async {
     if (away) throw http.ClientException('Connection refused');
-    if (req.url.path == '/api/init') return http.Response(jsonEncode(_init), 200, headers: _headers);
+    if (req.url.path == '/api/init') return http.Response(jsonEncode(init), 200, headers: _headers);
+    if (req.url.path == '/api/home/offroad_mode') {
+      final body = jsonDecode(req.body) as Map;
+      posts.add((req.url.path, body));
+      final refused = answers?.call(req.url.path, body);
+      return http.Response(jsonEncode(refused ?? {'offroad': says['offroad']}), refused == null ? 200 : 409, headers: _headers);
+    }
     if (!req.url.path.startsWith('/api/update')) {
       others.add(req.url.path);
       return http.Response(jsonEncode({'settings': [], 'routes': []}), 200, headers: _headers);
@@ -56,7 +65,7 @@ class _Device {
     if (status != 200) return http.Response(jsonEncode({'error': 'x', if (status == 401) 'code': 'unpaired'}), status, headers: _headers);
     if (req.method == 'POST') {
       posts.add((req.url.path, jsonDecode(req.body)));
-      final refused = refuses;
+      final refused = refuses ?? answers?.call(req.url.path, jsonDecode(req.body) as Map);
       if (refused != null) return http.Response(jsonEncode(refused), 409, headers: _headers);
     } else {
       after[++gets]?.call();
@@ -65,9 +74,14 @@ class _Device {
     return http.Response(jsonEncode(says), 200, headers: _headers);
   });
 
+  Map<String, dynamic> get init => {
+        ..._init,
+        'top': {..._init['top'] as Map<String, dynamic>, 'home': home},
+      };
+
   DeviceApi api() => DeviceApi('10.0.0.2', client: client)
     ..token = '123456'
-    ..info = DeviceInfo.fromInit(_init);
+    ..info = DeviceInfo.fromInit(init);
 }
 
 void main() {
@@ -85,6 +99,7 @@ void main() {
     device = _Device();
     github = FakeGitHub();
     TopviewReleases.instance = github.releases();
+    TopReleases.instance = github.topReleases();
     opened = [];
     opens = true;
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
@@ -215,7 +230,7 @@ void main() {
 
     testWidgets('nothing to ask about', (tester) async {
       for (final (status, says, ended) in [
-        (200, answer(more: {'offroad': false}), true),
+        (200, answer(more: {'offroad': false, ..._nothing}), true),
         (200, answer(more: _nothing), true),
         (404, answer(), true), // a TOP version before it
         (401, answer(), false),
@@ -607,7 +622,6 @@ void main() {
       github.tags = ['v0.2.1'];
       device.says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
       await show(tester);
-      expect(find.text(T.updateOnroad), findsOneWidget);
       expect(find.text(T.topviewNewest), findsOneWidget);
       expect(find.text(T.topviewOld), findsNothing);
 
@@ -727,10 +741,8 @@ void main() {
         expect(dialog, findsOneWidget);
         await tester.tap(find.text(T.updateLater));
         await settle(tester);
-        expect(find.descendant(of: dialog, matching: find.text(T.topviewNewer('0.3.0', '0.2.1'))), findsOneWidget);
-        await tester.tap(find.text(T.updateSkip));
-        await settle(tester);
-        expect(dialog, findsNothing);
+        expect(dialog, findsNothing); // the topview goes with it
+        expect(find.text(T.topviewAfterTop('0.3.0')), findsOneWidget);
         await tester.tap(find.text(T.settings));
         await settle(tester);
         await tester.tap(find.text(T.updateTab));
@@ -784,7 +796,7 @@ void main() {
         await open(tester);
         expect(find.text(T.updateFound), findsOneWidget);
         expect(find.byType(AlertDialog), findsOneWidget);
-        await tester.tap(find.text(T.updateLater));
+        await tester.tap(find.text(T.updateSkip)); // later: with that TOP
         await settle(tester);
         expect(find.text(T.updateFound), findsNothing);
         expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
@@ -797,6 +809,135 @@ void main() {
         await settle(tester);
         expect(find.byType(AlertDialog), findsNothing);
         await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    /// as update.py and home.py answer: only what it found itself, which takes a look, and only offroad
+    void asTheDevice({String? offline, bool parked = true}) => device.answers = (path, body) {
+          final offroad = device.says['offroad'] == true;
+          switch (path) {
+            case '/api/home/offroad_mode' when body['enabled'] == true:
+              if (offline != null) return {'error': 'x', 'code': offline};
+              device.says = {...device.says, 'offroad': true};
+            case '/api/home/offroad_mode':
+              if (!parked) return {'error': 'x', 'code': 'not_parked'};
+              device.says = {...device.says, 'offroad': false};
+            case '/api/update/check':
+              if (!offroad) return {'error': 'x', 'code': 'onroad'};
+              device.says = {...device.says, 'updates': answer()['updates'], 'checked_ago': 0};
+            case '/api/update/start':
+              if ((device.says['updates'] as List).isEmpty) return {'error': 'x', 'code': 'update_gone'};
+              if (!offroad) return {'error': 'x', 'code': 'onroad'};
+              device.says = {...device.says, 'state': 'downloading', 'target': 'TOP1002', 'target_commit': '1a2b3c4'};
+          }
+          return null;
+        };
+    List<(String, Object?)> posted() => [
+          for (final (path, body) in device.posts) (path.split('/').last, path.endsWith('mode') ? (body as Map)['enabled'] : null),
+        ];
+    const top1002 = {'TOP1002': ('1a2b3c4', '1.0.0.2 DEV. - 2026.12.30 (Beetle Model)')};
+
+    testWidgets('a newer TOP the phone found, with the car on: offline for it, looked for there, installed', (tester) async {
+      github.tops = top1002;
+      device
+        ..home = true
+        ..says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+      asTheDevice();
+      await http.runWithClient(() async {
+        await open(tester);
+        expect(find.text(T.updateFound), findsOneWidget);
+        expect(find.text(T.updateOnroadHow), findsOneWidget);
+        expect(device.posts, isEmpty); // nothing before the driver says yes
+        await tester.tap(find.text(T.updateNow));
+        await settle(tester, 3);
+        expect(posted(), [('start', null), ('offroad_mode', true), ('check', null), ('start', null)]);
+        expect(device.posts.last.$2, {'branch': 'TOP1002', 'commit': '1a2b3c4'});
+        expect(find.text(T.updateState('downloading')), findsOneWidget);
+        expect(find.text(T.updateKeepParked), findsOneWidget);
+        // it fails: online again
+        device.says = {...device.says, 'state': '', 'failed': 'update_failed'};
+        await settle(tester, 4);
+        expect(posted().last, ('offroad_mode', false));
+        expect(find.text(T.updateFailed('update_failed', '')), findsOneWidget);
+        expect(find.text(T.updateStillOffline), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('installed: the topview that goes with it is asked about then', (tester) async {
+      github.tops = top1002;
+      device
+        ..home = true
+        ..says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+      asTheDevice();
+      await http.runWithClient(() async {
+        await open(tester);
+        await tester.tap(find.text(T.updateNow));
+        await settle(tester, 3);
+        final posts = device.posts.length;
+        device.away = true;
+        await settle(tester, 6);
+        expect(find.text(T.updateAway), findsOneWidget);
+        device
+          ..away = false
+          ..says = answer(installed: {..._new, 'topview': '0.3.0', 'topview_out': false}, more: {..._nothing, 'offroad': false});
+        await settle(tester, 6);
+        expect(find.text(T.updateDone('TOP 1.0.0.2')), findsOneWidget);
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.topviewGet('0.3.0'))), findsOneWidget);
+        expect(device.posts.length, posts); // it's online by itself
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('refused, or left offline: said so', (tester) async {
+      github.tops = top1002;
+      await http.runWithClient(() async {
+        for (final (offline, parked) in [('engaged', true), (null, false)]) {
+          UpdatePrompts.instance.forgetLater();
+          device
+            ..home = true
+            ..posts.clear()
+            ..says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+          asTheDevice(offline: offline, parked: parked);
+          await open(tester);
+          await tester.tap(find.text(T.updateNow));
+          await settle(tester, 3);
+          if (offline != null) {
+            expect(find.text(T.offroadEngaged), findsOneWidget);
+            expect(posted(), [('start', null), ('offroad_mode', true)]);
+          } else {
+            device.says = {...device.says, 'state': '', 'failed': 'update_failed'};
+            await settle(tester, 4);
+            expect(find.text(T.updateStillOffline), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, () => device.client);
+    });
+
+    testWidgets('a TOP without offline mode, or before updates from the phone: only told', (tester) async {
+      github.tops = top1002;
+      await http.runWithClient(() async {
+        for (final (status, why) in [(200, T.updateWhenOff), (404, T.updateNeedsDevice)]) {
+          UpdatePrompts.instance.forgetLater();
+          device
+            ..status = status
+            ..says = answer(more: {..._nothing, 'offroad': false, 'checked_ago': null});
+          await open(tester);
+          expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(why)), findsOneWidget, reason: '$status');
+          expect(find.text(T.updateNow), findsNothing);
+          await tester.tap(find.text(T.ok));
+          await settle(tester);
+          expect(find.byType(AlertDialog), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          if (status != 200) continue;
+          // and asked about once the car is off
+          device.says = answer(more: {..._nothing, 'checked_ago': null});
+          await open(tester);
+          expect(find.text(T.updateHow), findsOneWidget);
+          expect(find.text(T.updateNow), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+        }
       }, () => device.client);
     });
 

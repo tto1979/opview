@@ -145,7 +145,6 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       _asking = api;
       final asked = await offerUpdate(context, api,
           onUpdate: _startUpdate,
-          onSlow: _offerTopview,
           stillWanted: () => _onTop && _api == api && _phase == _Phase.ready && _tab != _Tab.drives,
           app: widget.app);
       if (_asking == api) _asking = null;

@@ -90,6 +90,20 @@ class T {
   static String get updateHow => _t('車機會下載新版，完成後自己重開機換上，通常要幾分鐘。期間請不要發動車子。',
       'The device downloads it and restarts by itself, usually within minutes. Leave the car off meanwhile.');
   static String get updateReadyHow => _t('車機已經下載好，重開機就會換上。', 'The device has downloaded it: it only has to restart.');
+  static String get updateOnroadHow => _t(
+      '車子發動中：請先停好、排入 P 檔。車機會切到離線模式（openpilot 停止運作），下載新版後自己重開機換上，通常要幾分鐘。換好之前請不要開車。',
+      'The car is on: park it in P first. The device goes offline (openpilot stops), downloads the new one and restarts by itself, usually within '
+          'minutes. Don\'t drive until it\'s done.');
+  static String get updateWhenOff => _t('要熄火後才能更新。熄火後連上車機，會再提示一次。', 'It takes the car to be off. You\'ll be asked again then, once connected.');
+  static String get updatePreparing => _t('車機準備中…', 'The device is getting ready…');
+  static String get updateStay => _t('請留在這一頁，直到車機開始下載。', 'Stay on this page until the device downloads.');
+  static String get updateStayParked => _t('請停在 P 檔，並留在這一頁，直到車機開始下載。', 'Stay in P, and on this page, until the device downloads.');
+  static String get updateKeepParked => _t('請停在 P 檔，不要開車。離開這一頁沒關係，車機會自己做完。',
+      'Stay in P. You can leave this page: the device goes on by itself.');
+  static String get updateStillOffline =>
+      _t('車機還在離線模式，openpilot 不會運作。請到設定頁按「切回在線」。', 'The device is still offline, without openpilot. Go back online on the settings page.');
+  static String get updateDeviceCheckFailed => _t('車機查不到這一版（沒有網路？），沒有更新。', 'The device couldn\'t look for it (no internet?), nothing was updated.');
+  static String get updateNotThere => _t('車機找不到這一版：它可能是從另一個來源安裝的。', 'The device doesn\'t find that one: it may have been installed from another place.');
   static String get updateMetered =>
       _t('車機正在用計量網路（行動網路或手機熱點），下載可能超過 1 GB。', 'The device is on a metered connection, and the download can be over 1 GB.');
   static String get updateNow => _t('現在更新', 'Update now');
@@ -104,8 +118,9 @@ class T {
     return minutes < 90 ? _t('$minutes 分鐘前檢查', 'Checked $minutes min ago') : _t('${(minutes / 60).round()} 小時前檢查', 'Checked ${(minutes / 60).round()} h ago');
   }
 
-  static String get updateCheckFailed => _t('車機查不到有沒有新版（沒有網路？）', 'The device couldn\'t look for a newer version (no internet?)');
+  static String get updateCheckFailed => _t('查不到有沒有新版（沒有網路？）', 'Couldn\'t look for a newer version (no internet?)');
   static String get updateOnroad => _t('行駛中不能更新，請停車熄火後再試。', 'Not while driving: turn the car off first.');
+  static String get updateParked => _t('車子發動中：更新前請停好、排入 P 檔。', 'The car is on: park it in P before an update.');
   static String get updateDisabled => _t('這台車機關閉了更新（DisableUpdates）。', 'Updates are turned off on this device (DisableUpdates).');
   static String get updateNeedsDevice => _t('車機上這版 TOP 還不能從手機更新。請在車機的「設定 → 軟體」更新一次，之後就可以在這裡更新。',
       'The TOP on the device can\'t be updated from the phone yet. Update it once on the device (Settings, Software), from then on here.');
@@ -146,6 +161,8 @@ class T {
         'update_disabled' => updateDisabled,
         'update_busy' => _t('車機已經在更新了。', 'The device is updating already.'),
         'update_gone' => _t('這一版已經不是最新的，請再檢查一次。', 'That one isn\'t the newest any more, check again.'),
+        'engaged' => offroadEngaged,
+        'steering_unknown' => offroadUnknown,
         _ => null,
       };
   static String get topviewPhone => _t('topview（這支手機）', 'topview (this phone)');
@@ -158,6 +175,7 @@ class T {
   static String topviewNewer(String version, String app) =>
       _t('topview $version 已經發布，這支手機是 $app。', 'topview $version is out. This phone has $app.');
   static String topviewNeeds(String version) => _t('車機搭配的是 topview $version', 'This TOP goes with topview $version');
+  static String topviewAfterTop(String version) => _t('有新版 topview $version，請先更新車機的 TOP', 'topview $version is out: update TOP on the device first');
   static String get topviewNewest => _t('topview 已經是最新版', 'topview is up to date');
   static String get topviewCheck => _t('檢查 topview', 'Check topview');
   static String get topviewCheckFailed => _t('手機查不到 topview 有沒有新版（沒有網路？）', 'The phone couldn\'t look for a newer topview (no internet?)');
