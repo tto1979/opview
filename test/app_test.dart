@@ -559,7 +559,8 @@ void main() {
         const <String, Object>{},
       ]) {
         UpdatePrompts.instance.forgetLater();
-        await run(tester, init: init, prefs: prefs, app: '0.2.1', update: (_) => answer(more: {'updates': <Object>[]}), () async {
+        // the device looks for a newer TOP, for as long as it takes: not waited for
+        await run(tester, init: init, prefs: prefs, app: '0.2.1', update: (_) => answer(more: {'checking': true, 'updates': <Object>[]}), () async {
           expect(asked, findsOneWidget);
         });
       }

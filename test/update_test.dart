@@ -671,13 +671,13 @@ void main() {
 
   group('drives & settings', () {
     /// opened with a topview that has a newer one
-    Future<void> open(WidgetTester tester, {String? host = '10.0.0.2'}) async {
+    Future<void> open(WidgetTester tester, {String? host = '10.0.0.2', List<String> tags = const ['v0.2.1', 'v0.3.0']}) async {
       SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_keyless_abc123': '10.0.0.2'});
       tester.view
         ..physicalSize = const Size(393, 873)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      github.tags = ['v0.2.1', 'v0.3.0'];
+      github.tags = tags;
       await tester.pumpWidget(MaterialApp(home: DevicePage(host: host, language: 'en', app: '0.2.1')));
       await settle(tester);
     }
@@ -699,19 +699,47 @@ void main() {
       }, () => device.client);
     });
 
-    testWidgets('after the question about a newer TOP, not with it', (tester) async {
+    testWidgets('while the device still looks for a newer TOP: not waited for', (tester) async {
+      await http.runWithClient(() async {
+        device.says = answer(more: {'checking': true, ..._nothing});
+        await open(tester);
+        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('one that came out since: asked about with the next tab, but not over the drives', (tester) async {
+      await http.runWithClient(() async {
+        device.says = answer(more: _nothing);
+        await open(tester, tags: ['v0.2.1']);
+        expect(find.byType(AlertDialog), findsNothing);
+        github.tags = ['v0.2.1', 'v0.3.0'];
+        TopviewReleases.instance = github.releases(); // an hour later
+        await tester.tap(find.text(T.drives));
+        await settle(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        await tester.tap(find.text(T.updateTab));
+        await settle(tester);
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(T.topviewGet('0.3.0'))), findsOneWidget);
+        await tester.tap(find.text(T.updateLater));
+        await settle(tester);
+        await tester.tap(find.text(T.settings));
+        await settle(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }, () => device.client);
+    });
+
+    testWidgets('before the question about a newer TOP, not with it', (tester) async {
       await http.runWithClient(() async {
         await open(tester);
-        expect(find.text(T.updateFound), findsOneWidget);
+        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
         expect(find.byType(AlertDialog), findsOneWidget);
         await tester.tap(find.text(T.updateLater));
         await settle(tester);
-        expect(find.text(T.updateFound), findsNothing);
-        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsOneWidget);
-        await tester.pumpWidget(const SizedBox());
+        expect(find.text(T.topviewNewer('0.3.0', '0.2.1')), findsNothing);
+        expect(find.text(T.updateFound), findsOneWidget);
         // the TOP installed: nothing over that
-        UpdatePrompts.instance.forgetLater();
-        await open(tester);
         device.says = answer(more: {'state': 'downloading'});
         await tester.tap(find.text(T.updateNow));
         await settle(tester);

@@ -76,7 +76,10 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => _state?.watched = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _state?.watched = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (state == AppLifecycleState.resumed) unawaited(_offerTopview());
+  }
 
   @override
   void dispose() {
@@ -122,20 +125,23 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     }
   }
 
-  /// a newer TOP, then a newer topview: that one with the car on too, here it isn't over the road
+  /// nothing else is open over it
+  bool get _onTop => mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  /// a newer topview first: the phone knows in a moment, the device may look for a newer TOP for minutes. Then that one
   Future<void> _offer(DeviceApi api) async {
-    // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
-    bool wanted() =>
-        mounted && _api == api && _phase == _Phase.ready && _tab == _Tab.settings && ModalRoute.of(context)?.isCurrent == true;
-    await offerUpdate(context, api, onUpdate: _startUpdate, stillWanted: wanted, app: widget.app);
-    // put off or skipped, or the device has no such thing
-    if (mounted && wanted()) await offerTopview(context, stillWanted: wanted, app: widget.app);
+    await _offerTopview();
+    if (!mounted || _api != api) return;
+    await offerUpdate(context, api,
+        onUpdate: _startUpdate,
+        // not over a drive that's being watched, or anything else opened meanwhile. The update's own tab says it by itself
+        stillWanted: () => _onTop && _api == api && _phase == _Phase.ready && _tab == _Tab.settings,
+        app: widget.app);
   }
 
-  /// without a device
+  /// with or without a device, and with the car on too: here it isn't over the road. Not over a drive that's being watched
   Future<void> _offerTopview() => offerTopview(context,
-      stillWanted: () => mounted && _phase != _Phase.ready && _phase != _Phase.connecting && ModalRoute.of(context)?.isCurrent == true,
-      app: widget.app);
+      stillWanted: () => _onTop && _phase != _Phase.connecting && (_phase != _Phase.ready || _tab != _Tab.drives), app: widget.app);
 
   /// why the API wasn't found, with what each port answered (for reporting)
   static String _noApiMessage(ApiException e) {
@@ -285,10 +291,13 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     );
   }
 
-  void _show(_Tab tab) => setState(() {
-        _tab = tab;
-        if (tab == _Tab.update) _updateOpened = true;
-      });
+  void _show(_Tab tab) {
+    setState(() {
+      _tab = tab;
+      if (tab == _Tab.update) _updateOpened = true;
+    });
+    unawaited(_offerTopview()); // out since, or it wasn't asked over the drives
+  }
 
   Widget _ready() {
     final api = _api!, state = _state!;

@@ -134,8 +134,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// a TOP device answers and its car is off
   Future<void> _onParked(String host, String version) async {
     _drove = _driving;
+    await _offerTopview(); // first: the phone knows in a moment, the device may look for a newer TOP for minutes
     await _offerUpdate(host, version);
-    await _offerTopview();
   }
 
   void _onAlone() {
