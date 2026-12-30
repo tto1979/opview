@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/services/secrets.dart' show secretsChannel;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'stuck_store.dart';
 
 final _key = 'ab' * 32;
 const _mine = '192.168.43.1';
@@ -72,6 +73,19 @@ void main() {
     PairingStore.close();
     expect(await PairingStore.load('abc123'), isNull);
     expect(prefs.getKeys().where((key) => prefs.get(key) is String), {'opview_device_key_abc123'}); // not looked at yet
+  });
+
+  test('an Android whose storage takes nothing: as it was said until topview is closed, and nothing fails by it', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    for (final quiet in [false, true]) {
+      PairingStore.close();
+      StuckStore.use(_paired, what: 'opview_pairing', quiet: quiet);
+      expect(await PairingStore.load('abc123'), '123456');
+      await PairingStore.clear('abc123');
+      expect(await PairingStore.load('abc123'), isNull);
+      await PairingStore.save('abc123', '654321', address: _mine, key: _key);
+      expect((await PairingStore.load('abc123'), await PairingStore.loadKey('abc123')), ('654321', _key));
+    }
   });
 
   test('a keychain that does not let go: the old code does not come back', () async {

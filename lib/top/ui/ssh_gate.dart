@@ -96,6 +96,8 @@ class _SshGateState extends State<SshGate> {
   }
 
   Future<void> _ask() async {
+    if (_step != _Step.ask) return;
+    setState(() => _step = _Step.looking); // asked once, however often it's tapped
     try {
       final status = await widget.api.requestSsh(_key!.publicKey, await phoneName());
       if (mounted) await _have(status);

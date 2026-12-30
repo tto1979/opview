@@ -177,6 +177,7 @@ void main() {
       expect(find.text(T.sshFirst), findsOneWidget);
       expect(device.posts, isEmpty); // not by itself
       await tester.tap(find.text(T.sshAsk));
+      await tester.tap(find.text(T.sshAsk)); // once, however often
       await settle(tester);
       final key = await PhoneKey.load('abc123');
       expect(device.posts.single.$1, '/api/ssh/request');

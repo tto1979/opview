@@ -71,6 +71,7 @@ void main() {
   setUp(PairingStore.close);
   late _Device device;
   late List<String> opened; // links
+  Object? awake; // the screen kept on
   var opens = true;
 
   setUp(() {
@@ -85,7 +86,7 @@ void main() {
       opened.add('${call.method} ${call.arguments}');
       return opens;
     });
-    messenger.setMockMethodCallHandler(const MethodChannel('com.ct921.topview/wake_lock'), (_) async => null);
+    messenger.setMockMethodCallHandler(const MethodChannel('com.ct921.topview/wake_lock'), (call) async => awake = call.arguments);
   });
 
   Future<void> settle(WidgetTester tester, [int seconds = 1]) async {
@@ -446,6 +447,51 @@ void main() {
       await tester.tap(find.text(T.retry));
       await settle(tester);
       expect(now, findsOneWidget);
+    });
+
+    testWidgets('the screen isn\'t kept on once the device isn\'t asked any more', (tester) async {
+      device.says = answer(more: _nothing);
+      await show(tester);
+      expect(awake, isTrue);
+      device.status = 404; // a TOP before it
+      await show(tester);
+      expect((find.text(T.updateNeedsDevice).evaluate().length, awake), (1, false));
+      device.status = 401; // the code was reset
+      await show(tester);
+      expect((find.text(T.pairingWrong).evaluate().length, awake), (1, false));
+      // paired again: as before
+      await tester.tap(find.text(T.pairAgain));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '654321');
+      device.status = 200;
+      await tester.tap(find.widgetWithText(FilledButton, T.ok));
+      await settle(tester);
+      expect(awake, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      expect(awake, isFalse);
+    });
+
+    testWidgets('nor behind another tab, for an update that\'s under way', (tester) async {
+      for (final status in [404, 401]) {
+        device = _Device()..says = answer(more: {'state': 'downloading'});
+        final api = device.api();
+        Future<void> show(bool active) async {
+          await tester.pumpWidget(MaterialApp(home: Scaffold(body: UpdateView(api: api, active: active))));
+          await settle(tester);
+        }
+
+        await tester.pumpWidget(const SizedBox());
+        await show(true);
+        await show(false);
+        expect(awake, isTrue, reason: '$status'); // it goes on
+        device.status = status;
+        await settle(tester, 5);
+        expect(awake, isFalse, reason: '$status');
+        final looks = device.refused;
+        await settle(tester, 20);
+        expect(device.refused, looks);
+      }
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('looked for again, up to date, and what the device downloaded by itself', (tester) async {

@@ -387,9 +387,11 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     var said = T.sshForgotten;
     try {
       await api.forgetSsh((await PhoneKey.load(api.deviceKey)).publicKey);
-      await PhoneKey.forget(api.deviceKey);
+      if (!await PhoneKey.forget(api.deviceKey)) said = T.sshForgetKept;
     } on ApiException catch (e) {
       said = e.unpaired ? T.pairingWrong : (e.status == 0 ? T.networkError : e.message);
+    } catch (_) {
+      said = T.sshKeyUnread; // by the phone: the device wasn't asked
     }
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
   }

@@ -96,15 +96,16 @@ class _UpdateViewState extends State<UpdateView> {
     super.dispose();
   }
 
-  void _stayAwake() => wake_lock.setKeepScreenOn(this, widget.active || _before != null);
+  /// the device isn't asked by itself any more: it has no such thing, or doesn't take the code
+  bool get _stopped => _missing || _unpaired;
+
+  void _stayAwake() => wake_lock.setKeepScreenOn(this, !_stopped && (widget.active || _before != null));
 
   void _next() {
     _timer?.cancel();
-    if (!mounted || _missing || _unpaired) return;
-    if (!widget.active && _before == null) {
-      _stayAwake();
-      return;
-    }
+    if (!mounted) return;
+    _stayAwake();
+    if (_stopped || !widget.active && _before == null) return;
     final status = _status;
     final busy = _before != null || status != null && (status.checking || status.working);
     _timer = Timer(busy ? _busy : _quiet, _refresh);

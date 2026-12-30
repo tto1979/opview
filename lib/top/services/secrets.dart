@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const secretsChannel = MethodChannel('com.ct921.topview/secrets');
 
 class Secrets {
-  /// what the keychain wouldn't take, or wouldn't let go of (null): so until the app is closed
+  /// what the phone's storage or its keychain wouldn't take, or wouldn't let go of (null): so until the app is closed
   static final _untilClosed = <String, String?>{};
 
   static bool get _keychain => defaultTargetPlatform == TargetPlatform.iOS;
@@ -38,7 +38,7 @@ class Secrets {
 
   static Future<String?> read(String key) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!_keychain) return prefs.getString(key);
+    if (!_keychain) return _untilClosed.containsKey(key) ? _untilClosed[key] : prefs.getString(key);
     final ours = await _ours(prefs);
     if (_untilClosed.containsKey(key)) return _untilClosed[key];
     if (!ours || (prefs.getBool(_over(key)) ?? false)) return null;
@@ -50,25 +50,28 @@ class Secrets {
     return before;
   }
 
-  /// null: not kept any more
-  static Future<void> write(String key, String? value) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!_keychain) {
-      if (value == null) {
-        await prefs.remove(key);
+  /// null: not kept any more. False if the phone didn't take it: it's so until the app is closed then, and nothing else goes wrong by it
+  static Future<bool> write(String key, String? value) async {
+    var taken = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!_keychain) {
+        taken = await (value == null ? prefs.remove(key) : prefs.setString(key, value));
       } else {
-        await prefs.setString(key, value);
+        taken = await _ours(prefs) && (await _ask<bool>('write', key, value) ?? false);
+        await (taken ? prefs.remove(_over(key)) : prefs.setBool(_over(key), true));
+        await prefs.remove(key);
       }
-      return;
+    } catch (e) {
+      debugPrint('[opview] storage: ${e.runtimeType}');
+      taken = false;
     }
-    if (await _ours(prefs) && (await _ask<bool>('write', key, value) ?? false)) {
+    if (taken) {
       _untilClosed.remove(key);
-      await prefs.remove(_over(key));
     } else {
       _untilClosed[key] = value;
-      await prefs.setBool(_over(key), true);
     }
-    await prefs.remove(key);
+    return taken;
   }
 
   /// what an older topview kept among the app's settings, which an iPhone backs up: all of it out of there when the app is started, not

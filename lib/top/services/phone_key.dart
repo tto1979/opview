@@ -54,10 +54,10 @@ class PhoneKey {
     }
   }
 
-  /// the next time it's needed another one is made, which has to be allowed on the device again
-  static Future<void> forget(String device) async {
+  /// the next time it's needed another one is made, which has to be allowed on the device again. Whether it's off the phone
+  static Future<bool> forget(String device) {
     _loading.remove(device);
-    await Secrets.write(_storeOf(device), null);
+    return Secrets.write(_storeOf(device), null);
   }
 
   /// as sshd's list of keys has it

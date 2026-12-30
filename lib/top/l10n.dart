@@ -593,6 +593,10 @@ class T {
       'The device no longer takes this phone\'s key, and the phone deletes it. The next time SSH or the files are used, a new one is made and has '
           'to be allowed on the device again.');
   static String get sshForgotten => _t('已撤銷', 'Taken back');
+  static String get sshForgetKept => _t('車機已經不接受這支手機的金鑰，但手機上的金鑰沒有刪成功。請再撤銷一次。',
+      'The device no longer takes this phone\'s key, but the phone couldn\'t delete it: take it back once more.');
+  static String get sshKeyUnread => _t('讀不到手機上的金鑰，所以沒有撤銷。請再試一次，或在車機上移除。',
+      'This phone\'s key couldn\'t be read, so nothing was taken back. Try again, or remove it on the device.');
   static String get terminalDriving => _t('沒有確認到車子已經停車熄火。\n\n終端機的指令會直接作用在正在控制車子的車機上，可能讓 openpilot 中斷。請停車熄火後再用；駕駛人行駛中請不要操作。',
       'It isn\'t certain that the car is off.\n\nWhat\'s typed here runs on the device that may be driving the car, and can stop openpilot. Turn the car '
           'off first, and don\'t use it while you drive.');

@@ -22,6 +22,7 @@ import 'package:opview/top/ui/section_page.dart';
 import 'package:opview/top/ui/terminal_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'home_device.dart';
+import 'stuck_store.dart';
 
 // a JPEG with an orientation
 const _turned =
@@ -287,26 +288,50 @@ void main() {
     }, () => device.client);
   });
 
+  Future<void> takeBack(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(T.sshForget));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, T.ok));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('its SSH key taken back, but the phone doesn\'t delete it, or can\'t read it: said so', (tester) async {
+    for (final quiet in [false, true]) {
+      device = HomeDevice();
+      PairingStore.close();
+      PhoneKey.close();
+      StuckStore.use({'opview_pairing_abc123': '123456', 'opview_device_key_abc123': 'ab' * 32}, what: 'opview_ssh', quiet: quiet);
+      await show(tester);
+      final key = (await PhoneKey.load('abc123')).publicKey;
+      await takeBack(tester);
+      expect(find.text(T.sshForgetKept), findsOneWidget, reason: '$quiet');
+      expect(device.posts.single, ('/api/ssh/forget', jsonEncode({'key': key})));
+      expect((await PhoneKey.load('abc123')).publicKey, isNot(key)); // not used any more all the same
+    }
+    device = HomeDevice();
+    PairingStore.close();
+    PhoneKey.close();
+    SharedPreferences.setMockInitialValues({'opview_pairing_abc123': '123456', 'opview_device_key_abc123': 'ab' * 32, 'opview_ssh_seed_abc123': 5});
+    await show(tester);
+    await takeBack(tester);
+    expect(find.text(T.sshKeyUnread), findsOneWidget);
+    expect(device.posts, isEmpty);
+    PhoneKey.close();
+  });
+
   testWidgets('its SSH key taken back: on the device first, then here', (tester) async {
     PhoneKey.close();
     await show(tester);
     final key = (await PhoneKey.load('abc123')).publicKey;
-    Future<void> take() async {
-      await tester.tap(find.byIcon(Icons.more_vert));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(T.sshForget));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, T.ok));
-      await tester.pumpAndSettle();
-    }
-
     device.sshRefuses = 'x';
-    await take();
+    await takeBack(tester);
     expect((await PhoneKey.load('abc123')).publicKey, key);
     device.sshRefuses = null;
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await take();
+    await takeBack(tester);
     expect(find.text(T.sshForgotten), findsOneWidget);
     expect(device.posts.single, ('/api/ssh/forget', jsonEncode({'key': key})));
     expect((await PhoneKey.load('abc123')).publicKey, isNot(key));
