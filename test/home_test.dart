@@ -119,11 +119,17 @@ void main() {
   });
 
   group('an update of the maps', () {
-    Future<void> open(WidgetTester tester) async {
-      await show(tester);
+    Future<void> openPage(WidgetTester tester) async {
       await tester.ensureVisible(find.widgetWithText(ListTile, 'Speed Limit'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Speed Limit'));
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(OutlinedButton, 'UPDATE'), findsOneWidget);
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      await show(tester);
+      await openPage(tester);
     }
 
     Future<void> after(WidgetTester tester, int seconds) async {
@@ -183,9 +189,7 @@ void main() {
       await tester.pumpAndSettle();
 
       device.mapsUnderWay = true;
-      await tester.ensureVisible(find.widgetWithText(ListTile, 'Speed Limit'));
-      await tester.tap(find.widgetWithText(ListTile, 'Speed Limit'));
-      await tester.pumpAndSettle();
+      await openPage(tester);
       await after(tester, 5);
       for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
         tester.binding.handleAppLifecycleStateChanged(s);
@@ -219,7 +223,9 @@ void main() {
     testWidgets('the pairing code isn\'t sent for it to one that didn\'t prove itself', (tester) async {
       await open(tester);
       device.mapsUnderWay = true;
+      device.coded.clear();
       await after(tester, 12);
+      expect(device.coded, contains('/api/settings')); // to the one that did
       device
         ..dongleId = 'def456'
         ..key = 'cd' * 32
