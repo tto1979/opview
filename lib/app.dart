@@ -75,7 +75,6 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Timer? _aloneTimer;
   int _alone = 0; // looks in a row without a device
   Timer? _parkTimer; // while it's in P with the car on
-  bool _overPark = false; // the question that's open was over a car in P
   bool _drove = false; // the last thing seen of the car: a connection lost on the road isn't a parked car
 
   @override
@@ -236,13 +235,11 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// that car stands in P: something may be asked over it
   bool get _inPark => _driving && _uiState.gearShifter == 'park' && _uiState.standstill;
 
-  /// off with the question open: not over the road. One that was over a car in P goes too when nothing comes from it any more, it may be
-  /// off by then
+  /// moved with the question open: not over the road. Also when nothing comes any more from the one that stood in P: it may be
+  /// on the road by then
   void _closeOffer() {
     if (_driving) _drove = true;
-    final over = _overPark;
-    _overPark = _inPark && updatePromptOpen && !_inDevicePage;
-    if (!updatePromptOpen || _inDevicePage || _inPark || !(_driving || over)) return;
+    if (!updatePromptOpen || _inDevicePage || !_drove || _inPark) return;
     final navigator = _navigatorKey.currentState;
     if (navigator == null || !navigator.canPop()) return;
     _offered = ''; // asked again when it's parked

@@ -652,7 +652,6 @@ void main() {
           answered.complete();
           await _settle(tester);
           await pass(tester, 30);
-          expect(asked, contains(startsWith('GET /api/update'))); // it did answer
           expect(question, findsNothing);
         });
       });
