@@ -9,7 +9,6 @@ import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/top_releases.dart';
 import 'package:opview/top/services/topview_releases.dart';
-import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
@@ -174,9 +173,7 @@ class _UpdateViewState extends State<UpdateView> {
 
   void _answered(UpdateStatus status) {
     final had = _told?.commit ?? '';
-    final next = status.next;
-    if (next != null && _told?.next == null) widget.onNext?.call();
-    if (next != null && next.ready && widget.active) unawaited(UpdatePrompts.instance.readyTold(widget.api.deviceKey, next)); // it says so itself
+    if (status.next != null && _told?.next == null) widget.onNext?.call();
     _told = status;
     unawaited(TopReleases.instance.remember(status));
     _missing = false;

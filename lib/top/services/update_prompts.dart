@@ -1,6 +1,5 @@
 // which updates were put off: for a while, until the app is opened again, or skipped for good (the next version is asked about again)
 
-import 'package:opview/top/api/update_status.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class UpdatePrompts {
@@ -34,19 +33,15 @@ class UpdatePrompts {
     await prefs.setStringList(_key, skipped.length > _kept ? skipped.sublist(skipped.length - _kept) : skipped);
   }
 
-  // the one that's got ready while driving: said once when it is, for each device (DeviceApi.deviceKey), however often the app is opened
-  // until its next boot
+  // what was tapped away of the one that's got ready while driving (UpdateNews.seen): for each device (DeviceApi.deviceKey)
 
-  static String _readyKey(String device) => 'update_ready_told_$device';
+  static String _newsKey(String device) => 'update_news_seen_$device';
 
-  Future<bool> readyIsNews(String device, NextTop next) async =>
-      (await SharedPreferences.getInstance()).getString(_readyKey(device)) != '${next.branch} ${next.commit}';
+  Future<bool> newsSeen(String device, String seen) async => (await SharedPreferences.getInstance()).getString(_newsKey(device)) == seen;
 
-  Future<void> readyTold(String device, NextTop next) async =>
-      (await SharedPreferences.getInstance()).setString(_readyKey(device), '${next.branch} ${next.commit}');
+  Future<void> sawNews(String device, String seen) async => (await SharedPreferences.getInstance()).setString(_newsKey(device), seen);
 
-  /// installed, or called off: the same one may be got ready again
-  Future<void> forgetReady(String device) async => (await SharedPreferences.getInstance()).remove(_readyKey(device));
+  Future<void> forgetNews(String device) async => (await SharedPreferences.getInstance()).remove(_newsKey(device));
 
   /// opened again (tests)
   void forgetLater() {

@@ -108,7 +108,18 @@ class T {
           'minutes. Don\'t drive until it\'s done.');
   static String get updateNextBootHow => _t('車機會在背景下載新版，並於下載完成後的下一次重新開機進行系統更新。',
       'The device downloads it in the background, and updates with its next restart after that.');
-  static String updateOnItsWay(String version) => _t('車機正在背景下載 $version，可以照常開車。', 'The device is getting $version in the background. Drive as ever.');
+  // one line below the live view and the pages, as long as it's so
+  static String _at(int? percent) => percent == null ? '' : _t('（$percent%）', ' ($percent%)');
+  static String newsGetting(String top, int? percent) =>
+      _t('車機正在背景下載 $top${_at(percent)}，可以照常開車。', 'The device is getting $top${_at(percent)}. Drive as ever.');
+  static String newsPreparing(String top, int? percent) =>
+      _t('車機正在準備 $top${_at(percent)}，可以照常開車。', 'The device is getting $top ready${_at(percent)}. Drive as ever.');
+  static String newsOffline(String top) => _t('$top 等待網路，連上後會自動繼續下載。', '$top waits for the internet, and goes on by itself then.');
+  static String newsAsk(String top) => _t('$top 也要更新系統，請點這裡確認要不要用現在的網路下載。', '$top takes another system too: tap to say which connection to use.');
+  static String newsSpace(String top) => _t('車機空間不足，$top 還不能下載。', 'Not enough space on the device for $top.');
+  static String newsReady(String top) => _t('$top 下載完成，車機將於下次啟動時進行系統更新。', '$top is downloaded: the device updates with its next start.');
+  static String newsRestarting(String top) => _t('車機即將重開機，更新到 $top。', 'The device is about to restart, with $top.');
+  static String newsFailed(String top, String? why) => why == null ? _t('$top 更新失敗，請到「更新」頁再試一次。', '$top: the update failed, try again on its page.') : '$top：$why';
   static String nextTitle(String version) => _t('正在更新到 $version', 'Updating to $version');
   static String nextState(String state, int? percent) {
     final done = percent == null ? '' : ' $percent%';
@@ -123,10 +134,7 @@ class T {
   static String get nextNoSpace => _t('車機空間不足，要留 2 GB。請刪除一些行程，空出來就會自動繼續。',
       'Not enough space on the device: 2 GB have to stay free. Delete some drives, it goes on by itself then.');
   static String get nextGoesOn => _t('可以離開這一頁，也可以照常開車。', 'You can leave this page, and drive as ever.');
-  static String get nextReadyTitle => _t('下載完成', 'Downloaded');
-  static String get nextReadyHow => _t('車機將於下次啟動時進行系統更新。', 'The device updates with its next start.');
   static String get nextReady => _t('下載完成，車機將於下次啟動時進行系統更新。', 'Downloaded: the device updates with its next start.');
-  static String nextReadyNews(String version) => _t('$version 下載完成，車機將於下次啟動時進行系統更新。', '$version is downloaded: the device updates with its next start.');
   static String nextAsk(int bytes) {
     final size = '${(bytes / 1e9).toStringAsFixed(1)} GB';
     return _t('這一版也要更新車機的系統（AGNOS），還要下載約 $size。現在用的是手機熱點或行動網路，要用它下載嗎？不要的話，會等到連上 Wi-Fi。',

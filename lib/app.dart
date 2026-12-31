@@ -16,12 +16,12 @@ import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/services/next_watch.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
-import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/pairing.dart' show ensurePaired, isNoPairingNews, noPairingTold;
 import 'package:opview/top/ui/share_destination.dart';
+import 'package:opview/top/ui/update_bar.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
@@ -76,7 +76,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Duration _offerAgain = Duration.zero;
   Timer? _aloneTimer;
   int _alone = 0; // looks in a row without a device
-  late final _nextWatch = NextWatch(_lookAtNext, _tellReady); // while connected to a TOP
+  late final _nextWatch = NextWatch(_lookAtNext); // while connected to a TOP
   bool _nextWatched = false;
   Timer? _parkTimer; // while it's in P with the car on
   bool _drove = false; // the last thing seen of the car: a connection lost on the road isn't a parked car
@@ -222,17 +222,17 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   /// with the car on it needs nothing more from the driver: the live view stays
   Future<void> _getReady(DeviceApi api, TopUpdate update) async {
     _offerAgain = _offerRetry; // refused, or it comes to need something: a yes to the hotspot, space
-    String said;
     try {
-      await api.updateWithNextBoot(update.branch, update.commit);
-      said = T.updateOnItsWay(update.name);
-      if (_nextWatched) _nextWatch.start();
+      await _nextWatch.asked(api.deviceKey, await api.updateWithNextBoot(update.branch, update.commit), update.name);
+      if (!_nextWatched) _nextWatch.stop(); // disconnected meanwhile
     } on ApiException catch (e) {
-      said = e.status == 0 ? T.networkError : e.message;
+      await _nextWatch.refused(UpdateNews(
+          device: api.deviceKey,
+          id: '${update.branch} ${update.commit}',
+          name: update.name,
+          kind: News.failed,
+          why: e.status == 0 ? T.networkError : e.message));
     }
-    final context = _navigatorKey.currentContext;
-    if (!mounted || context == null || !context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(said)));
   }
 
   void _watchNext() {
@@ -255,15 +255,10 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     }
   }
 
-  /// in P, or with the car off, as a question; on the road below the live view
-  Future<void> _tellReady(String device, NextTop next) async {
-    final context = _navigatorKey.currentContext;
-    if (!mounted || context == null || !context.mounted || updatePromptOpen || _inDevicePage) return; // later
-    if (_askable) {
-      await tellReady(context, device, next, stillWanted: () => _askable);
-    } else if (_driving) {
-      _sayOnce(T.nextReadyNews(next.name), () => UpdatePrompts.instance.readyTold(device, next));
-    }
+  /// how that goes was tapped: said, and more of it there
+  void _tapNews() {
+    _nextWatch.dismiss();
+    unawaited(_openDevicePage(update: true));
   }
 
   /// the live view shows a car that's on (just connected it counts as live too, before anything came)
@@ -351,7 +346,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _menuTimer?.cancel();
     _aloneTimer?.cancel();
     _parkTimer?.cancel();
-    _nextWatch.stop();
+    _nextWatch.dispose();
     _shareReceiver.stop();
     reminderChannel.setMethodCallHandler(null);
     Reminders.instance.removeListener(_tellToStay);
@@ -434,11 +429,12 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   /// drives & settings: the live view is paused meanwhile (bandwidth for videos and downloads). They also turn upright
   /// with the phone (portrait layouts), the live view is landscape again after them
-  Future<void> _openDevicePage() => _openPage(() => DevicePage(
+  Future<void> _openDevicePage({bool update = false}) => _openPage(() => DevicePage(
         host: _connectionManager.knownHost,
         language: _language,
         onHostChanged: _connectionManager.setManualHost,
         app: widget.app,
+        update: update,
       ));
 
   Future<void> _openPage(Widget Function() page) async {
@@ -487,6 +483,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
                       TopControls(uiState: _uiState, host: () => _connectionManager.knownHost, language: _language),
                 ),
               ),
+              Positioned.fill(child: HudUpdateBar(uiState: _uiState, watch: _nextWatch, onTap: _tapNews)),
               ListenableBuilder(
                 listenable: _uiState,
                 builder: (context, _) {

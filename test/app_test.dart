@@ -12,7 +12,6 @@ import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/transport.dart' show TransportState;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/device_identity.dart' show resolver;
-import 'package:opview/top/api/update_status.dart' show NextTop;
 import 'package:opview/top/l10n.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/onroad/freeway.dart';
@@ -27,6 +26,7 @@ import 'package:opview/top/services/topview_releases.dart';
 import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
+import 'package:opview/top/ui/update_bar.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_connection.dart';
@@ -564,91 +564,77 @@ void main() {
           await _settle(tester);
           expect(asked.last, startsWith('POST /api/update/later {"branch":"TOP1002","commit":"1a2b3c4"'));
           expect(find.byType(UpdatePage), findsNothing);
-          expect(find.text(T.updateOnItsWay('TOP 1.0.0.2')), findsOneWidget);
+          expect(find.text(T.newsGetting('TOP 1.0.0.2', null)), findsOneWidget);
           expect(transport.connects.length, 1); // never left
         });
       });
 
-      group('downloaded', () {
-        final bar = find.widgetWithText(SnackBar, T.nextReadyNews('TOP 1.0.0.2'));
-        final window = find.widgetWithText(AlertDialog, T.nextReadyHow);
+      void lose() => transport
+        ..failure = Exception('gone')
+        ..states.add(TransportState.failed);
 
-        testWidgets('while driving: said below the live view, once', (tester) async {
+      group('how it goes', () {
+        Finder bar(String text) => find.widgetWithText(UpdateBar, text);
+        final any = find.byType(UpdateBar);
+
+        testWidgets('one line at the bottom, on the road too. It stays, tapped: gone, and the update\'s page', (tester) async {
           await drive(tester, () async {
             await gear(tester, 'park');
             await pass(tester, 3);
             await tester.tap(find.text(T.updateNow));
             await _settle(tester);
+            expect(bar(T.newsGetting('TOP 1.0.0.2', null)), findsOneWidget);
             await gear(tester, 'drive', speed: 20);
-            await pass(tester, 40);
-            expect(bar, findsNothing);
+            next = {...getting('downloading'), 'percent': 45};
+            await pass(tester, 6);
+            expect(bar(T.newsGetting('TOP 1.0.0.2', 45)), findsOneWidget);
             next = getting('waiting', ready: true);
-            await pass(tester, 16);
-            expect(bar, findsOneWidget);
-            expect(window, findsNothing);
-            await pass(tester, 60);
-            expect(bar, findsNothing);
-            await gear(tester, 'park');
-            await pass(tester, 30);
-            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
-            // nothing more to ask it
+            await pass(tester, 6);
+            final ready = bar(T.newsReady('TOP 1.0.0.2'));
+            expect(ready, findsOneWidget);
+            expect(any, findsOneWidget); // in the place of the last one
             final before = asked.length;
-            await gear(tester, 'drive', speed: 20);
-            await pass(tester, 60);
-            expect(asked.length, before);
-          });
-        });
-
-        testWidgets('in P: a window, once. Moved off with it open: said on the road', (tester) async {
-          next = getting('waiting', ready: true); // on an earlier drive
-          await drive(tester, () async {
+            await pass(tester, 120);
             await gear(tester, 'park');
-            await pass(tester, 8);
-            expect(window, findsOneWidget);
-            expect(find.widgetWithText(AlertDialog, 'TOP 1.0.0.2'), findsOneWidget);
-            expect(question, findsNothing);
-            await gear(tester, 'drive', speed: 20);
-            expect(window, findsNothing);
-            await pass(tester, 16);
-            expect(bar, findsOneWidget);
-          });
-          UpdatePrompts.instance.forgetLater();
-          transport = FakeTransport();
-          await drive(tester, () async {
-            await gear(tester, 'park');
-            await pass(tester, 8);
-            await tester.tap(find.widgetWithText(FilledButton, T.ok));
+            await pass(tester, 5);
+            expect(ready, findsOneWidget);
+            expect(asked.skip(before).where((a) => !a.startsWith('GET')), isEmpty);
+            expect(find.byType(AlertDialog), findsNothing);
+            await tester.tap(ready);
             await _settle(tester);
-            expect(window, findsNothing);
-            await pass(tester, 40);
-            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
-          });
-        });
-
-        testWidgets('closed by a tap beside it: that will do', (tester) async {
-          next = getting('waiting', ready: true);
-          await drive(tester, () async {
-            await gear(tester, 'park');
-            await pass(tester, 8);
-            expect(window, findsOneWidget);
-            await tester.tapAt(const Offset(5, 380));
+            expect(tester.widget<DevicePage>(page).update, isTrue);
+            await tester.tap(find.byTooltip(T.back).first);
             await _settle(tester);
-            expect(window, findsNothing);
-            await pass(tester, 60);
-            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
+            await pass(tester, 20);
+            expect(any, findsNothing);
           });
         });
 
-        testWidgets('installed: the next one is said again', (tester) async {
+        testWidgets('not over openpilot\'s alert, and without the device only that it is ready', (tester) async {
+          next = getting('downloading');
           await drive(tester, () async {
-            const one = NextTop(branch: 'TOP1002', commit: '1a2b3c4');
-            for (final device in ['abc123', 'another']) {
-              await UpdatePrompts.instance.readyTold(device, one);
+            await gear(tester, 'drive', speed: 20);
+            await pass(tester, 5);
+            expect(any, findsOneWidget);
+            transport.data.add('{"type": "selfdriveState", "data": {"enabled": true, "alertSize": "small", "alertText1": "Hands"}}{"type": "modelV2", "data": {}}');
+            await _settle(tester);
+            expect(any, findsNothing);
+            await gear(tester, 'drive', speed: 20);
+            expect(any, findsOneWidget);
+            lose();
+            await _settle(tester);
+            expect(any, findsNothing);
+            transport.failure = null;
+            next = getting('waiting', ready: true);
+            for (var i = 0; i < 60 && !state.isConnected; i++) {
+              await pass(tester, 1);
             }
             await gear(tester, 'drive', speed: 20);
-            await pass(tester, 8);
-            expect(await UpdatePrompts.instance.readyIsNews('abc123', one), isTrue);
-            expect(await UpdatePrompts.instance.readyIsNews('another', one), isFalse); // that one's own
+            await pass(tester, 6);
+            expect(bar(T.newsReady('TOP 1.0.0.2')), findsOneWidget);
+            lose(); // the car off
+            await _settle(tester);
+            expect(bar(T.newsReady('TOP 1.0.0.2')), findsOneWidget);
           });
         });
       });
@@ -683,10 +669,6 @@ void main() {
           expect(question, findsNothing);
         });
       });
-
-      void lose() => transport
-        ..failure = Exception('gone')
-        ..states.add(TransportState.failed);
 
       testWidgets('its connection lost with the question open: gone, it may be on the road by then', (tester) async {
         await drive(tester, () async {
@@ -768,7 +750,7 @@ void main() {
           refuses = (409, {'error': 'Not this one', 'code': 'update_gone'});
           await tester.tap(find.text(T.updateNow));
           await _settle(tester);
-          expect(find.text('Not this one'), findsOneWidget);
+          expect(find.text(T.newsFailed('TOP 1.0.0.2', 'Not this one')), findsOneWidget);
           expect(find.byType(UpdatePage), findsNothing);
           expect(question, findsNothing);
         });

@@ -21,6 +21,7 @@ import 'package:opview/top/onroad/stop_go.dart';
 import 'package:opview/top/onroad/top_controls.dart';
 import 'package:opview/top/onroad/top_state.dart' show topClock;
 import 'package:opview/top/services/device_files.dart';
+import 'package:opview/top/services/next_watch.dart';
 import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/services/phone_key.dart';
 import 'package:opview/top/services/settings_backup.dart';
@@ -29,12 +30,19 @@ import 'package:opview/top/ui/backup_page.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/files_page.dart';
 import 'package:opview/top/ui/home_view.dart';
+import 'package:opview/top/ui/update_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../app_fonts.dart';
 import '../home_device.dart';
 import 'mock_ui_state.dart';
 
 // screen configs: name -> (width, height, pixel ratio) — landscape only (app locks to landscape)
+const _news = {
+  'update_getting': UpdateNews(device: '', id: '', name: 'TOP 1.0.0.3', kind: News.getting, percent: 45),
+  'update_ready': UpdateNews(device: '', id: '', name: 'TOP 1.0.0.3', kind: News.ready),
+  'update_ready_freeway': UpdateNews(device: '', id: '', name: 'TOP 1.0.0.3', kind: News.ready),
+};
+
 const _screens = {
   'phone':    (844.0, 390.0, 3.0),
   'tablet':   (1024.0, 768.0, 2.0),
@@ -50,6 +58,9 @@ final _scenarios = {
   'speed_drop': () => MockDevice(
       freeway: true, notice: const FreewayNotice(FreewayNoticeKind.drop, FreewayItem('jam', distance: 1200, length: 6100, speed: 25))),
   'parked': () => MockDevice(engaged: false, parked: true),
+  'update_getting': () => MockDevice(),
+  'update_ready': () => MockDevice(),
+  'update_ready_freeway': () => MockDevice(freeway: true),
   // standing at a light: how long, then when to go
   'stopped': () => MockDevice(speed: 0, engaged: false, turning: true),
   'lead_moved': () => MockDevice(speed: 0, engaged: false, told: Reminder.leadMoved),
@@ -130,6 +141,10 @@ void main() {
         var now = 1000.0;
         topClock = () => now;
         final device = createDevice();
+        T.device = 'C3';
+        final watch = NextWatch(() async => null), news = _news[scenarioName];
+        addTearDown(watch.dispose);
+        if (news != null) await watch.refused(news);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -151,6 +166,7 @@ void main() {
                         noVideo: Image(image: _road, fit: BoxFit.cover),
                       ),
                       TopControls(uiState: device.state, host: () => null, language: 'zh-TW'),
+                      HudUpdateBar(uiState: device.state, watch: watch, onTap: () {}),
                     ],
                   ),
                 ),
@@ -174,6 +190,7 @@ void main() {
         // each text in the app's font: in any other it would be squares here, and the phone's own font there
         for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
           final reason = '"${text.text.toPlainText()}" is not in the app\'s font';
+          if (text.text.style?.fontFamily == 'MaterialIcons') continue; // the update's line
           expect(text.text.style?.fontFamily, topFont, reason: reason);
           expect(text.text.style?.fontFamilyFallback, topFontFallback, reason: reason);
         }
@@ -222,6 +239,11 @@ final _pages = <String, Future<void> Function(WidgetTester tester, HomeDevice de
     final state = tester.widget<HomeView>(find.byType(HomeView)).state;
     await state.load();
     _open(tester, RestorePage(state: state, backup: backup));
+  },
+  'home_update_ready': (tester, device) async {
+    device.next = {'branch': 'TOP1003', 'commit': '1a2b3c4', 'version': '1.0.0.3 DEV.', 'state': 'waiting', 'ready': true};
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 100));
   },
   'update': (tester, device) async => tester.tap(find.text(T.updateTab)),
 };

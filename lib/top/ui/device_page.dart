@@ -17,6 +17,7 @@ import 'package:opview/top/ui/nav_view.dart';
 import 'package:opview/top/ui/orientation.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/routes_view.dart';
+import 'package:opview/top/ui/update_bar.dart';
 import 'package:opview/top/ui/update_page.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
@@ -36,8 +37,11 @@ class DevicePage extends StatefulWidget {
   /// topview's version
   final String app;
 
+  /// opened at the update's tab
+  final bool update;
+
   const DevicePage(
-      {super.key, this.host, required this.language, this.onHostChanged, this.connectedApi, this.app = appVersionNumber});
+      {super.key, this.host, required this.language, this.onHostChanged, this.connectedApi, this.app = appVersionNumber, this.update = false});
 
   @override
   State<DevicePage> createState() => _DevicePageState();
@@ -49,7 +53,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   _Phase _phase = _Phase.needHost;
   String _error = '';
   DeviceState? _state; // while it's ready
-  _Tab _tab = _Tab.settings;
+  late _Tab _tab = widget.update ? _Tab.update : _Tab.settings;
   int _run = 0; // another one once the device has another TOP: the other tabs are loaded anew
   bool _updateOpened = false; // its tab is there from then on
   (int, TopUpdate?) _update = (0, null); // the driver said yes to one: started on the update's tab
@@ -95,7 +99,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _watch.stop();
+    _watch.dispose();
     _state?.dispose();
     _api?.close();
     _ipController.dispose();
@@ -143,8 +147,8 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   /// nothing else is open over it
   bool get _onTop => mounted && (ModalRoute.of(context)?.isCurrent == true || updatePromptOpen);
 
-  /// a TOP that's downloaded: said on the other tabs too
-  late final _watch = NextWatch(_lookAtNext, _tellReady);
+  /// a TOP that's got ready while driving: how it goes, on the other tabs too
+  late final _watch = NextWatch(_lookAtNext);
 
   /// by itself: the pairing code is only sent to the one that proved to be it (DeviceState.refresh)
   Future<(String, UpdateStatus)?> _lookAtNext() async {
@@ -152,13 +156,6 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     if (api == null || !api.hasUpdateApi) return null;
     await api.check();
     return api.proven || api.codeHeader.isEmpty ? (api.deviceKey, await api.updateStatus()) : null;
-  }
-
-  Future<void> _tellReady(String device, NextTop next) async {
-    final api = _api;
-    // the update's tab says so itself. Not over a drive, or another question: later
-    if (!_onTop || updatePromptOpen || _phase != _Phase.ready || _tab == _Tab.drives || _tab == _Tab.update) return;
-    await tellReady(context, device, next, stillWanted: () => mounted && _phase == _Phase.ready && _api == api);
   }
 
   /// a newer TOP first, then a newer topview. Whichever tab it is by then, but not over a drive that's being watched, or anything
@@ -404,6 +401,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         children: [
           top,
           Expanded(child: pages),
+          _news(tab),
           NavigationBar(
             selectedIndex: index,
             onDestinationSelected: (i) => _show(tabs[i].$1),
@@ -429,10 +427,28 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
           ],
         ),
         const VerticalDivider(width: 1),
-        Expanded(child: Column(children: [top, Expanded(child: pages)])),
+        Expanded(child: Column(children: [top, Expanded(child: pages), _news(tab)])),
       ],
     );
   }
+
+  /// the update's tab says it itself
+  Widget _news(_Tab tab) => ListenableBuilder(
+        listenable: _watch,
+        builder: (context, _) {
+          final news = _watch.news;
+          if (news == null || tab == _Tab.update) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+            child: UpdateBar(
+                news: news,
+                onTap: () {
+                  _watch.dismiss();
+                  _show(_Tab.update);
+                }),
+          );
+        },
+      );
 
   /// as on the first tab
   Widget _carState(DeviceState state) => ListenableBuilder(

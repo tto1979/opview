@@ -69,7 +69,7 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   final update = status.offer;
   // with the car on it takes offline mode
   final next = status.next;
-  if (next != null && (next.ask || next.error == 'space')) return await _askNext(context, api, next, stillWanted: stillWanted);
+  if (next != null && next.ask) return await _askMetered(context, api, next, stillWanted: stillWanted);
   if (update != null && next != null && next.isFor(update)) return next.ready; // else it's on its way
   final how = old || update == null ? _How.onDevice : _howOn(status, update, api);
   final id = update == null ? '' : (how == _How.carOff ? '${update.id} once the car is off' : update.id);
@@ -97,18 +97,15 @@ Future<bool> offerUpdate(BuildContext context, DeviceApi api,
   return true;
 }
 
-/// what the one that's got ready waits for: a yes to its AGNOS over a hotspot ("Wait": asked again when the app is next opened, it may
-/// never see a Wi-Fi), or space, which is only said
-Future<bool> _askNext(BuildContext context, DeviceApi api, NextTop next, {bool Function()? stillWanted}) async {
-  final id = 'top ${next.branch} ${next.commit} ${next.ask ? 'metered' : 'space'}';
+/// the AGNOS of the one that's got ready, over a hotspot. "Wait": asked again when the app is next opened, it may never see a Wi-Fi
+Future<bool> _askMetered(BuildContext context, DeviceApi api, NextTop next, {bool Function()? stillWanted}) async {
+  final id = 'top ${next.branch} ${next.commit} metered';
   do {
     await _turn();
     if (!await UpdatePrompts.instance.wants(id)) return true;
   } while (_open != null);
   if (!context.mounted || stillWanted?.call() == false) return false;
-  final answer = next.ask
-      ? await _ask(context, title: T.updateFound, head: next.name, body: [T.nextAsk(next.bytes ?? 0)], yes: T.nextUseThis, no: T.nextWait)
-      : await _ask(context, title: T.update, head: next.name, body: [T.nextNoSpace], yes: null, no: T.ok);
+  final answer = await _ask(context, title: T.updateFound, head: next.name, body: [T.nextAsk(next.bytes ?? 0)], yes: T.nextUseThis, no: T.nextWait);
   if (answer != null) UpdatePrompts.instance.later(id);
   if (answer != _Answer.now) return true;
   try {
@@ -117,13 +114,6 @@ Future<bool> _askNext(BuildContext context, DeviceApi api, NextTop next, {bool F
     // the update page shows how it is
   }
   return true;
-}
-
-/// it's downloaded, and there with the next boot: only said. [stillWanted] as it's closed: by the driver, however that was (a tap beside
-/// it too). Else by the car that moved off, or another page: said another time
-Future<void> tellReady(BuildContext context, String device, NextTop next, {required bool Function() stillWanted}) async {
-  final answer = await _ask(context, title: T.nextReadyTitle, head: next.name, body: [T.nextReadyHow], yes: null, no: T.ok);
-  if (answer != null || stillWanted()) await UpdatePrompts.instance.readyTold(device, next);
 }
 
 /// there's an APK to open, on iOS only the page

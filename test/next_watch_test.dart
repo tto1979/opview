@@ -1,23 +1,29 @@
-// a TOP that's got ready while driving, followed until it's there and that was said (lib/top/services/next_watch.dart)
+// how the TOP goes that's got ready while driving: what's said, until when (lib/top/services/next_watch.dart)
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
+import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/next_watch.dart';
-import 'package:opview/top/services/update_prompts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef _Said = (String, UpdateStatus);
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    T.zh = true;
+    SharedPreferences.setMockInitialValues({});
+  });
+  tearDown(() => T.zh = false);
 
-  _Said says({bool? ready}) =>
-      ('abc123', UpdateStatus(hasNext: true, next: ready == null ? null : NextTop(branch: 'TOP1003', commit: '1a2b3c4', ready: ready)));
+  NextTop next(String state, {bool ready = false, int? percent, bool ask = false, String error = '', String version = '1.0.0.3 DEV.'}) =>
+      NextTop(branch: 'TOP1003', commit: '1a2b3c4', version: version, state: state, ready: ready, percent: percent, ask: ask, error: error);
+  _Said says(NextTop? next, {String failed = '', String device = 'abc123'}) => (device, UpdateStatus(hasNext: true, next: next, failed: failed));
 
   late int now; // s
   late List<int> looks;
-  late List<String> told;
+  late Future<_Said?> Function() device;
+  late NextWatch watch;
 
   Future<void> pass(WidgetTester tester, int seconds) async {
     for (var i = 0; i < seconds; i++) {
@@ -26,71 +32,152 @@ void main() {
     }
   }
 
-  NextWatch watching(Future<_Said?> Function(int look) look, {bool Function()? canSay}) {
+  void open() {
     now = 0;
     looks = [];
-    told = [];
-    final watch = NextWatch(() {
+    watch = NextWatch(() {
       looks.add(now);
-      return look(looks.length);
-    }, (device, next) async {
-      if (canSay?.call() == false) return;
-      told.add('$device ${next.branch}');
-      await UpdatePrompts.instance.readyTold(device, next);
-    });
-    watch.start();
-    addTearDown(watch.stop);
-    return watch;
+      return device();
+    })
+      ..start();
+    addTearDown(watch.dispose);
   }
 
-  testWidgets('until it is ready, and said once', (tester) async {
-    final watch = watching((look) async => says(ready: look > 3));
+  testWidgets('each state in the place of the one before, until it is ready. That stays', (tester) async {
+    device = () async => says(next('waiting', version: ''));
+    open();
+    expect(watch.news, isNull);
+    for (final (now, text) in [
+      (next('waiting', version: ''), '車機正在背景下載 TOP1003，可以照常開車。'),
+      (next('downloading', percent: 45), '車機正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'),
+      (next('waiting'), '車機正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'), // between two steps
+      (next('preparing', percent: 60), '車機正在準備 TOP 1.0.0.3（60%），可以照常開車。'),
+      (next('waiting', ask: true), 'TOP 1.0.0.3 也要更新系統，請點這裡確認要不要用現在的網路下載。'),
+      (next('waiting', error: 'space'), '車機空間不足，TOP 1.0.0.3 還不能下載。'),
+      (next('waiting', ready: true), 'TOP 1.0.0.3 下載完成，車機將於下次啟動時進行系統更新。'),
+    ]) {
+      device = () async => says(now);
+      await pass(tester, 6);
+      expect(watch.news?.text, text);
+    }
+    final asked = looks.length;
     await pass(tester, 300);
-    expect(looks, [5, 20, 35, 50]);
-    expect(told, ['abc123 TOP1003']);
-    watch.start(); // connected again
-    await pass(tester, 300);
-    expect((looks.length, told.length), (5, 1));
+    expect(looks.length, asked); // nothing more to ask it
+    expect(watch.news?.kind, News.ready);
+    watch.stop(); // disconnected
+    expect(watch.news?.kind, News.ready);
+    // installed
+    device = () async => says(null);
+    watch.start();
+    await pass(tester, 5);
+    expect(watch.news, isNull);
   });
 
-  testWidgets('when it can\'t be said now: later', (tester) async {
-    var can = false;
-    watching((_) async => says(ready: true), canSay: () => can);
-    await pass(tester, 60);
-    expect(told, isEmpty);
-    can = true;
-    await pass(tester, 15);
-    expect(told, hasLength(1));
+  testWidgets('without the internet for a while: said so', (tester) async {
+    device = () async => says(next('waiting'));
+    open();
+    await pass(tester, 8);
+    expect(watch.news?.kind, News.getting);
+    await pass(tester, 10);
+    expect(watch.news?.text, 'TOP 1.0.0.3 等待網路，連上後會自動繼續下載。');
   });
 
-  testWidgets('the device can\'t be asked yet, or is away: tried again', (tester) async {
-    watching((look) async => look < 3 ? null : says(ready: true));
+  testWidgets('tapped away: gone, also when it is opened again, until there is something else', (tester) async {
+    device = () async => says(next('downloading', percent: 5));
+    open();
+    await pass(tester, 5);
+    watch.dismiss();
+    expect(watch.news, isNull);
+    for (final state in ['downloading', 'preparing']) {
+      device = () async => says(next(state, percent: 50));
+      await pass(tester, 20);
+      expect(watch.news, isNull, reason: state);
+    }
+    device = () async => says(next('waiting', ready: true));
+    await pass(tester, 6);
+    expect(watch.news?.kind, News.ready);
+    watch.dismiss();
+    await pass(tester, 1);
+    open();
+    await pass(tester, 10);
+    expect(watch.news, isNull);
+    // another device's own
+    device = () async => says(next('waiting', ready: true), device: 'another');
+    open();
+    await pass(tester, 5);
+    expect(watch.news?.kind, News.ready);
+    // installed, and then the same one again
+    device = () async => says(null);
+    open();
+    await pass(tester, 5);
+    device = () async => says(next('waiting', ready: true));
+    open();
+    await pass(tester, 5);
+    expect(watch.news?.kind, News.ready);
+  });
+
+  testWidgets('tapped away on another page: gone here too', (tester) async {
+    device = () async => says(next('waiting', ready: true));
+    open();
+    await pass(tester, 5);
+    final here = watch;
+    open();
+    await pass(tester, 5);
+    watch.dismiss();
+    await tester.pump();
+    expect(here.news?.kind, News.ready);
+    here.start();
+    await tester.pump();
+    expect(here.news, isNull);
+  });
+
+  testWidgets('just asked for: said at once. Refused, or failed: why, each time', (tester) async {
+    device = () async => says(null);
+    open();
+    await watch.asked('abc123', says(next('waiting', version: '')).$2, 'TOP 1.0.0.3');
+    expect(watch.news?.text, '車機正在背景下載 TOP 1.0.0.3，可以照常開車。');
+    device = () async => says(null, failed: 'update_gone');
+    await pass(tester, 5);
+    expect(watch.news?.text, 'TOP 1.0.0.3：這一版已經不是最新的，請再檢查一次。');
+    watch.start();
+    await pass(tester, 30);
+    expect(watch.news?.kind, News.failed); // until it's seen
+    for (var i = 0; i < 2; i++) {
+      watch.dismiss();
+      await tester.pump();
+      expect(watch.news, isNull);
+      await watch.refused(const UpdateNews(device: 'abc123', id: 'TOP1003 1a2b3c4', name: 'TOP 1.0.0.3', kind: News.failed, why: '不行'));
+      expect(watch.news?.text, 'TOP 1.0.0.3：不行');
+    }
+    expect(const UpdateNews(device: '', id: '', name: 'TOP 1.0.0.3', kind: News.failed).text, 'TOP 1.0.0.3 更新失敗，請到「更新」頁再試一次。');
+  });
+
+  testWidgets('it can\'t be asked yet, is away, or something else goes wrong: tried again', (tester) async {
+    device = () async => looks.length < 3 ? null : says(next('waiting', ready: true));
+    open();
     await pass(tester, 300);
-    expect(looks, [5, 65, 125]);
-    expect(told, hasLength(1));
-    final watch = watching((look) async => look < 3 ? throw ApiException(0, 'timeout') : says(ready: false));
-    await pass(tester, 51);
-    expect(looks, [5, 20, 35, 50]);
+    expect(looks, [2, 62, 122]);
+    device = () async => looks.length < 3 ? throw ApiException(0, 'timeout') : says(next('downloading'));
+    open();
+    await pass(tester, 13);
+    expect(looks, [2, 7, 12]);
+    expect(watch.news?.kind, News.getting);
     watch.stop();
     await pass(tester, 60);
-    expect(looks, hasLength(4));
-  });
-
-  testWidgets('something else goes wrong, looking or saying it: it goes on', (tester) async {
-    var broken = true;
-    watching((look) async => look == 1 ? throw StateError('x') : says(ready: true), canSay: () => broken ? throw StateError('y') : true);
+    expect(looks, hasLength(3));
+    device = () async => looks.length < 2 ? throw StateError('x') : says(next('waiting', ready: true));
+    open();
     await pass(tester, 70);
-    expect((looks.length, told.length), (2, 0));
-    broken = false;
-    await pass(tester, 60);
-    expect(told, hasLength(1));
+    expect(watch.news?.kind, News.ready);
   });
 
   testWidgets('nothing on its way, or refused: not asked again', (tester) async {
-    for (final answer in [() async => says(), () async => throw ApiException(401, 'x', code: 'unpaired')]) {
-      watching((_) => answer());
+    for (final answer in [() async => says(null), () async => throw ApiException(401, 'x', code: 'unpaired')]) {
+      device = answer;
+      open();
       await pass(tester, 300);
-      expect(looks, [5]);
+      expect(looks, [2]);
+      expect(watch.news, isNull);
     }
   });
 }
