@@ -144,7 +144,10 @@ void main() {
         T.device = 'C3';
         final watch = NextWatch(() async => null), news = _news[scenarioName];
         addTearDown(watch.dispose);
-        if (news != null) await watch.refused(news);
+        if (news != null) {
+          SharedPreferences.setMockInitialValues({});
+          await watch.refused(news);
+        }
 
         await tester.pumpWidget(
           MaterialApp(
