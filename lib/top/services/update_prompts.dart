@@ -34,16 +34,19 @@ class UpdatePrompts {
     await prefs.setStringList(_key, skipped.length > _kept ? skipped.sublist(skipped.length - _kept) : skipped);
   }
 
-  // the one that's got ready while driving: said once when it is, however often the app is opened until the next boot
+  // the one that's got ready while driving: said once when it is, for each device (DeviceApi.deviceKey), however often the app is opened
+  // until its next boot
 
-  static const _readyKey = 'update_ready_told';
+  static String _readyKey(String device) => 'update_ready_told_$device';
 
-  Future<bool> readyIsNews(NextTop next) async => (await SharedPreferences.getInstance()).getString(_readyKey) != '${next.branch} ${next.commit}';
+  Future<bool> readyIsNews(String device, NextTop next) async =>
+      (await SharedPreferences.getInstance()).getString(_readyKey(device)) != '${next.branch} ${next.commit}';
 
-  Future<void> readyTold(NextTop next) async => (await SharedPreferences.getInstance()).setString(_readyKey, '${next.branch} ${next.commit}');
+  Future<void> readyTold(String device, NextTop next) async =>
+      (await SharedPreferences.getInstance()).setString(_readyKey(device), '${next.branch} ${next.commit}');
 
   /// installed, or called off: the same one may be got ready again
-  Future<void> forgetReady() async => (await SharedPreferences.getInstance()).remove(_readyKey);
+  Future<void> forgetReady(String device) async => (await SharedPreferences.getInstance()).remove(_readyKey(device));
 
   /// opened again (tests)
   void forgetLater() {

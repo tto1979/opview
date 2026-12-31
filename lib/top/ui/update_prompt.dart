@@ -119,10 +119,11 @@ Future<bool> _askNext(BuildContext context, DeviceApi api, NextTop next, {bool F
   return true;
 }
 
-/// it's downloaded, and there with the next boot: only said
-Future<void> tellReady(BuildContext context, NextTop next) async {
+/// it's downloaded, and there with the next boot: only said. [stillWanted] as it's closed: by the driver, however that was (a tap beside
+/// it too). Else by the car that moved off, or another page: said another time
+Future<void> tellReady(BuildContext context, String device, NextTop next, {required bool Function() stillWanted}) async {
   final answer = await _ask(context, title: T.nextReadyTitle, head: next.name, body: [T.nextReadyHow], yes: null, no: T.ok);
-  if (answer != null) await UpdatePrompts.instance.readyTold(next); // else it was closed by the car that moved off
+  if (answer != null || stillWanted()) await UpdatePrompts.instance.readyTold(device, next);
 }
 
 /// there's an APK to open, on iOS only the page

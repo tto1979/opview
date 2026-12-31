@@ -242,27 +242,27 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     there ? _nextWatch.start() : _nextWatch.stop();
   }
 
-  Future<UpdateStatus?> _lookAtNext() async {
+  Future<(String, UpdateStatus)?> _lookAtNext() async {
     final host = _connectionManager.knownHost;
     if (host == null) return null;
     final api = DeviceApi(host, language: _language);
     try {
       await api.connect();
       await api.loadPairing();
-      return api.token == null || !api.hasUpdateApi ? null : await api.updateStatus();
+      return api.token == null || !api.hasUpdateApi ? null : (api.deviceKey, await api.updateStatus());
     } finally {
       api.close();
     }
   }
 
   /// in P, or with the car off, as a question; on the road below the live view
-  Future<void> _tellReady(NextTop next) async {
+  Future<void> _tellReady(String device, NextTop next) async {
     final context = _navigatorKey.currentContext;
     if (!mounted || context == null || !context.mounted || updatePromptOpen || _inDevicePage) return; // later
     if (_askable) {
-      await tellReady(context, next);
+      await tellReady(context, device, next, stillWanted: () => _askable);
     } else if (_driving) {
-      _sayOnce(T.nextReadyNews(next.name), () => UpdatePrompts.instance.readyTold(next));
+      _sayOnce(T.nextReadyNews(next.name), () => UpdatePrompts.instance.readyTold(device, next));
     }
   }
 

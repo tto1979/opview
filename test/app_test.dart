@@ -625,12 +625,30 @@ void main() {
           });
         });
 
+        testWidgets('closed by a tap beside it: that will do', (tester) async {
+          next = getting('waiting', ready: true);
+          await drive(tester, () async {
+            await gear(tester, 'park');
+            await pass(tester, 8);
+            expect(window, findsOneWidget);
+            await tester.tapAt(const Offset(5, 380));
+            await _settle(tester);
+            expect(window, findsNothing);
+            await pass(tester, 60);
+            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
+          });
+        });
+
         testWidgets('installed: the next one is said again', (tester) async {
           await drive(tester, () async {
-            await UpdatePrompts.instance.readyTold(const NextTop(branch: 'TOP1002', commit: '1a2b3c4'));
+            const one = NextTop(branch: 'TOP1002', commit: '1a2b3c4');
+            for (final device in ['abc123', 'another']) {
+              await UpdatePrompts.instance.readyTold(device, one);
+            }
             await gear(tester, 'drive', speed: 20);
             await pass(tester, 8);
-            expect(await UpdatePrompts.instance.readyIsNews(const NextTop(branch: 'TOP1002', commit: '1a2b3c4')), isTrue);
+            expect(await UpdatePrompts.instance.readyIsNews('abc123', one), isTrue);
+            expect(await UpdatePrompts.instance.readyIsNews('another', one), isFalse); // that one's own
           });
         });
       });

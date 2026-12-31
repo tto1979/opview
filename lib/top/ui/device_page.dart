@@ -147,16 +147,18 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   late final _watch = NextWatch(_lookAtNext, _tellReady);
 
   /// by itself: the pairing code is only sent to the one that proved to be it (DeviceState.refresh)
-  Future<UpdateStatus?> _lookAtNext() async {
+  Future<(String, UpdateStatus)?> _lookAtNext() async {
     final api = _api;
     if (api == null || !api.hasUpdateApi) return null;
     await api.check();
-    return api.proven || api.codeHeader.isEmpty ? api.updateStatus() : null;
+    return api.proven || api.codeHeader.isEmpty ? (api.deviceKey, await api.updateStatus()) : null;
   }
 
-  Future<void> _tellReady(NextTop next) async {
+  Future<void> _tellReady(String device, NextTop next) async {
+    final api = _api;
     // the update's tab says so itself. Not over a drive, or another question: later
-    if (_onTop && !updatePromptOpen && _phase == _Phase.ready && _tab != _Tab.drives && _tab != _Tab.update) await tellReady(context, next);
+    if (!_onTop || updatePromptOpen || _phase != _Phase.ready || _tab == _Tab.drives || _tab == _Tab.update) return;
+    await tellReady(context, device, next, stillWanted: () => mounted && _phase == _Phase.ready && _api == api);
   }
 
   /// a newer TOP first, then a newer topview. Whichever tab it is by then, but not over a drive that's being watched, or anything

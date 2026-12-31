@@ -176,7 +176,7 @@ class _UpdateViewState extends State<UpdateView> {
     final had = _told?.commit ?? '';
     final next = status.next;
     if (next != null && _told?.next == null) widget.onNext?.call();
-    if (next != null && next.ready && widget.active) unawaited(UpdatePrompts.instance.readyTold(next)); // it says so itself
+    if (next != null && next.ready && widget.active) unawaited(UpdatePrompts.instance.readyTold(widget.api.deviceKey, next)); // it says so itself
     _told = status;
     unawaited(TopReleases.instance.remember(status));
     _missing = false;

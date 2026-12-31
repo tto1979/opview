@@ -253,12 +253,12 @@ void main() {
     device.next = next(true);
     await after(16);
     expect(window, findsOneWidget);
-    await tester.tap(find.text(T.ok));
+    await tester.tapAt(const Offset(5, 5)); // beside it
     await after(40);
     expect(window, findsNothing);
 
     await tester.pumpWidget(const SizedBox());
-    await UpdatePrompts.instance.forgetReady();
+    await UpdatePrompts.instance.forgetReady('abc123');
     await show(tester);
     await tester.tap(find.text(T.updateTab));
     await after(20);

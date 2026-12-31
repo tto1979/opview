@@ -7,13 +7,14 @@ import 'package:opview/top/services/update_prompts.dart';
 
 const _first = Duration(seconds: 5);
 const _again = Duration(seconds: 15);
+const _unknown = Duration(minutes: 1);
 
 class NextWatch {
-  /// the device, null when it isn't to be asked: no pairing code, or a TOP without updates from the phone
-  final Future<UpdateStatus?> Function() look;
+  /// the device (its deviceKey) and what it says, null when it can't be asked now: not found, or no pairing code for it (yet)
+  final Future<(String device, UpdateStatus status)?> Function() look;
 
   /// says it, if it can be said now, and has it kept once it was (UpdatePrompts.readyTold)
-  final Future<void> Function(NextTop next) tell;
+  final Future<void> Function(String device, NextTop next) tell;
 
   NextWatch(this.look, this.tell);
 
@@ -35,21 +36,26 @@ class NextWatch {
 
   Future<void> _look(int run) async {
     final prompts = UpdatePrompts.instance;
-    var goOn = true;
+    Duration? again = _again;
     try {
-      final status = await look();
+      final said = await look();
       if (run != _run) return;
-      final next = status?.next;
-      if (next == null) {
-        if (status != null) await prompts.forgetReady();
-        goOn = false;
-      } else if (next.ready) {
-        if (await prompts.readyIsNews(next) && run == _run) await tell(next);
-        goOn = await prompts.readyIsNews(next);
+      if (said == null) {
+        again = _unknown;
+      } else {
+        final (device, status) = said;
+        final next = status.next;
+        if (next == null) {
+          await prompts.forgetReady(device);
+          again = null;
+        } else if (next.ready) {
+          if (await prompts.readyIsNews(device, next) && run == _run) await tell(device, next);
+          if (!await prompts.readyIsNews(device, next)) again = null;
+        }
       }
     } on ApiException catch (e) {
-      goOn = e.status == 0; // else it has no such thing, or doesn't take the code
+      if (e.status != 0) again = null; // it has no such thing, or doesn't take the code
     }
-    if (goOn && run == _run) _timer = Timer(_again, () => _look(run));
+    if (again != null && run == _run) _timer = Timer(again, () => _look(run));
   }
 }
