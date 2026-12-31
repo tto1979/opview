@@ -76,6 +76,16 @@ void main() {
     expect(looks, hasLength(4));
   });
 
+  testWidgets('something else goes wrong, looking or saying it: it goes on', (tester) async {
+    var broken = true;
+    watching((look) async => look == 1 ? throw StateError('x') : says(ready: true), canSay: () => broken ? throw StateError('y') : true);
+    await pass(tester, 70);
+    expect((looks.length, told.length), (2, 0));
+    broken = false;
+    await pass(tester, 60);
+    expect(told, hasLength(1));
+  });
+
   testWidgets('nothing on its way, or refused: not asked again', (tester) async {
     for (final answer in [() async => says(), () async => throw ApiException(401, 'x', code: 'unpaired')]) {
       watching((_) => answer());

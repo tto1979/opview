@@ -1,6 +1,7 @@
 // a TOP that the device gets ready while driving: asked how it goes, until it's there and that was said
 
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/services/update_prompts.dart';
@@ -55,6 +56,9 @@ class NextWatch {
       }
     } on ApiException catch (e) {
       if (e.status != 0) again = null; // it has no such thing, or doesn't take the code
+    } catch (e) {
+      debugPrint('[opview] the update on its way: $e'); // the phone's own trouble: tried again
+      again = _unknown;
     }
     if (again != null && run == _run) _timer = Timer(again, () => _look(run));
   }
