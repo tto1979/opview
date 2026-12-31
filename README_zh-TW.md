@@ -169,6 +169,7 @@ API 規格：TOP 的 `top/system/opview_api/README.md`。
 │       │   ├── github.dart                # GitHub 上的分支和標籤
 │       │   ├── top_releases.dart          # 手機自己查 TOP 的新版
 │       │   ├── topview_releases.dart      # 手機自己查 topview 的新版
+│       │   ├── next_watch.dart            # 開車時準備的 TOP：追蹤到下載完成
 │       │   └── update_prompts.dart        # 稍後或略過的更新
 │       └── ui/
 │           ├── device_page.dart           # 找裝置、分頁
