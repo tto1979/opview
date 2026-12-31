@@ -12,9 +12,13 @@ typedef _Said = (String, UpdateStatus);
 void main() {
   setUp(() {
     T.zh = true;
+    T.device = 'C3';
     SharedPreferences.setMockInitialValues({});
   });
-  tearDown(() => T.zh = false);
+  tearDown(() {
+    T.zh = false;
+    T.device = '';
+  });
 
   NextTop next(String state, {bool ready = false, int? percent, bool ask = false, String error = '', String version = '1.0.0.3 DEV.'}) =>
       NextTop(branch: 'TOP1003', commit: '1a2b3c4', version: version, state: state, ready: ready, percent: percent, ask: ask, error: error);
@@ -48,13 +52,13 @@ void main() {
     open();
     expect(watch.news, isNull);
     for (final (now, text) in [
-      (next('waiting', version: ''), '車機正在背景下載 TOP1003，可以照常開車。'),
-      (next('downloading', percent: 45), '車機正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'),
-      (next('waiting'), '車機正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'), // between two steps
-      (next('preparing', percent: 60), '車機正在準備 TOP 1.0.0.3（60%），可以照常開車。'),
+      (next('waiting', version: ''), 'C3 正在背景下載 TOP1003，可以照常開車。'),
+      (next('downloading', percent: 45), 'C3 正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'),
+      (next('waiting'), 'C3 正在背景下載 TOP 1.0.0.3（45%），可以照常開車。'), // between two steps
+      (next('preparing', percent: 60), 'C3 正在準備 TOP 1.0.0.3（60%），可以照常開車。'),
       (next('waiting', ask: true), 'TOP 1.0.0.3 也要更新系統，請點這裡確認要不要用現在的網路下載。'),
-      (next('waiting', error: 'space'), '車機空間不足，TOP 1.0.0.3 還不能下載。'),
-      (next('waiting', ready: true), 'TOP 1.0.0.3 下載完成，車機將於下次啟動時進行系統更新。'),
+      (next('waiting', error: 'space'), 'C3 空間不足，TOP 1.0.0.3 還不能下載。'),
+      (next('waiting', ready: true), 'TOP 1.0.0.3 下載完成，C3 將於下次啟動時進行系統更新。'),
     ]) {
       device = () async => says(now);
       await pass(tester, 6);
@@ -135,7 +139,7 @@ void main() {
     device = () async => says(null);
     open();
     await watch.asked('abc123', says(next('waiting', version: '')).$2, 'TOP 1.0.0.3');
-    expect(watch.news?.text, '車機正在背景下載 TOP 1.0.0.3，可以照常開車。');
+    expect(watch.news?.text, 'C3 正在背景下載 TOP 1.0.0.3，可以照常開車。');
     device = () async => says(null, failed: 'update_gone');
     await pass(tester, 5);
     expect(watch.news?.text, 'TOP 1.0.0.3：這一版已經不是最新的，請再檢查一次。');

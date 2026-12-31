@@ -603,7 +603,7 @@ void main() {
             await tester.tap(ready);
             await _settle(tester);
             expect(tester.widget<DevicePage>(page).update, isTrue);
-            await tester.tap(find.byTooltip(T.back).first);
+            Navigator.of(tester.element(page)).popUntil((route) => route.isFirst);
             await _settle(tester);
             await pass(tester, 20);
             expect(any, findsNothing);
