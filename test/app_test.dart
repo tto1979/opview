@@ -12,6 +12,7 @@ import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/transport.dart' show TransportState;
 import 'package:opview/top/api/device_api.dart';
 import 'package:opview/top/api/device_identity.dart' show resolver;
+import 'package:opview/top/api/update_status.dart' show NextTop;
 import 'package:opview/top/l10n.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/top/onroad/freeway.dart';
@@ -518,12 +519,17 @@ void main() {
       late FakeTransport transport;
       late List<String> asked;
       ApiAnswer? refuses;
+      Map<String, Object?>? next; // it gets one ready
 
       setUp(() {
         transport = FakeTransport();
         asked = [];
         refuses = null;
+        next = null;
       });
+
+      Map<String, Object?> getting(String state, {bool ready = false}) =>
+          {'branch': 'TOP1002', 'commit': '1a2b3c4', 'version': '1.0.0.2 DEV. - 2026.12.30', 'state': state, 'ready': ready};
 
       Future<void> pass(WidgetTester tester, int seconds) async {
         for (var i = 0; i < seconds; i++) {
@@ -540,7 +546,8 @@ void main() {
       Future<void> drive(WidgetTester tester, Future<void> Function() body, {bool later = true, String app = '', Future<void>? answered}) =>
           run(tester, transport: transport, init: on, prefs: paired, app: app, answered: answered, onState: (s) => state = s, update: (req) {
             asked.add('${req.method} ${req.url.path} ${req.body}');
-            return answer(more: {'offroad': false, if (later) 'later': null});
+            if (req.url.path.endsWith('/later')) next = getting('downloading');
+            return answer(more: {'offroad': false, if (later) 'later': next});
           }, refuses: () => refuses, () async {
             state.applyDeviceState({'started': true});
             await body();
@@ -562,6 +569,72 @@ void main() {
         });
       });
 
+      group('downloaded', () {
+        final bar = find.widgetWithText(SnackBar, T.nextReadyNews('TOP 1.0.0.2'));
+        final window = find.widgetWithText(AlertDialog, T.nextReadyHow);
+
+        testWidgets('while driving: said below the live view, once', (tester) async {
+          await drive(tester, () async {
+            await gear(tester, 'park');
+            await pass(tester, 3);
+            await tester.tap(find.text(T.updateNow));
+            await _settle(tester);
+            await gear(tester, 'drive', speed: 20);
+            await pass(tester, 40);
+            expect(bar, findsNothing);
+            next = getting('waiting', ready: true);
+            await pass(tester, 16);
+            expect(bar, findsOneWidget);
+            expect(window, findsNothing);
+            await pass(tester, 60);
+            expect(bar, findsNothing);
+            await gear(tester, 'park');
+            await pass(tester, 30);
+            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
+            // nothing more to ask it
+            final before = asked.length;
+            await gear(tester, 'drive', speed: 20);
+            await pass(tester, 60);
+            expect(asked.length, before);
+          });
+        });
+
+        testWidgets('in P: a window, once. Moved off with it open: said on the road', (tester) async {
+          next = getting('waiting', ready: true); // on an earlier drive
+          await drive(tester, () async {
+            await gear(tester, 'park');
+            await pass(tester, 8);
+            expect(window, findsOneWidget);
+            expect(find.widgetWithText(AlertDialog, 'TOP 1.0.0.2'), findsOneWidget);
+            expect(question, findsNothing);
+            await gear(tester, 'drive', speed: 20);
+            expect(window, findsNothing);
+            await pass(tester, 16);
+            expect(bar, findsOneWidget);
+          });
+          UpdatePrompts.instance.forgetLater();
+          transport = FakeTransport();
+          await drive(tester, () async {
+            await gear(tester, 'park');
+            await pass(tester, 8);
+            await tester.tap(find.widgetWithText(FilledButton, T.ok));
+            await _settle(tester);
+            expect(window, findsNothing);
+            await pass(tester, 40);
+            expect((bar.evaluate().length, window.evaluate().length), (0, 0));
+          });
+        });
+
+        testWidgets('installed: the next one is said again', (tester) async {
+          await drive(tester, () async {
+            await UpdatePrompts.instance.readyTold(const NextTop(branch: 'TOP1002', commit: '1a2b3c4'));
+            await gear(tester, 'drive', speed: 20);
+            await pass(tester, 8);
+            expect(await UpdatePrompts.instance.readyIsNews(const NextTop(branch: 'TOP1002', commit: '1a2b3c4')), isTrue);
+          });
+        });
+      });
+
       testWidgets('never on the road: gone with the gear, and back in P', (tester) async {
         await drive(tester, () async {
           await gear(tester, 'drive', speed: 20);
@@ -574,7 +647,7 @@ void main() {
           await gear(tester, 'reverse'); // only passed by
           await pass(tester, 15);
           expect(question, findsNothing);
-          expect(asked, isEmpty);
+          expect(asked.toSet(), {'GET /api/update '}); // only whether one is on its way
 
           await gear(tester, 'park');
           await pass(tester, 3);

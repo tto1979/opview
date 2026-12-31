@@ -9,6 +9,7 @@ import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/top_releases.dart';
 import 'package:opview/top/services/topview_releases.dart';
+import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/pairing.dart';
 import 'package:opview/top/ui/update_prompt.dart';
 import 'package:opview/top/version.dart';
@@ -43,12 +44,15 @@ class UpdateView extends StatefulWidget {
   /// the device has another TOP now
   final VoidCallback? onUpdated;
 
+  /// it gets one ready
+  final VoidCallback? onNext;
+
   final String app;
 
   /// it's what's shown. Else the device is only asked while it updates
   final bool active;
 
-  const UpdateView({super.key, required this.api, this.start, this.onUpdated, this.app = appVersionNumber, this.active = true});
+  const UpdateView({super.key, required this.api, this.start, this.onUpdated, this.onNext, this.app = appVersionNumber, this.active = true});
 
   @override
   State<UpdateView> createState() => _UpdateViewState();
@@ -170,6 +174,9 @@ class _UpdateViewState extends State<UpdateView> {
 
   void _answered(UpdateStatus status) {
     final had = _told?.commit ?? '';
+    final next = status.next;
+    if (next != null && _told?.next == null) widget.onNext?.call();
+    if (next != null && next.ready && widget.active) unawaited(UpdatePrompts.instance.readyTold(next)); // it says so itself
     _told = status;
     unawaited(TopReleases.instance.remember(status));
     _missing = false;

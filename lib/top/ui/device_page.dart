@@ -67,6 +67,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       _phase = _Phase.ready;
       _state = DeviceState(connected, onUnpaired: _repair, onUnproven: _askWho);
       _ipController.text = connected.host;
+      _watch.start();
       return;
     }
     final host = widget.host;
@@ -84,12 +85,16 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _state?.watched = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
-    if (state == AppLifecycleState.resumed) unawaited(_offer());
+    if (state == AppLifecycleState.paused) _watch.stop();
+    if (state != AppLifecycleState.resumed) return;
+    if (_phase == _Phase.ready) _watch.start();
+    unawaited(_offer());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _watch.stop();
     _state?.dispose();
     _api?.close();
     _ipController.dispose();
@@ -127,6 +132,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         _installing = false;
         _asked = false;
       });
+      _watch.start();
       unawaited(_offer());
     } on ApiException catch (e) {
       _fail(api, e.noApi ? _noApiMessage(e) : (e.status == 0 ? T.networkError : e.message));
@@ -135,6 +141,22 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   /// nothing else is open over it
   bool get _onTop => mounted && (ModalRoute.of(context)?.isCurrent == true || updatePromptOpen);
+
+  /// a TOP that's downloaded: said on the other tabs too
+  late final _watch = NextWatch(_lookAtNext, _tellReady);
+
+  /// by itself: the pairing code is only sent to the one that proved to be it (DeviceState.refresh)
+  Future<UpdateStatus?> _lookAtNext() async {
+    final api = _api;
+    if (api == null || !api.hasUpdateApi) return null;
+    await api.check();
+    return api.proven || api.codeHeader.isEmpty ? api.updateStatus() : null;
+  }
+
+  Future<void> _tellReady(NextTop next) async {
+    // the update's tab says so itself. Not over a drive, or another question: later
+    if (_onTop && !updatePromptOpen && _phase == _Phase.ready && _tab != _Tab.drives && _tab != _Tab.update) await tellReady(context, next);
+  }
 
   /// a newer TOP first, then a newer topview. Whichever tab it is by then, but not over a drive that's being watched, or anything
   /// else opened meanwhile: once that's closed
@@ -182,6 +204,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   /// the device isn't there any more, or not as the one it was
   void _leave() {
+    _watch.stop();
     _state?.dispose();
     _state = null;
   }
@@ -351,6 +374,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
                     start: _update.$2,
                     active: _tab == _Tab.update,
                     onUpdated: () => _updated(api),
+                    onNext: _watch.start,
                     app: widget.app,
                   ),
           },

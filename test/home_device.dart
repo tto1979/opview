@@ -20,6 +20,7 @@ class HomeDevice {
   String car = 'TOYOTA_PRIUS_V';
   String maps = ''; // how its maps' update went, or goes
   bool mapsUnderWay = false;
+  Map<String, Object?>? next; // a TOP it gets ready
 
   /// setting -> value
   final values = <String, Object?>{
@@ -174,6 +175,7 @@ class HomeDevice {
           'installed': {'version': '1.0.0.1 DEV.', 'branch': 'perf-1.0.0.1', 'commit': 'c3a6fe3', 'topview': '0.2.1', 'topview_out': true},
           'updates': <Object>[],
           'checked_ago': 42,
+          'later': next,
         }),
       _ => _ok({'error': 'not found'}, 404),
     };

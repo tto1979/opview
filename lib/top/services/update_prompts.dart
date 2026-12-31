@@ -1,5 +1,6 @@
 // which updates were put off: for a while, until the app is opened again, or skipped for good (the next version is asked about again)
 
+import 'package:opview/top/api/update_status.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class UpdatePrompts {
@@ -32,6 +33,17 @@ class UpdatePrompts {
     final skipped = [...?prefs.getStringList(_key)?.where((s) => s != id), id];
     await prefs.setStringList(_key, skipped.length > _kept ? skipped.sublist(skipped.length - _kept) : skipped);
   }
+
+  // the one that's got ready while driving: said once when it is, however often the app is opened until the next boot
+
+  static const _readyKey = 'update_ready_told';
+
+  Future<bool> readyIsNews(NextTop next) async => (await SharedPreferences.getInstance()).getString(_readyKey) != '${next.branch} ${next.commit}';
+
+  Future<void> readyTold(NextTop next) async => (await SharedPreferences.getInstance()).setString(_readyKey, '${next.branch} ${next.commit}');
+
+  /// installed, or called off: the same one may be got ready again
+  Future<void> forgetReady() async => (await SharedPreferences.getInstance()).remove(_readyKey);
 
   /// opened again (tests)
   void forgetLater() {

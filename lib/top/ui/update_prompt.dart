@@ -119,6 +119,12 @@ Future<bool> _askNext(BuildContext context, DeviceApi api, NextTop next, {bool F
   return true;
 }
 
+/// it's downloaded, and there with the next boot: only said
+Future<void> tellReady(BuildContext context, NextTop next) async {
+  final answer = await _ask(context, title: T.nextReadyTitle, head: next.name, body: [T.nextReadyHow], yes: null, no: T.ok);
+  if (answer != null) await UpdatePrompts.instance.readyTold(next); // else it was closed by the car that moved off
+}
+
 /// there's an APK to open, on iOS only the page
 bool get _android => defaultTargetPlatform == TargetPlatform.android;
 

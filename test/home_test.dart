@@ -14,6 +14,7 @@ import 'package:opview/top/api/home_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/services/phone_files.dart';
 import 'package:opview/top/services/phone_key.dart';
+import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/ui/backup_page.dart';
 import 'package:opview/top/ui/car_picture.dart';
 import 'package:opview/top/ui/car_pictures.dart';
@@ -233,6 +234,38 @@ void main() {
       await after(tester, 30);
       expect(device.coded, isEmpty);
     });
+  });
+
+  testWidgets('a TOP that\'s downloaded: said on the other tabs, once, and on its own by itself', (tester) async {
+    final window = find.widgetWithText(AlertDialog, T.nextReadyHow);
+    Future<void> after(int seconds) async {
+      for (var i = 0; i < seconds * 2; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    Map<String, Object?> next(bool ready) =>
+        {'branch': 'TOP1002', 'commit': '1a2b3c4', 'version': '1.0.0.2 DEV.', 'state': ready ? 'waiting' : 'downloading', 'ready': ready};
+    device.next = next(false);
+    await show(tester);
+    await after(20);
+    expect(window, findsNothing);
+    device.next = next(true);
+    await after(16);
+    expect(window, findsOneWidget);
+    await tester.tap(find.text(T.ok));
+    await after(40);
+    expect(window, findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await UpdatePrompts.instance.forgetReady();
+    await show(tester);
+    await tester.tap(find.text(T.updateTab));
+    await after(20);
+    expect(find.text(T.nextReady), findsOneWidget);
+    await tester.tap(find.text(T.settings));
+    await after(40);
+    expect(window, findsNothing);
   });
 
   testWidgets('another car is picked by its name on top', (tester) async {

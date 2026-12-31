@@ -13,8 +13,10 @@ import 'package:opview/top/api/update_status.dart';
 import 'package:opview/top/l10n.dart';
 import 'package:opview/top/onroad/freeway_notices.dart';
 import 'package:opview/top/onroad/top_controls.dart';
+import 'package:opview/top/services/next_watch.dart';
 import 'package:opview/top/services/reminders.dart';
 import 'package:opview/top/services/share_receiver.dart';
+import 'package:opview/top/services/update_prompts.dart';
 import 'package:opview/top/theme.dart';
 import 'package:opview/top/ui/device_page.dart';
 import 'package:opview/top/ui/orientation.dart';
@@ -74,6 +76,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
   Duration _offerAgain = Duration.zero;
   Timer? _aloneTimer;
   int _alone = 0; // looks in a row without a device
+  late final _nextWatch = NextWatch(_lookAtNext, _tellReady); // while connected to a TOP
+  bool _nextWatched = false;
   Timer? _parkTimer; // while it's in P with the car on
   bool _drove = false; // the last thing seen of the car: a connection lost on the road isn't a parked car
 
@@ -96,6 +100,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       ..addListener(_tellToStay)
       ..addListener(_closeOffer)
       ..addListener(_watchPark)
+      ..addListener(_watchNext)
       ..addListener(_closePairing);
     Reminders.instance
       ..addListener(_tellToStay)
@@ -221,12 +226,44 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     try {
       await api.updateWithNextBoot(update.branch, update.commit);
       said = T.updateOnItsWay(update.name);
+      if (_nextWatched) _nextWatch.start();
     } on ApiException catch (e) {
       said = e.status == 0 ? T.networkError : e.message;
     }
     final context = _navigatorKey.currentContext;
     if (!mounted || context == null || !context.mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  void _watchNext() {
+    final there = _uiState.isConnected && _uiState.top.isTop;
+    if (there == _nextWatched) return;
+    _nextWatched = there;
+    there ? _nextWatch.start() : _nextWatch.stop();
+  }
+
+  Future<UpdateStatus?> _lookAtNext() async {
+    final host = _connectionManager.knownHost;
+    if (host == null) return null;
+    final api = DeviceApi(host, language: _language);
+    try {
+      await api.connect();
+      await api.loadPairing();
+      return api.token == null || !api.hasUpdateApi ? null : await api.updateStatus();
+    } finally {
+      api.close();
+    }
+  }
+
+  /// in P, or with the car off, as a question; on the road below the live view
+  Future<void> _tellReady(NextTop next) async {
+    final context = _navigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted || updatePromptOpen || _inDevicePage) return; // later
+    if (_askable) {
+      await tellReady(context, next);
+    } else if (_driving) {
+      _sayOnce(T.nextReadyNews(next.name), () => UpdatePrompts.instance.readyTold(next));
+    }
   }
 
   /// the live view shows a car that's on (just connected it counts as live too, before anything came)
@@ -314,6 +351,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _menuTimer?.cancel();
     _aloneTimer?.cancel();
     _parkTimer?.cancel();
+    _nextWatch.stop();
     _shareReceiver.stop();
     reminderChannel.setMethodCallHandler(null);
     Reminders.instance.removeListener(_tellToStay);
@@ -321,6 +359,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
       ..removeListener(_tellToStay)
       ..removeListener(_closeOffer)
       ..removeListener(_watchPark)
+      ..removeListener(_watchNext)
       ..removeListener(_closePairing);
     // async cleanup — best-effort, State.dispose() is sync
     _connectionManager.dispose();

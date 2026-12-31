@@ -123,7 +123,10 @@ class T {
   static String get nextNoSpace => _t('車機空間不足，要留 2 GB。請刪除一些行程，空出來就會自動繼續。',
       'Not enough space on the device: 2 GB have to stay free. Delete some drives, it goes on by itself then.');
   static String get nextGoesOn => _t('可以離開這一頁，也可以照常開車。', 'You can leave this page, and drive as ever.');
-  static String get nextReady => _t('下載完成，車機會在下一次重新開機時進行系統更新。', 'Downloaded: the device updates with its next restart.');
+  static String get nextReadyTitle => _t('下載完成', 'Downloaded');
+  static String get nextReadyHow => _t('車機將於下次啟動時進行系統更新。', 'The device updates with its next start.');
+  static String get nextReady => _t('下載完成，車機將於下次啟動時進行系統更新。', 'Downloaded: the device updates with its next start.');
+  static String nextReadyNews(String version) => _t('$version 下載完成，車機將於下次啟動時進行系統更新。', '$version is downloaded: the device updates with its next start.');
   static String nextAsk(int bytes) {
     final size = '${(bytes / 1e9).toStringAsFixed(1)} GB';
     return _t('這一版也要更新車機的系統（AGNOS），還要下載約 $size。現在用的是手機熱點或行動網路，要用它下載嗎？不要的話，會等到連上 Wi-Fi。',
